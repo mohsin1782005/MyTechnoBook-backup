@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+// ── ENUMS ──────────────────────────────────────────────
+
+enum TenantStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  CASHIER
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  BANK
+}
+
+enum OrderStatus {
+  COMPLETED
+  VOIDED
+}
+
+enum MovementType {
+  PURCHASE
+  SALE
+  ADJUSTMENT
+  RETURN
+  TRANSFER_IN
+  TRANSFER_OUT
+}
+
+// ── TABLES ─────────────────────────────────────────────
+
+model Tenant {
+  id                String       @id @default(uuid())
+  name              String
+  subdomain         String       @unique
+  status            TenantStatus @default(PENDING)
+  approvedAt        DateTime?
+  approvedBy        String?
+  planName          String?
+  subscriptionStart DateTime?
+  subscriptionEnd   DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  users      User[]
+  branches   Branch[]
+  products   Product[]
+  orders     Order[]
+
+  @@map("tenants")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  email     String   @unique
+  name      String
+  role      UserRole
+  authId    String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+  orders Order[]
+
+  @@index([tenantId])
+  @@index([authId])
+  @@map("users")
+}
+
+model Branch {
+  id        String  @id @default(uuid())
+  tenantId  String
+  name      String
+  location  String?
+  createdAt DateTime @default(now())
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id])
+  tills     Till[]
+  inventory BranchInventory[]
+  orders    Order[]
+
+  @@index([tenantId])
+  @@map("branches")
+}
+
+model Till {
+  id       String @id @default(uuid())
+  tenantId String
+  branchId String
+  label    String
+
+  branch Branch  @relation(fields: [branchId], references: [id])
+  orders Order[]
+
+  @@index([branchId])
+  @@map("tills")
+}
+
+model Product {
+  id        String   @id @default(uuid())
+  tenantId  String
+  name      String
+  sku       String?
+  barcode   String?
+  unitPrice Decimal  @default(0) @db.Decimal(12, 2)
+  category  String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  inventory  BranchInventory[]
+  orderItems OrderItem[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId])
+  @@index([barcode])
+  @@index([tenantId, name])
+  @@map("products")
+}
+
+model BranchInventory {
+  id        String @id @default(uuid())
+  tenantId  String
+  branchId  String
+  productId String
+  quantity  Int    @default(0)
+
+  branch  Branch  @relation(fields: [branchId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+
+  @@unique([branchId, productId])
+  @@index([tenantId])
+  @@map("branch_inventory")
+}
+
+model InventoryMovement {
+  id           String       @id @default(uuid())
+  tenantId     String
+  branchId     String
+  productId    String
+  movementType MovementType
+  quantity     Int
+  referenceId  String?
+  createdBy    String
+  createdAt    DateTime     @default(now())
+
+  @@index([tenantId])
+  @@index([branchId, productId])
+  @@map("inventory_movements")
+}
+
+model Order {
+  id            String        @id @default(uuid())
+  tenantId      String
+  branchId      String
+  tillId        String
+  cashierId     String
+  status        OrderStatus   @default(COMPLETED)
+  paymentMethod PaymentMethod
+  totalAmount   Decimal       @db.Decimal(12, 2)
+  createdAt     DateTime      @default(now())
+
+  tenant  Tenant      @relation(fields: [tenantId], references: [id])
+  branch  Branch      @relation(fields: [branchId], references: [id])
+  till    Till        @relation(fields: [tillId], references: [id])
+  cashier User        @relation(fields: [cashierId], references: [id])
+  items   OrderItem[]
+
+  @@index([tenantId])
+  @@index([branchId])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  productId String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  subtotal  Decimal @db.Decimal(12, 2)
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  tenantId  String?
+  userId    String
+  action    String
+  tableName String
+  recordId  String
+  oldData   Json?
+  newData   Json?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
