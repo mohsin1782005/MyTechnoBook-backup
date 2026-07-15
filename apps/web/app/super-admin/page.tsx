@@ -162,7 +162,7 @@ export default function SuperAdminDashboardPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-navy text-white text-xs font-bold uppercase tracking-wider border-b border-teal-accent/10">
+                <tr className="bg-light-grey text-navy text-xs font-extrabold uppercase tracking-wider border-b border-gray-200">
                   <th className="px-6 py-4">Business Name</th>
                   <th className="px-6 py-4">Subdomain</th>
                   <th className="px-6 py-4">Registered Date</th>

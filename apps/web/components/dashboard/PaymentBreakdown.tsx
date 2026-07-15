@@ -17,9 +17,9 @@ export function PaymentBreakdown({ cashTotal, cardTotal, bankTotal }: PaymentBre
   };
 
   const paymentTypes = [
-    { name: "Cash Sales", value: cashTotal, icon: Banknote, color: "text-success-green bg-success-green-bg" },
-    { name: "Card Sales", value: cardTotal, icon: CreditCard, color: "text-teal-accent bg-teal-accent/10" },
-    { name: "Bank Account", value: bankTotal, icon: Landmark, color: "text-navy bg-navy/10" },
+    { name: "Cash Sales", value: cashTotal, icon: Banknote, color: "text-success-green bg-success-green-bg", barColor: "bg-success-green" },
+    { name: "Card Sales", value: cardTotal, icon: CreditCard, color: "text-teal-accent bg-teal-accent/10", barColor: "bg-teal-accent" },
+    { name: "Bank Account", value: bankTotal, icon: Landmark, color: "text-navy bg-navy/10", barColor: "bg-navy" },
   ];
 
   return (
@@ -57,7 +57,7 @@ export function PaymentBreakdown({ cashTotal, cardTotal, bankTotal }: PaymentBre
               {/* Progress indicator bar */}
               <div className="w-full h-2 bg-light-grey rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-teal-accent rounded-full transition-all duration-500"
+                  className={`h-full ${pt.barColor} rounded-full transition-all duration-500`}
                   style={{ width: `${percentage}%` }}
                 />
               </div>

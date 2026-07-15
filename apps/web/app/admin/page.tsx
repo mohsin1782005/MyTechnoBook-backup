@@ -12,6 +12,7 @@ import {
 import { Navbar } from "@/components/shared/Navbar";
 import { Sidebar } from "@/components/shared/Sidebar";
 import { mockOrders } from "@/lib/mock-data/orders";
+import { SalesChart } from "@/components/dashboard/SalesChart";
 
 export default function AdminDashboardPage() {
   // 1. Process sales totals and payment breakdowns across all branches
@@ -77,7 +78,8 @@ export default function AdminDashboardPage() {
         <Sidebar role="Admin" />
 
         {/* Main Content Area */}
-        <main className="flex-1 md:pl-64 p-6 space-y-6 max-w-[1600px] mx-auto w-full">
+        <div className="flex-1 md:pl-64 w-full">
+          <main className="p-8 space-y-8 max-w-[1400px] mx-auto w-full">
           
           {/* Header row */}
           <div className="flex justify-between items-center select-none">
@@ -94,15 +96,15 @@ export default function AdminDashboardPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 select-none">
             
             {/* Total Revenue card */}
-            <div className="bg-white p-6 rounded-2xl border border-teal-accent/10 shadow-sm flex items-center space-x-5 relative overflow-hidden group">
+            <div className="bg-white p-6 rounded-2xl border border-teal-accent/10 border-t-[3px] border-t-success-green shadow-sm flex items-center space-x-5 relative overflow-hidden group hover:-translate-y-0.5 hover:shadow-md hover:border-teal-accent/20 transition-all duration-200">
               <div className="absolute right-0 bottom-0 translate-x-4 translate-y-4 opacity-5 group-hover:scale-110 transition-transform duration-300">
                 <DollarSign className="h-32 w-32 text-navy" />
               </div>
-              <div className="p-4 rounded-xl bg-teal-accent/10 text-teal-accent border border-teal-accent/10">
-                <DollarSign className="h-8 w-8" />
+              <div className="p-4 rounded-xl bg-success-green-bg text-success-green border border-success-green/10">
+                <DollarSign className="h-8 w-8 animate-pulse" />
               </div>
               <div className="space-y-1">
-                <span className="text-xs font-bold text-muted-text uppercase tracking-wider block">
+                <span className="text-xs font-extrabold text-muted-text uppercase tracking-wider block">
                   Total Revenue Today
                 </span>
                 <h2 className="text-3xl font-extrabold text-navy leading-none">
@@ -112,7 +114,7 @@ export default function AdminDashboardPage() {
             </div>
 
             {/* Best performing branch */}
-            <div className="bg-white p-6 rounded-2xl border border-teal-accent/10 shadow-sm flex items-center space-x-5 relative overflow-hidden group">
+            <div className="bg-white p-6 rounded-2xl border border-teal-accent/10 border-t-[3px] border-t-teal-accent shadow-sm flex items-center space-x-5 relative overflow-hidden group hover:-translate-y-0.5 hover:shadow-md hover:border-teal-accent/20 transition-all duration-200">
               <div className="absolute right-0 bottom-0 translate-x-4 translate-y-4 opacity-5 group-hover:scale-110 transition-transform duration-300">
                 <TrendingUp className="h-32 w-32 text-navy" />
               </div>
@@ -120,7 +122,7 @@ export default function AdminDashboardPage() {
                 <TrendingUp className="h-8 w-8" />
               </div>
               <div className="space-y-1">
-                <span className="text-xs font-bold text-muted-text uppercase tracking-wider block">
+                <span className="text-xs font-extrabold text-muted-text uppercase tracking-wider block">
                   Top Branch Today
                 </span>
                 <h2 className="text-xl font-extrabold text-navy leading-tight">
@@ -136,6 +138,9 @@ export default function AdminDashboardPage() {
 
           </div>
 
+          {/* Business Trend SVG Chart */}
+          <SalesChart />
+
           {/* Branch Table and Payment Breakdown Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-10 gap-6 select-none">
             
@@ -149,7 +154,7 @@ export default function AdminDashboardPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
-                      <tr className="bg-navy text-white text-xs font-bold uppercase tracking-wider border-b border-teal-accent/10">
+                      <tr className="bg-light-grey text-navy text-xs font-extrabold uppercase tracking-wider border-b border-gray-200">
                         <th className="px-6 py-4">Branch Name</th>
                         <th className="px-6 py-4 text-right">Sales Today</th>
                         <th className="px-6 py-4 text-center">Tx Count</th>
@@ -252,7 +257,8 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-        </main>
+          </main>
+        </div>
       </div>
 
     </div>

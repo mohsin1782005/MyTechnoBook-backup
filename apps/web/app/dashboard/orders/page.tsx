@@ -57,7 +57,8 @@ export default function OrdersHistoryPage() {
         <Sidebar role="Manager" />
 
         {/* Main Content Area */}
-        <main className="flex-1 md:pl-64 p-6 space-y-6 max-w-[1600px] mx-auto w-full">
+        <div className="flex-1 md:pl-64 w-full">
+          <main className="p-8 space-y-8 max-w-[1400px] mx-auto w-full">
           {/* Header Row */}
           <div className="flex items-center space-x-3 select-none">
             <button
@@ -122,7 +123,7 @@ export default function OrdersHistoryPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-navy text-white text-xs font-bold tracking-wider uppercase border-b border-teal-accent/10">
+                  <tr className="bg-light-grey text-navy text-xs font-extrabold uppercase tracking-wider border-b border-gray-200">
                     <th className="px-6 py-4">Order ID</th>
                     <th className="px-6 py-4">Date & Time</th>
                     <th className="px-6 py-4">Cashier</th>
@@ -237,7 +238,8 @@ export default function OrdersHistoryPage() {
               <span>Contact admin to export reports</span>
             </span>
           </div>
-        </main>
+          </main>
+        </div>
       </div>
     </div>
   );

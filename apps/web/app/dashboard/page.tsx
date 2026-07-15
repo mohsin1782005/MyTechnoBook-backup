@@ -9,6 +9,7 @@ import { Sidebar } from "@/components/shared/Sidebar";
 import { SalesSummary } from "@/components/dashboard/SalesSummary";
 import { PaymentBreakdown } from "@/components/dashboard/PaymentBreakdown";
 import { TopProducts, TopProductItem } from "@/components/dashboard/TopProducts";
+import { SalesChart } from "@/components/dashboard/SalesChart";
 import { mockOrders } from "@/lib/mock-data/orders";
 import { mockProducts } from "@/lib/mock-data/products";
 
@@ -76,7 +77,8 @@ export default function ManagerDashboardPage() {
         <Sidebar role="Manager" />
 
         {/* Main Content Area */}
-        <main className="flex-1 md:pl-64 p-6 space-y-6 max-w-[1600px] mx-auto w-full">
+        <div className="flex-1 md:pl-64 w-full">
+          <main className="p-8 space-y-8 max-w-[1400px] mx-auto w-full">
           
           {/* Header section */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
@@ -99,6 +101,9 @@ export default function ManagerDashboardPage() {
 
           {/* Today's Metrics (Total Sales & Transaction Count) */}
           <SalesSummary totalSalesToday={totalSales} transactionsCount={txCount} />
+
+          {/* Sales Trend SVG Chart */}
+          <SalesChart />
 
           {/* Graphical Split layout */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -160,7 +165,8 @@ export default function ManagerDashboardPage() {
             </span>
           </div>
 
-        </main>
+          </main>
+        </div>
       </div>
 
     </div>

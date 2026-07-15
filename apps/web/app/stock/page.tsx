@@ -61,7 +61,8 @@ export default function StockPage() {
         <Sidebar role="Manager" />
 
         {/* Main Content Area */}
-        <main className="flex-1 md:pl-64 p-6 space-y-6 max-w-[1600px] mx-auto w-full">
+        <div className="flex-1 md:pl-64 w-full">
+          <main className="p-8 space-y-8 max-w-[1400px] mx-auto w-full">
           
           {/* Header row */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
@@ -92,7 +93,8 @@ export default function StockPage() {
             <TransferForm products={products} onTransfer={handleTransferStock} />
           </div>
 
-        </main>
+          </main>
+        </div>
       </div>
 
     </div>

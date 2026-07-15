@@ -116,7 +116,8 @@ export default function StaffManagementPage() {
         <Sidebar role="Admin" />
 
         {/* Main Content Area */}
-        <main className="flex-1 md:pl-64 p-6 space-y-6 max-w-[1600px] mx-auto w-full">
+        <div className="flex-1 md:pl-64 w-full">
+          <main className="p-8 space-y-8 max-w-[1400px] mx-auto w-full">
           
           {/* Header Row */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 select-none">
@@ -170,7 +171,7 @@ export default function StaffManagementPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-navy text-white text-xs font-bold uppercase tracking-wider border-b border-teal-accent/10">
+                  <tr className="bg-light-grey text-navy text-xs font-extrabold uppercase tracking-wider border-b border-gray-200">
                     <th className="px-6 py-4">Full Name</th>
                     <th className="px-6 py-4">Email Address</th>
                     <th className="px-6 py-4">Role</th>
@@ -233,7 +234,8 @@ export default function StaffManagementPage() {
             </div>
           </div>
 
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Add Staff Modal */}
