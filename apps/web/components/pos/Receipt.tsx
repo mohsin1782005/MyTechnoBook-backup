@@ -34,65 +34,71 @@ export function Receipt({ orderId, dateTime, items, paymentMethod, onNewSale }: 
         <p className="text-xs text-muted-text">Order has been processed and recorded.</p>
       </div>
 
-      {/* Simulated Receipt paper layout */}
-      <div className="bg-light-grey/50 border border-gray-200 rounded-xl p-5 font-mono text-sm text-dark-text relative overflow-hidden">
+      {/* Simulated Receipt Printer Slit and Paper */}
+      <div className="relative overflow-hidden pt-3 pb-1 px-1">
+        {/* Slit */}
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[95%] h-1.5 bg-navy/90 rounded-full z-15 shadow-inner" />
         
-        {/* Decorative receipt zig-zag top edge (simulated by layout) */}
-        <div className="text-center border-b border-dashed border-gray-300 pb-4">
-          <h2 className="font-extrabold text-base tracking-widest text-navy">YourPOS RETAIL</h2>
-          <p className="text-xs text-muted-text mt-1">Downtown Main Branch</p>
-          <p className="text-xs text-muted-text">Tel: +1 (555) 019-2831</p>
-        </div>
+        {/* Receipt paper layout with print animation */}
+        <div className="bg-light-grey/65 border border-gray-250 rounded-xl p-5 font-mono text-sm text-dark-text relative overflow-hidden animate-receipt-print shadow-lg border-t-0 rounded-t-none">
+          
+          {/* Decorative receipt zig-zag top edge (simulated by layout) */}
+          <div className="text-center border-b border-dashed border-gray-300 pb-4">
+            <h2 className="font-extrabold text-base tracking-widest text-navy">YourPOS RETAIL</h2>
+            <p className="text-xs text-muted-text mt-1">Downtown Main Branch</p>
+            <p className="text-xs text-muted-text">Tel: +1 (555) 019-2831</p>
+          </div>
 
-        <div className="py-4 space-y-1.5 border-b border-dashed border-gray-300 text-xs">
-          <div className="flex justify-between">
-            <span>ORDER ID:</span>
-            <span className="font-bold">{orderId}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>DATE:</span>
-            <span>{new Date(dateTime).toLocaleString()}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>CASHIER:</span>
-            <span className="font-bold">Mohsin</span>
-          </div>
-          <div className="flex justify-between">
-            <span>PAY METHOD:</span>
-            <span className="font-bold">{paymentMethod}</span>
-          </div>
-        </div>
-
-        {/* Receipt items list */}
-        <div className="py-4 border-b border-dashed border-gray-300 space-y-3 max-h-48 overflow-y-auto">
-          {items.map((item) => (
-            <div key={item.product.id} className="flex justify-between items-start text-xs">
-              <div className="flex-1 pr-4">
-                <div className="font-bold">{item.product.name}</div>
-                <div className="text-muted-text mt-0.5">
-                  {item.quantity} x ${item.product.unitPrice.toFixed(2)}
-                </div>
-              </div>
-              <span className="font-bold">
-                ${(item.product.unitPrice * item.quantity).toFixed(2)}
-              </span>
+          <div className="py-4 space-y-1.5 border-b border-dashed border-gray-300 text-xs">
+            <div className="flex justify-between">
+              <span>ORDER ID:</span>
+              <span className="font-bold">{orderId}</span>
             </div>
-          ))}
-        </div>
+            <div className="flex justify-between">
+              <span>DATE:</span>
+              <span>{new Date(dateTime).toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>CASHIER:</span>
+              <span className="font-bold">Mohsin</span>
+            </div>
+            <div className="flex justify-between">
+              <span>PAY METHOD:</span>
+              <span className="font-bold">{paymentMethod}</span>
+            </div>
+          </div>
 
-        {/* Total details */}
-        <div className="pt-4 space-y-2 text-xs">
-          <div className="flex justify-between text-muted-text">
-            <span>Subtotal</span>
-            <span>${subtotal.toFixed(2)}</span>
+          {/* Receipt items list */}
+          <div className="py-4 border-b border-dashed border-gray-300 space-y-3 max-h-48 overflow-y-auto">
+            {items.map((item) => (
+              <div key={item.product.id} className="flex justify-between items-start text-xs">
+                <div className="flex-1 pr-4">
+                  <div className="font-bold">{item.product.name}</div>
+                  <div className="text-muted-text mt-0.5">
+                    {item.quantity} x ${item.product.unitPrice.toFixed(2)}
+                  </div>
+                </div>
+                <span className="font-bold">
+                  ${(item.product.unitPrice * item.quantity).toFixed(2)}
+                </span>
+              </div>
+            ))}
           </div>
-          <div className="flex justify-between text-muted-text">
-            <span>Tax (10%)</span>
-            <span>${tax.toFixed(2)}</span>
-          </div>
-          <div className="flex justify-between text-sm font-extrabold text-navy border-t border-dashed border-gray-300 pt-3">
-            <span>TOTAL PAID</span>
-            <span>${total.toFixed(2)}</span>
+
+          {/* Total details */}
+          <div className="pt-4 space-y-2 text-xs">
+            <div className="flex justify-between text-muted-text">
+              <span>Subtotal</span>
+              <span>${subtotal.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-muted-text">
+              <span>Tax (10%)</span>
+              <span>${tax.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-sm font-extrabold text-navy border-t border-dashed border-gray-300 pt-3">
+              <span>TOTAL PAID</span>
+              <span>${total.toFixed(2)}</span>
+            </div>
           </div>
         </div>
       </div>

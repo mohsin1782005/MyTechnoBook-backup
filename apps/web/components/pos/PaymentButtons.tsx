@@ -39,10 +39,10 @@ export function PaymentButtons({
               key={m.type}
               type="button"
               onClick={() => onSelectMethod(m.type)}
-              className={`flex flex-col items-center justify-center py-5 px-3 rounded-xl border-2 font-bold tracking-wide transition-all duration-200 cursor-pointer ${
+              className={`flex flex-col items-center justify-center py-5 px-3 rounded-xl border-2 font-bold tracking-wide transition-all duration-200 ease-out cursor-pointer active:scale-[0.96] ${
                 isActive
                   ? "border-teal-accent bg-teal-accent text-white shadow-md scale-[1.02]"
-                  : "border-gray-200 bg-white text-dark-text hover:border-teal-accent/50 hover:bg-light-grey"
+                  : "border-gray-200 bg-white text-dark-text hover:border-teal-accent/50 hover:bg-light-grey hover:scale-[1.01]"
               }`}
             >
               <Icon className={`h-7 w-7 mb-2 ${isActive ? "text-white" : "text-teal-accent"}`} />
@@ -56,10 +56,10 @@ export function PaymentButtons({
         type="button"
         onClick={onCompleteSale}
         disabled={isDisabled || isLoading}
-        className={`w-full py-4 px-6 text-white text-lg font-extrabold tracking-wide rounded-xl shadow-lg transition-all duration-250 flex items-center justify-center space-x-2 ${
+        className={`w-full py-4 px-6 text-white text-lg font-extrabold tracking-wide rounded-xl shadow-lg transition-all duration-200 ease-out flex items-center justify-center space-x-2 active:scale-[0.99] ${
           isDisabled || isLoading
             ? "bg-gray-300 border-gray-300 cursor-not-allowed opacity-60"
-            : "bg-success-green border border-success-green hover:bg-success-green/90 hover:scale-[1.01] cursor-pointer"
+            : "bg-success-green border border-success-green hover:bg-success-green/95 hover:scale-[1.01] cursor-pointer hover:shadow-xl"
         }`}
       >
         {isLoading ? <LoadingSpinner size="sm" light /> : <span>Complete Sale</span>}

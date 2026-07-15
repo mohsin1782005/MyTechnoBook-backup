@@ -117,7 +117,7 @@ export default function PosPage() {
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-6 pt-24 pb-6 grid grid-cols-1 lg:grid-cols-10 gap-6">
         
         {/* Left Column: Product Scanning/Searching (40% width) */}
-        <section className="lg:col-span-4 flex flex-col space-y-6 bg-white p-6 rounded-2xl border border-teal-accent/10 shadow-sm h-full">
+        <section className="lg:col-span-4 flex flex-col space-y-6 bg-white p-6 rounded-2xl border border-teal-accent/10 shadow-sm h-full animate-slide-up">
           <div className="space-y-1">
             <h2 className="text-xl font-extrabold text-navy tracking-tight">Barcode Scanner</h2>
             <p className="text-xs text-muted-text">Type search criteria or enter barcodes to scan items directly.</p>
@@ -139,7 +139,7 @@ export default function PosPage() {
         </section>
 
         {/* Right Column: Checkout list & Payments (60% width) */}
-        <section className="lg:col-span-6 flex flex-col space-y-6">
+        <section className="lg:col-span-6 flex flex-col space-y-6 animate-slide-up">
           
           {/* Cart items list */}
           <div className="flex-1">

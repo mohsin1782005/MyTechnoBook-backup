@@ -16,12 +16,12 @@ export function Modal({ isOpen, onClose, title, children, hideCloseButton = fals
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-x-hidden overflow-y-auto outline-none focus:outline-none">
       {/* Backdrop */}
       <div 
-        className="fixed inset-0 bg-navy/50 transition-opacity" 
+        className="fixed inset-0 bg-navy/50 transition-opacity animate-fade-in" 
         onClick={!hideCloseButton ? onClose : undefined}
       />
 
       {/* Modal Container */}
-      <div className="relative w-full max-w-lg mx-auto my-6 z-50 px-4">
+      <div className="relative w-full max-w-lg mx-auto my-6 z-50 px-4 animate-scale-up">
         <div className="relative flex flex-col w-full bg-white border border-teal-accent/20 rounded-xl shadow-2xl outline-none focus:outline-none overflow-hidden">
           
           {/* Header */}

@@ -79,7 +79,7 @@ export function ProductSearch({ onAddProduct }: ProductSearchProps) {
 
       {/* Search Results Dropdown */}
       {suggestions.length > 0 && (
-        <div className="absolute top-16 left-0 right-0 max-h-80 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-2xl z-20 divide-y divide-gray-100">
+        <div className="absolute top-16 left-0 right-0 max-h-80 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-2xl z-20 divide-y divide-gray-100 animate-scale-up origin-top">
           {suggestions.map((product) => {
             const isLowStock = product.quantity > 0 && product.quantity <= 10;
             const isOutOfStock = product.quantity === 0;
@@ -89,7 +89,7 @@ export function ProductSearch({ onAddProduct }: ProductSearchProps) {
                 key={product.id}
                 onClick={() => handleSelectProduct(product)}
                 disabled={isOutOfStock}
-                className="w-full text-left px-5 py-4 hover:bg-light-grey flex items-center justify-between transition-colors group disabled:opacity-50 disabled:hover:bg-transparent"
+                className="w-full text-left px-5 py-4 hover:bg-light-grey flex items-center justify-between transition-all duration-150 ease-out hover:pl-7 group disabled:opacity-50 disabled:hover:bg-transparent cursor-pointer"
               >
                 <div>
                   <div className="font-bold text-dark-text group-hover:text-teal-accent transition-colors text-base">
