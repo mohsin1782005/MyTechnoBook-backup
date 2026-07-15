@@ -32,16 +32,22 @@ export class ProductsService {
   }
 
   async importCsv(tenantId: string, filePath: string) {
-    const jobId = `${tenantId}-${Date.now()}`;
+  const jobId = `${tenantId}-${Date.now()}`;
 
-    await this.csvQueue.add('import', {
+  await this.csvQueue.add(
+    'import',
+    {
       filePath,
       tenantId,
       jobId,
-    });
+    },
+    {
+      jobId, // <-- this line tells BullMQ to actually use our custom ID
+    },
+  );
 
-    return { jobId, message: 'Import started. Check status with jobId.' };
-  }
+  return { jobId, message: 'Import started. Check status with jobId.' };
+}
 
   async getImportStatus(jobId: string) {
     const job = await this.csvQueue.getJob(jobId);

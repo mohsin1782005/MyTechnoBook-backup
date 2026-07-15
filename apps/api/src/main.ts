@@ -3,17 +3,21 @@ import { AppModule } from './app.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TenantStatusGuard } from './common/guards/tenant-status.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { createCsvImportWorker } from './products/csv-import.worker';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  
+
   const reflector = app.get(Reflector);
-  
+
   app.useGlobalGuards(
     new JwtAuthGuard(reflector),
     new TenantStatusGuard(reflector),
     new RolesGuard(reflector),
   );
+
+  // Start the CSV import background worker
+  createCsvImportWorker(process.env.REDIS_URL!);
 
   await app.listen(process.env.PORT ?? 3000);
 }
