@@ -1,8 +1,11 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { Resend } from 'resend';
 
 @Injectable()
 export class AdminService {
+  private resend = new Resend(process.env.RESEND_API_KEY);
+
   constructor(private prisma: PrismaService) {}
 
   async getAllTenants() {
@@ -33,7 +36,7 @@ export class AdminService {
     const tenant = await this.prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw new NotFoundException('Business not found');
 
-    return this.prisma.tenant.update({
+    const updatedTenant = await this.prisma.tenant.update({
       where: { id },
       data: {
         status: 'ACTIVE',
@@ -41,6 +44,33 @@ export class AdminService {
         approvedBy,
       },
     });
+
+    // Get the business owner's email to send the approval notification
+    const owner = await this.prisma.user.findFirst({
+      where: { tenantId: id, role: 'ADMIN' },
+    });
+
+    if (owner) {
+      try {
+        await this.resend.emails.send({
+          from: 'YourPOS <onboarding@resend.dev>',
+          to: owner.email,
+          subject: 'Your business has been approved!',
+          html: `
+            <h2>Welcome to YourPOS, ${tenant.name}!</h2>
+            <p>Great news — your business account has been approved and is now active.</p>
+            <p>You can now log in and start using your POS system.</p>
+            <p>Business: ${tenant.name}</p>
+            <p>Subdomain: ${tenant.subdomain}</p>
+          `,
+        });
+      } catch (error) {
+        // Don't fail the approval if email fails - just log it
+        console.error('Failed to send approval email:', error);
+      }
+    }
+
+    return updatedTenant;
   }
 
   async suspendTenant(id: string) {
