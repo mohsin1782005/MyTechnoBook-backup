@@ -99,6 +99,8 @@ model Branch {
   quotations Quotation[]
   purchaseOrders PurchaseOrder[]
   productBatches  ProductBatch[]
+  returns Return[]
+  productSerials ProductSerial[]
 
   @@index([tenantId])
   @@map("branches")
@@ -138,6 +140,8 @@ model Product {
   promotions      Promotion[]
   batches         ProductBatch[]
   unitsOfMeasure  UnitOfMeasure[]
+  returnItems ReturnItem[]
+  serials ProductSerial[]
 
   @@unique([tenantId, sku])
   @@index([tenantId])
@@ -195,6 +199,7 @@ model Order {
   cashier  User        @relation(fields: [cashierId], references: [id])
   customer Customer?   @relation(fields: [customerId], references: [id])
   items    OrderItem[]
+  returns Return[]
 
   @@index([tenantId])
   @@index([branchId])
@@ -247,6 +252,7 @@ model Customer {
   ledgerEntries CustomerLedgerEntry[]
   orders        Order[]
   cheques Cheque[]
+  loyaltyAccount LoyaltyAccount?
 
   @@index([tenantId])
   @@map("customers")
@@ -499,4 +505,90 @@ model UnitOfMeasure {
   @@index([tenantId])
   @@index([productId])
   @@map("units_of_measure")
+}
+
+model Return {
+  id           String   @id @default(uuid())
+  tenantId     String
+  orderId      String
+  branchId     String
+  reason       String
+  status       String   // "PENDING" | "APPROVED" | "REJECTED" | "COMPLETED"
+  totalAmount  Decimal  @db.Decimal(12, 2)
+  processedBy  String
+  createdAt    DateTime @default(now())
+
+  order Order        @relation(fields: [orderId], references: [id])
+  branch Branch      @relation(fields: [branchId], references: [id])
+  items ReturnItem[]
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@map("returns")
+}
+
+model ReturnItem {
+  id           String  @id @default(uuid())
+  returnId     String
+  productId    String
+  quantity     Int
+  unitPrice    Decimal @db.Decimal(12, 2)
+  subtotal     Decimal @db.Decimal(12, 2)
+  restocked    Boolean @default(false)
+
+  return  Return  @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([returnId])
+  @@map("return_items")
+}
+
+model LoyaltyAccount {
+  id          String   @id @default(uuid())
+  tenantId    String
+  customerId  String   @unique
+  pointsBalance Int    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer Customer            @relation(fields: [customerId], references: [id])
+  history  LoyaltyTransaction[]
+
+  @@index([tenantId])
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyTransaction {
+  id               String   @id @default(uuid())
+  tenantId         String
+  loyaltyAccountId String
+  orderId          String?
+  points           Int      // positive = earned, negative = redeemed
+  reason           String
+  createdAt        DateTime @default(now())
+
+  loyaltyAccount LoyaltyAccount @relation(fields: [loyaltyAccountId], references: [id])
+
+  @@index([tenantId])
+  @@index([loyaltyAccountId])
+  @@map("loyalty_transactions")
+}
+
+model ProductSerial {
+  id          String   @id @default(uuid())
+  tenantId    String
+  productId   String
+  branchId    String
+  serialNumber String
+  status      String   // "IN_STOCK" | "SOLD" | "RETURNED" | "TRANSFERRED"
+  orderId     String?
+  createdAt   DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id])
+  branch  Branch  @relation(fields: [branchId], references: [id])
+
+  @@unique([tenantId, serialNumber])
+  @@index([tenantId])
+  @@index([productId, branchId])
+  @@map("product_serials")
 }
