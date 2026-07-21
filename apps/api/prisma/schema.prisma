@@ -254,6 +254,7 @@ model Customer {
   orders        Order[]
   cheques Cheque[]
   loyaltyAccount LoyaltyAccount?
+  giftCards GiftCard[]
 
   @@index([tenantId])
   @@map("customers")
@@ -708,4 +709,41 @@ model RecurringTransaction {
 
   @@index([tenantId])
   @@map("recurring_transactions")
+}
+
+model GiftCard {
+  id            String   @id @default(uuid())
+  tenantId      String
+  code          String
+  customerId    String?
+  initialValue  Decimal  @db.Decimal(12, 2)
+  currentBalance Decimal @db.Decimal(12, 2)
+  status        String   // "ACTIVE" | "REDEEMED" | "EXPIRED" | "CANCELLED"
+  issuedBy      String
+  expiryDate    DateTime?
+  createdAt     DateTime @default(now())
+
+  customer     Customer?           @relation(fields: [customerId], references: [id])
+  transactions GiftCardTransaction[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("gift_cards")
+}
+
+model GiftCardTransaction {
+  id             String   @id @default(uuid())
+  tenantId       String
+  giftCardId     String
+  orderId        String?
+  amount         Decimal  @db.Decimal(12, 2) // negative = redeemed, positive = topped up
+  balanceAfter   Decimal  @db.Decimal(12, 2)
+  createdBy      String
+  createdAt      DateTime @default(now())
+
+  giftCard GiftCard @relation(fields: [giftCardId], references: [id])
+
+  @@index([tenantId])
+  @@index([giftCardId, createdAt])
+  @@map("gift_card_transactions")
 }
