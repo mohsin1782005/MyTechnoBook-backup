@@ -6,6 +6,14 @@ import { Roles } from '../common/decorators/roles.decorator';
 export class InventoryController {
   constructor(private inventoryService: InventoryService) {}
 
+  @Get('product/:productId/branches')
+  async getStockAcrossBranches(
+    @Request() req: any,
+    @Param('productId') productId: string,
+  ) {
+    return this.inventoryService.getStockAcrossBranches(req.user.tenantId, productId);
+  }
+
   @Get(':branchId')
   async getStock(
     @Request() req: any,

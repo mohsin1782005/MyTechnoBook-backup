@@ -5,6 +5,44 @@ import { PrismaService } from '../prisma/prisma.service';
 export class InventoryService {
   constructor(private prisma: PrismaService) {}
 
+  async getStockAcrossBranches(tenantId: string, productId: string) {
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, tenantId },
+    });
+
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const branches = await this.prisma.branch.findMany({
+      where: { tenantId },
+      include: {
+        inventory: {
+          where: { productId },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return {
+      product: {
+        id: product.id,
+        name: product.name,
+        sku: product.sku,
+        barcode: product.barcode,
+      },
+      branches: branches.map((branch) => ({
+        branchId: branch.id,
+        branchName: branch.name,
+        quantity: branch.inventory[0]?.quantity ?? 0,
+      })),
+      totalQuantity: branches.reduce(
+        (sum, branch) => sum + (branch.inventory[0]?.quantity ?? 0),
+        0,
+      ),
+    };
+  }
+
   async getStockByBranch(tenantId: string, branchId: string) {
     return this.prisma.branchInventory.findMany({
       where: { tenantId, branchId },
