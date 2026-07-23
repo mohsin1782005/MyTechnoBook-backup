@@ -1,0 +1,66 @@
+import { Controller, Post, Get, Body, Param, Query, Request } from '@nestjs/common';
+import { PromotionsService } from './promotions.service';
+import { Roles } from '../common/decorators/roles.decorator';
+
+@Controller('promotions')
+export class PromotionsController {
+  constructor(private promotionsService: PromotionsService) {}
+
+  @Post()
+  @Roles('ADMIN', 'MANAGER')
+  async createPromotion(
+    @Request() req: any,
+    @Body() body: {
+      name: string;
+      type: string;
+      discountValue: number;
+      startsAt: string;
+      endsAt: string;
+      productId?: string;
+      minQuantity?: number;
+    },
+  ) {
+    return this.promotionsService.createPromotion(
+      req.user.tenantId,
+      body.name,
+      body.type,
+      body.discountValue,
+      body.startsAt,
+      body.endsAt,
+      body.productId,
+      body.minQuantity,
+    );
+  }
+
+  @Post('calculate-discount')
+  @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  async calculateDiscount(
+    @Request() req: any,
+    @Body() body: { productId: string; quantity: number; unitPrice: number },
+  ) {
+    return this.promotionsService.calculateDiscount(
+      req.user.tenantId,
+      body.productId,
+      body.quantity,
+      body.unitPrice,
+    );
+  }
+
+  @Get()
+  @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  async getPromotions(@Request() req: any, @Query('activeOnly') activeOnly?: string) {
+    return this.promotionsService.getPromotions(req.user.tenantId, activeOnly === 'true');
+  }
+
+  @Get(':id')
+  @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  async getPromotionById(@Request() req: any, @Param('id') id: string) {
+    return this.promotionsService.getPromotionById(req.user.tenantId, id);
+  }
+
+  @Post(':id/deactivate')
+  @Roles('ADMIN', 'MANAGER')
+  async deactivatePromotion(@Request() req: any, @Param('id') id: string) {
+    return this.promotionsService.deactivatePromotion(req.user.tenantId, id);
+  }
+}

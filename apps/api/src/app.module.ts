@@ -18,6 +18,7 @@ import { LoyaltyModule } from './loyalty/loyalty.module';
 import { ProductSerialsModule } from './product-serials/product-serials.module';
 import { ProductBatchesModule } from './product-batches/product-batches.module';
 import { ChequesModule } from './cheques/cheques.module';
+import { PromotionsModule } from './promotions/promotions.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { ChequesModule } from './cheques/cheques.module';
     ProductSerialsModule,
     ProductBatchesModule,
     ChequesModule,
+    PromotionsModule,
   ],
 })
 export class AppModule {}

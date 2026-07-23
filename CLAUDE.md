@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 13 of 20 planned services built and tested, 7 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 14 of 20 planned services built and tested, 6 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -90,23 +90,24 @@ Fully built and tested end-to-end today, do not rewrite:
 11. **Batch/Expiry Tracking** ([product-batches module](apps/api/src/product-batches)) — `POST /product-batches` (`batchNumber`, `quantity`, `expiryDate`), `GET /product-batches` (filter by product/branch), `GET /product-batches/expiring-soon?days=` (default 30), `.../adjust` (delta, rejects going negative), `DELETE /product-batches/:id`. **`ProductBatch` has no cost field** — confirmed by re-reading the schema, not just a scoping choice — so this is quantity/expiry tracking only, standalone from order consumption (no FIFO/batch-costed COGS, consistent with the earlier Accounting Engine COGS-deferral decision). Verified via [scripts/test-product-batches-e2e.ts](apps/api/scripts/test-product-batches-e2e.ts), 13/13 assertions passed.
 12. **Cheques** ([cheques module](apps/api/src/cheques)) — `POST /cheques` (`PENDING`, validates `customerId`/`supplierId` matches `relatedType`), `GET /cheques`, `.../clear` (→ `CLEARED`, reuses the existing `customers.service.ts`/`suppliers.service.ts` `recordPayment()` with `paymentMethod: 'BANK'` — same ledger + journal posting as a direct bank payment, just triggered by a cheque clearing), `.../bounce` (→ `BOUNCED`, no ledger/journal effect since nothing was posted until clearing). **Refactored `recordPayment()` on both `customers.service.ts` and `suppliers.service.ts`** to accept an optional `tx` (same backward-compatible pattern as `recordCreditSale`/`recordCreditRefund`), so cheque clearing and its ledger/journal write commit atomically. Verified via [scripts/test-cheques-e2e.ts](apps/api/scripts/test-cheques-e2e.ts), 21/21 assertions passed, covering both customer and supplier cheques, clearing, bouncing, and re-clear/re-bounce rejection.
 
-**Architectural decisions locked in for the remaining features (confirmed with client):** Promotions stay standalone (no auto-apply inside order creation, to avoid touching the tested revenue pipeline). Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
+13. **Promotions** ([promotions module](apps/api/src/promotions)) — `POST /promotions` (`BOGO`/`PERCENTAGE_DISCOUNT`/`FIXED_DISCOUNT`/`TIERED`, optional `productId` (null = applies to all products) and `minQuantity`), `GET /promotions` (`?activeOnly=true`), `.../deactivate`. `POST /promotions/calculate-discount` (`{productId, quantity, unitPrice}` → evaluates all currently-active, date-valid, quantity-eligible promotions, returns the single best discount — no stacking). Per the confirmed decision, **standalone only**: `orders.service.ts` is untouched; this is a preview/quote endpoint the frontend calls before checkout. `TIERED` is implemented identically to `PERCENTAGE_DISCOUNT` gated behind `minQuantity` (schema has no tier-breakpoint sub-table to do more). `FIXED_DISCOUNT` is capped at the subtotal so it can never go negative. `BOGO` grants `floor(quantity / minQuantity) ` free units at `unitPrice`. Verified via [scripts/test-promotions-e2e.ts](apps/api/scripts/test-promotions-e2e.ts), 15/15 assertions passed, covering all four types plus expired/deactivated exclusion.
+
+**Architectural decisions locked in for the remaining features (confirmed with client):** Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 7 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 6 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
 These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
 
-1. Promotions
-2. Gift Cards
-3. Fixed Assets & Depreciation
-4. Fiscal Periods
-5. Bank Reconciliation
-6. Budgets
-7. Recurring Transactions
+1. Gift Cards
+2. Fixed Assets & Depreciation
+3. Fiscal Periods
+4. Bank Reconciliation
+5. Budgets
+6. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
