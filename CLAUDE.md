@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 17 of 20 planned services built and tested, 3 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 18 of 20 planned services built and tested, 2 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -98,19 +98,20 @@ Fully built and tested end-to-end today, do not rewrite:
 
 16. **Fiscal Periods** ([fiscal-periods module](apps/api/src/fiscal-periods)) — `POST /fiscal-periods` (rejects overlapping periods and invalid date ranges), `GET /fiscal-periods`, `.../close` (sets `closedAt`/`closedBy`), `.../reopen`. Per the confirmed decision, **informational only** — `accounting.service.ts`'s `createJournalEntry()` is untouched, so closing a period does not block new postings dated inside it; useful for reporting only for now. Verified via [scripts/test-fiscal-periods-e2e.ts](apps/api/scripts/test-fiscal-periods-e2e.ts), 18/18 assertions passed, including an explicit proof that closing the period covering today does not block a new order's journal entry.
 
+17. **Bank Reconciliation** ([bank-reconciliation module](apps/api/src/bank-reconciliation)) — `POST /bank-statement-entries` (records a statement line against a `ChartOfAccount`), `GET /bank-statement-entries` (filter by account/`isReconciled`), `.../match` (`{journalEntryId}` — validates the journal entry actually has a line against the *same account*, rejects otherwise, sets `isReconciled: true`), `.../unmatch`. Verified via [scripts/test-bank-reconciliation-e2e.ts](apps/api/scripts/test-bank-reconciliation-e2e.ts), 14/14 assertions passed, including rejecting a match against a journal entry with no line on that account.
+
 **Architectural decision locked in for the remaining features (confirmed with client):** Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 3 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 2 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
 These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
 
-1. Bank Reconciliation
-2. Budgets
-3. Recurring Transactions
+1. Budgets
+2. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
