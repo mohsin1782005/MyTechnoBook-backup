@@ -23,6 +23,7 @@ import { GiftCardsModule } from './gift-cards/gift-cards.module';
 import { FixedAssetsModule } from './fixed-assets/fixed-assets.module';
 import { FiscalPeriodsModule } from './fiscal-periods/fiscal-periods.module';
 import { BankReconciliationModule } from './bank-reconciliation/bank-reconciliation.module';
+import { BudgetsModule } from './budgets/budgets.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { BankReconciliationModule } from './bank-reconciliation/bank-reconciliat
     FixedAssetsModule,
     FiscalPeriodsModule,
     BankReconciliationModule,
+    BudgetsModule,
   ],
 })
 export class AppModule {}
