@@ -19,6 +19,7 @@ import { ProductSerialsModule } from './product-serials/product-serials.module';
 import { ProductBatchesModule } from './product-batches/product-batches.module';
 import { ChequesModule } from './cheques/cheques.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { GiftCardsModule } from './gift-cards/gift-cards.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { PromotionsModule } from './promotions/promotions.module';
     ProductBatchesModule,
     ChequesModule,
     PromotionsModule,
+    GiftCardsModule,
   ],
 })
 export class AppModule {}
