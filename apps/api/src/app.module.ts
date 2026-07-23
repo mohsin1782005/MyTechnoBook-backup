@@ -21,6 +21,7 @@ import { ChequesModule } from './cheques/cheques.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { GiftCardsModule } from './gift-cards/gift-cards.module';
 import { FixedAssetsModule } from './fixed-assets/fixed-assets.module';
+import { FiscalPeriodsModule } from './fiscal-periods/fiscal-periods.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { FixedAssetsModule } from './fixed-assets/fixed-assets.module';
     PromotionsModule,
     GiftCardsModule,
     FixedAssetsModule,
+    FiscalPeriodsModule,
   ],
 })
 export class AppModule {}

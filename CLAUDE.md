@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 16 of 20 planned services built and tested, 4 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 17 of 20 planned services built and tested, 3 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -96,20 +96,21 @@ Fully built and tested end-to-end today, do not rewrite:
 
 15. **Fixed Assets & Depreciation** ([fixed-assets module](apps/api/src/fixed-assets)) — `POST /fixed-assets` (`STRAIGHT_LINE` requires `usefulLifeMonths`; `NONE` skips depreciation entirely), `GET /fixed-assets` (filter by branch/active), `.../depreciate` (posts one month of straight-line depreciation — `purchasePrice / usefulLifeMonths`, capped at remaining `currentValue` — Dr Depreciation Expense(5060) → Cr Accumulated Depreciation(1040), rejects on disposed/`NONE`-method/fully-depreciated assets), `.../dispose` (`isActive → false`). Added `1040 Accumulated Depreciation` (ASSET) and `5060 Depreciation Expense` (EXPENSE) to the default Chart of Accounts — no migration needed, `seedChartOfAccounts()` only adds missing codes, so re-running the seed endpoint backfills existing tenants. Adds `DEPRECIATION` to `JournalReferenceType`. Verified via [scripts/test-fixed-assets-e2e.ts](apps/api/scripts/test-fixed-assets-e2e.ts), 16/16 assertions passed.
 
-**Architectural decisions locked in for the remaining features (confirmed with client):** Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
+16. **Fiscal Periods** ([fiscal-periods module](apps/api/src/fiscal-periods)) — `POST /fiscal-periods` (rejects overlapping periods and invalid date ranges), `GET /fiscal-periods`, `.../close` (sets `closedAt`/`closedBy`), `.../reopen`. Per the confirmed decision, **informational only** — `accounting.service.ts`'s `createJournalEntry()` is untouched, so closing a period does not block new postings dated inside it; useful for reporting only for now. Verified via [scripts/test-fiscal-periods-e2e.ts](apps/api/scripts/test-fiscal-periods-e2e.ts), 18/18 assertions passed, including an explicit proof that closing the period covering today does not block a new order's journal entry.
+
+**Architectural decision locked in for the remaining features (confirmed with client):** Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 4 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 3 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
 These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
 
-1. Fiscal Periods
-2. Bank Reconciliation
-3. Budgets
-4. Recurring Transactions
+1. Bank Reconciliation
+2. Budgets
+3. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
