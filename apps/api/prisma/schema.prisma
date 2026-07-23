@@ -113,6 +113,7 @@ enum JournalReferenceType {
   MANUAL
   PURCHASE_ORDER
   SUPPLIER_PAYMENT
+  RETURN
 }
 enum AccountType {
   ASSET

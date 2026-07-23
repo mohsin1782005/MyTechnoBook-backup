@@ -1,0 +1,264 @@
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { AccountingService } from '../accounting/accounting.service';
+import { CustomersService } from '../customers/customers.service';
+import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
+
+const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
+  CASH: '1000',
+  CARD: '1010',
+  BANK: '1010',
+  CREDIT: '1020',
+};
+
+@Injectable()
+export class ReturnsService {
+  constructor(
+    private prisma: PrismaService,
+    private accountingService: AccountingService,
+    private customersService: CustomersService,
+  ) {}
+
+  async createReturn(
+    tenantId: string,
+    orderId: string,
+    reason: string,
+    processedBy: string,
+    items: { productId: string; quantity: number }[],
+  ) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, tenantId },
+      include: { items: true },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    if (order.status !== 'COMPLETED') {
+      throw new BadRequestException('Only completed orders can have returns raised against them');
+    }
+
+    const existingReturns = await this.prisma.return.findMany({
+      where: { tenantId, orderId, status: { not: 'REJECTED' } },
+      include: { items: true },
+    });
+
+    const alreadyReturnedByProduct = new Map<string, number>();
+    for (const existingReturn of existingReturns) {
+      for (const item of existingReturn.items) {
+        alreadyReturnedByProduct.set(
+          item.productId,
+          (alreadyReturnedByProduct.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+    }
+
+    const returnItemsData: {
+      productId: string;
+      quantity: number;
+      unitPrice: number;
+      subtotal: number;
+    }[] = [];
+
+    for (const requested of items) {
+      if (requested.quantity <= 0) {
+        throw new BadRequestException('Return quantity must be greater than zero');
+      }
+
+      const orderItem = order.items.find((i) => i.productId === requested.productId);
+      if (!orderItem) {
+        throw new BadRequestException(
+          `Product ${requested.productId} was not part of this order`,
+        );
+      }
+
+      const alreadyReturned = alreadyReturnedByProduct.get(requested.productId) ?? 0;
+      const remainingReturnable = orderItem.quantity - alreadyReturned;
+
+      if (requested.quantity > remainingReturnable) {
+        throw new BadRequestException(
+          `Cannot return ${requested.quantity} of product ${requested.productId} - only ${remainingReturnable} remaining returnable (${orderItem.quantity} purchased, ${alreadyReturned} already returned or pending)`,
+        );
+      }
+
+      const unitPrice = Number(orderItem.unitPrice);
+      returnItemsData.push({
+        productId: requested.productId,
+        quantity: requested.quantity,
+        unitPrice,
+        subtotal: unitPrice * requested.quantity,
+      });
+    }
+
+    const totalAmount = returnItemsData.reduce((sum, item) => sum + item.subtotal, 0);
+
+    return this.prisma.return.create({
+      data: {
+        tenantId,
+        orderId,
+        branchId: order.branchId,
+        reason,
+        status: 'PENDING',
+        totalAmount,
+        processedBy,
+        items: { create: returnItemsData },
+      },
+      include: { items: true },
+    });
+  }
+
+  async getReturns(tenantId: string, branchId?: string, status?: string) {
+    return this.prisma.return.findMany({
+      where: {
+        tenantId,
+        ...(branchId && { branchId }),
+        ...(status && { status: status as any }),
+      },
+      include: { items: { include: { product: true } }, order: true, branch: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getReturnById(tenantId: string, id: string) {
+    const returnRecord = await this.prisma.return.findFirst({
+      where: { id, tenantId },
+      include: { items: { include: { product: true } }, order: true, branch: true },
+    });
+
+    if (!returnRecord) {
+      throw new NotFoundException('Return not found');
+    }
+
+    return returnRecord;
+  }
+
+  async approveReturn(tenantId: string, id: string) {
+    const returnRecord = await this.getReturnOrThrow(tenantId, id);
+
+    if (returnRecord.status !== 'PENDING') {
+      throw new BadRequestException('Only pending returns can be approved');
+    }
+
+    return this.prisma.return.update({
+      where: { id },
+      data: { status: 'APPROVED' },
+    });
+  }
+
+  async rejectReturn(tenantId: string, id: string) {
+    const returnRecord = await this.getReturnOrThrow(tenantId, id);
+
+    if (returnRecord.status === 'COMPLETED' || returnRecord.status === 'REJECTED') {
+      throw new BadRequestException(
+        `Return is already ${returnRecord.status.toLowerCase()} and cannot be rejected`,
+      );
+    }
+
+    return this.prisma.return.update({
+      where: { id },
+      data: { status: 'REJECTED' },
+    });
+  }
+
+  async completeReturn(tenantId: string, id: string, processedBy: string) {
+    const returnRecord = await this.prisma.return.findFirst({
+      where: { id, tenantId },
+      include: { items: true, order: true },
+    });
+
+    if (!returnRecord) {
+      throw new NotFoundException('Return not found');
+    }
+
+    if (returnRecord.status !== 'APPROVED') {
+      throw new BadRequestException('Only approved returns can be completed');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      for (const item of returnRecord.items) {
+        const existing = await tx.branchInventory.findUnique({
+          where: {
+            branchId_productId: { branchId: returnRecord.branchId, productId: item.productId },
+          },
+        });
+
+        if (existing) {
+          await tx.branchInventory.update({
+            where: {
+              branchId_productId: { branchId: returnRecord.branchId, productId: item.productId },
+            },
+            data: { quantity: { increment: item.quantity } },
+          });
+        } else {
+          await tx.branchInventory.create({
+            data: {
+              tenantId,
+              branchId: returnRecord.branchId,
+              productId: item.productId,
+              quantity: item.quantity,
+            },
+          });
+        }
+
+        await tx.inventoryMovement.create({
+          data: {
+            tenantId,
+            branchId: returnRecord.branchId,
+            productId: item.productId,
+            movementType: 'RETURN',
+            quantity: item.quantity,
+            referenceId: returnRecord.id,
+            createdBy: processedBy,
+          },
+        });
+
+        await tx.returnItem.update({
+          where: { id: item.id },
+          data: { restocked: true },
+        });
+      }
+
+      const totalAmount = Number(returnRecord.totalAmount);
+      const creditAccountCode = PAYMENT_METHOD_ACCOUNT_CODE[returnRecord.order.paymentMethod];
+
+      await this.accountingService.createJournalEntry(
+        tenantId,
+        'RETURN',
+        returnRecord.id,
+        `Return processed for order ${returnRecord.orderId}`,
+        processedBy,
+        [
+          { accountCode: '4000', direction: 'DEBIT', amount: totalAmount },
+          { accountCode: creditAccountCode, direction: 'CREDIT', amount: totalAmount },
+        ],
+        tx,
+      );
+
+      if (returnRecord.order.paymentMethod === 'CREDIT' && returnRecord.order.customerId) {
+        await this.customersService.recordCreditRefund(
+          tenantId,
+          returnRecord.order.customerId,
+          totalAmount,
+          processedBy,
+          returnRecord.orderId,
+          undefined,
+          tx,
+        );
+      }
+
+      return tx.return.update({
+        where: { id: returnRecord.id },
+        data: { status: 'COMPLETED' },
+      });
+    }, TRANSACTION_OPTIONS);
+  }
+
+  private async getReturnOrThrow(tenantId: string, id: string) {
+    const returnRecord = await this.prisma.return.findFirst({ where: { id, tenantId } });
+    if (!returnRecord) {
+      throw new NotFoundException('Return not found');
+    }
+    return returnRecord;
+  }
+}

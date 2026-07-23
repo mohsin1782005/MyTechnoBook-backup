@@ -118,6 +118,66 @@ export class CustomersService {
     });
   }
 
+  async recordCreditRefund(
+    tenantId: string,
+    customerId: string,
+    amount: number,
+    createdBy: string,
+    orderId?: string,
+    note?: string,
+    tx?: PrismaTx,
+  ) {
+    if (amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+
+    if (tx) {
+      return this.writeCreditRefund(tx, tenantId, customerId, amount, createdBy, orderId, note);
+    }
+
+    return this.prisma.$transaction(
+      (innerTx) =>
+        this.writeCreditRefund(innerTx, tenantId, customerId, amount, createdBy, orderId, note),
+      TRANSACTION_OPTIONS,
+    );
+  }
+
+  private async writeCreditRefund(
+    tx: PrismaTx,
+    tenantId: string,
+    customerId: string,
+    amount: number,
+    createdBy: string,
+    orderId: string | undefined,
+    note: string | undefined,
+  ) {
+    const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId } });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    const latestEntry = await tx.customerLedgerEntry.findFirst({
+      where: { tenantId, customerId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+    const newBalance = currentBalance - amount;
+
+    return tx.customerLedgerEntry.create({
+      data: {
+        tenantId,
+        customerId,
+        orderId,
+        direction: 'CREDIT',
+        amount,
+        runningBalance: newBalance,
+        note,
+        createdBy,
+      },
+    });
+  }
+
   async recordPayment(
     tenantId: string,
     customerId: string,
