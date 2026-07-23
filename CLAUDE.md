@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 11 of 20 planned services built and tested, 9 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 12 of 20 planned services built and tested, 8 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -87,12 +87,13 @@ Fully built and tested end-to-end today, do not rewrite:
 8. **Units of Measure** ([units-of-measure module](apps/api/src/units-of-measure)) — `POST /units-of-measure` (per product, `conversionToBase` e.g. 1 Carton = 24 Pieces, only one `isBaseUnit` allowed per product), `GET /units-of-measure?productId=`, `DELETE /units-of-measure/:id`. Standalone reference data, not yet wired into inventory/order quantity conversion. Verified via [scripts/test-units-of-measure-e2e.ts](apps/api/scripts/test-units-of-measure-e2e.ts), 8/8 assertions passed.
 9. **Loyalty Points** ([loyalty module](apps/api/src/loyalty)) — `POST /loyalty/accounts` (create, one per customer), `GET /loyalty/accounts/:customerId` (+ `pointsBalance`), `.../history`, `POST /loyalty/accounts/:customerId/earn` (manual), `.../redeem` (rejects if insufficient balance). **Auto-earn hook added to `orders.service.ts`** (additive, same pattern as the `CREDIT`/accounting hooks): every order with a `customerId` earns 1 point per $10 of `totalAmount` (floored) in the same transaction, auto-creating the customer's loyalty account on their first purchase if they don't have one yet. Verified via [scripts/test-loyalty-e2e.ts](apps/api/scripts/test-loyalty-e2e.ts), 16/16 assertions passed including the auto-earn and auto-account-creation paths.
 10. **Product Serial Numbers** ([product-serials module](apps/api/src/product-serials)) — `POST /product-serials` (register, `IN_STOCK`, unique per tenant), `GET /product-serials` (filter by product/branch/status), `.../sell` (→ `SOLD`, links `orderId`), `.../return` (→ `RETURNED`), `.../transfer` (moves `branchId` directly, stays `IN_STOCK` — no in-transit sub-state, since the schema has a single `branchId` field and no pending-destination column to model one). Standalone — not wired as mandatory into order creation (no per-product flag exists yet to know which products require serial tracking). Verified via [scripts/test-product-serials-e2e.ts](apps/api/scripts/test-product-serials-e2e.ts), 13/13 assertions passed.
+11. **Batch/Expiry Tracking** ([product-batches module](apps/api/src/product-batches)) — `POST /product-batches` (`batchNumber`, `quantity`, `expiryDate`), `GET /product-batches` (filter by product/branch), `GET /product-batches/expiring-soon?days=` (default 30), `.../adjust` (delta, rejects going negative), `DELETE /product-batches/:id`. **`ProductBatch` has no cost field** — confirmed by re-reading the schema, not just a scoping choice — so this is quantity/expiry tracking only, standalone from order consumption (no FIFO/batch-costed COGS, consistent with the earlier Accounting Engine COGS-deferral decision). Verified via [scripts/test-product-batches-e2e.ts](apps/api/scripts/test-product-batches-e2e.ts), 13/13 assertions passed.
 
 **Architectural decisions locked in for the remaining features (confirmed with client):** Promotions stay standalone (no auto-apply inside order creation, to avoid touching the tested revenue pipeline). Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 9 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 8 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
@@ -100,13 +101,12 @@ These 39-table schema tables exist and are migrated, but have zero service/contr
 
 1. Cheques
 2. Promotions
-3. Batch/Expiry Tracking
-4. Gift Cards
-5. Fixed Assets & Depreciation
-6. Fiscal Periods
-7. Bank Reconciliation
-8. Budgets
-9. Recurring Transactions
+3. Gift Cards
+4. Fixed Assets & Depreciation
+5. Fiscal Periods
+6. Bank Reconciliation
+7. Budgets
+8. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
