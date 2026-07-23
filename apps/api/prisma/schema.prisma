@@ -25,6 +25,7 @@ enum PaymentMethod {
   CASH
   CARD
   BANK
+  CREDIT
 }
 
 enum OrderStatus {

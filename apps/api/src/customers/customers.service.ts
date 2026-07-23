@@ -1,9 +1,16 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountingService } from '../accounting/accounting.service';
+import { Prisma } from '@prisma/client';
+
+type PrismaTx = Prisma.TransactionClient;
 
 @Injectable()
 export class CustomersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private accountingService: AccountingService,
+  ) {}
 
   async createCustomer(
     tenantId: string,
@@ -51,40 +58,60 @@ export class CustomersService {
     createdBy: string,
     orderId?: string,
     note?: string,
+    tx?: PrismaTx,
   ) {
     if (amount <= 0) {
       throw new BadRequestException('Amount must be greater than zero');
     }
 
-    const customer = await this.getCustomerOrThrow(tenantId, customerId);
+    if (tx) {
+      return this.writeCreditSale(tx, tenantId, customerId, amount, createdBy, orderId, note);
+    }
 
-    return this.prisma.$transaction(async (tx) => {
-      const latestEntry = await tx.customerLedgerEntry.findFirst({
-        where: { tenantId, customerId },
-        orderBy: { createdAt: 'desc' },
-      });
+    return this.prisma.$transaction((innerTx) =>
+      this.writeCreditSale(innerTx, tenantId, customerId, amount, createdBy, orderId, note),
+    );
+  }
 
-      const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
-      const newBalance = currentBalance + amount;
+  private async writeCreditSale(
+    tx: PrismaTx,
+    tenantId: string,
+    customerId: string,
+    amount: number,
+    createdBy: string,
+    orderId: string | undefined,
+    note: string | undefined,
+  ) {
+    const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId } });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
 
-      if (newBalance > Number(customer.creditLimit)) {
-        throw new BadRequestException(
-          `Credit sale would exceed customer's credit limit of ${customer.creditLimit}`,
-        );
-      }
+    const latestEntry = await tx.customerLedgerEntry.findFirst({
+      where: { tenantId, customerId },
+      orderBy: { createdAt: 'desc' },
+    });
 
-      return tx.customerLedgerEntry.create({
-        data: {
-          tenantId,
-          customerId,
-          orderId,
-          direction: 'DEBIT',
-          amount,
-          runningBalance: newBalance,
-          note,
-          createdBy,
-        },
-      });
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+    const newBalance = currentBalance + amount;
+
+    if (newBalance > Number(customer.creditLimit)) {
+      throw new BadRequestException(
+        `Credit sale would exceed customer's credit limit of ${customer.creditLimit}`,
+      );
+    }
+
+    return tx.customerLedgerEntry.create({
+      data: {
+        tenantId,
+        customerId,
+        orderId,
+        direction: 'DEBIT',
+        amount,
+        runningBalance: newBalance,
+        note,
+        createdBy,
+      },
     });
   }
 
@@ -111,7 +138,7 @@ export class CustomersService {
       const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
       const newBalance = currentBalance - amount;
 
-      return tx.customerLedgerEntry.create({
+      const ledgerEntry = await tx.customerLedgerEntry.create({
         data: {
           tenantId,
           customerId,
@@ -123,6 +150,23 @@ export class CustomersService {
           createdBy,
         },
       });
+
+      const debitAccountCode = paymentMethod === 'CASH' ? '1000' : '1010';
+
+      await this.accountingService.createJournalEntry(
+        tenantId,
+        'CREDIT_PAYMENT',
+        ledgerEntry.id,
+        `Credit payment received from customer ${customerId}`,
+        createdBy,
+        [
+          { accountCode: debitAccountCode, direction: 'DEBIT', amount },
+          { accountCode: '1020', direction: 'CREDIT', amount },
+        ],
+        tx,
+      );
+
+      return ledgerEntry;
     });
   }
 

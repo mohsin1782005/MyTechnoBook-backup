@@ -15,6 +15,7 @@ export class OrdersController {
       tillId: string;
       paymentMethod: string;
       items: { productId: string; quantity: number; unitPrice: number }[];
+      customerId?: string;
     },
   ) {
     return this.ordersService.createOrder(
@@ -24,6 +25,7 @@ export class OrdersController {
       req.user.id,
       body.paymentMethod,
       body.items,
+      body.customerId,
     );
   }
 

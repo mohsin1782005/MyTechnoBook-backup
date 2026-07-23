@@ -1,0 +1,122 @@
+# YourPOS — Project Context for Claude Code
+
+## Project Overview
+
+Building **YourPOS**, a multi-tenant SaaS Point-of-Sale + full Enterprise ERP system, as a freelance developer (Mohsin) on Upwork. Client: Dhanan Reddy, who owns the product and resells it to retail businesses on subscription ($2,000-2,500/year, Enterprise tier).
+
+**First real business:** A hardware retail store in Bulawayo, Zimbabwe — 10 branches, ~60 tills, ~9,924 products.
+
+**The core mandate:** This system must be a **complete replacement for Gofrugal + NetTrade** (a full multi-branch retail ERP the business currently uses) — not just a simple POS. Every feature Gofrugal offers must exist here, at minimum, often exceeded.
+
+## Tech Stack
+
+- **Backend:** NestJS + Prisma ORM (Prisma v6.19.3 — DO NOT upgrade to v7, it broke things)
+- **Database:** Supabase (PostgreSQL)
+- **Frontend:** Next.js + Tailwind CSS (built separately by a junior dev on `frontend-dev` branch)
+- **Job Queue:** BullMQ + Upstash Redis (for CSV import only)
+- **Auth:** Supabase Auth + JWT
+- **Email:** Resend (sandbox mode currently — only delivers to the developer's own verified email until a real domain is set up in a future phase)
+- **AI Dashboard:** Gemini API (planned, not yet built)
+- **Hosting (planned, not yet deployed):** Railway (API) + Vercel (frontend) + Cloudflare (DNS/SSL)
+
+## CRITICAL RULES — Never Violate These
+
+1. **NEVER rewrite or refactor existing, working code.** Every new feature must be added as clean, isolated, additive code — new tables, new modules, new endpoints. This is an explicit, repeated client instruction.
+2. **NEVER run `npx prisma migrate dev` without checking first** — this developer's Pakistan ISP blocks direct Postgres connections. Prisma migrations typically hang or timeout. The established workaround: generate the SQL yourself and have the developer paste it manually into the Supabase SQL Editor (web dashboard), then run `npx prisma generate` locally afterward to sync the Prisma Client.
+3. **Stay on Prisma 6.19.3** — do not suggest or run the `prisma@latest` / `@prisma/client@latest` upgrade prompt that appears on every `prisma generate` call. This is intentional; Prisma 7 has breaking changes we've deliberately avoided.
+4. **No offline mode** — explicitly and permanently excluded from current scope by the client's direct instruction. Do not build RxDB/IndexedDB sync logic.
+5. **No live payment gateway integration** — Cash/Card/Bank are simple record-keeping payment method selections only. No Flutterwave, Paynow, Stripe, or any real money-moving integration exists or should be added without explicit new instruction.
+6. **No feature-gating by subscription tier yet** — every feature is currently available to every tenant equally. Tier-based restrictions (Starter/Growth/Enterprise limits) are a deliberately deferred decision, not yet requested by the client.
+7. **Multi-tenant isolation is sacred** — every tenant-owned table has a `tenantId` column. Every query must be scoped by tenant. Row Level Security (RLS) is enabled on all tables in Supabase.
+8. **Prisma client regeneration requires stopping the dev server first** — `npx prisma generate` will fail with an `EPERM` file-lock error if `npm run start:dev` is still running in another terminal. Always stop the server (Ctrl+C), regenerate, then restart.
+
+## Current Database Schema — 39 Tables, Fully Built
+
+The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
+
+- **Core POS (10 tables):** tenants, users, branches, tills, products, branch_inventory, inventory_movements, orders, order_items, audit_logs
+- **Customer & Credit:** customers, customer_ledger_entries (immutable running-balance ledger)
+- **Multi-branch:** stock_transfers (PENDING → IN_TRANSIT → COMPLETED → CANCELLED workflow)
+- **Sales tools:** quotations, quotation_items (zero inventory impact until converted to a real order)
+- **Full Accounting Engine:** chart_of_accounts, journal_entries, journal_entry_lines (real double-entry bookkeeping — every entry's debits must equal its credits, enforced in application logic, not the database)
+- **Purchasing:** suppliers, supplier_ledger_entries, purchase_orders, purchase_order_items
+- **Retail extras:** cheques, promotions, product_batches, units_of_measure, returns, return_items, loyalty_accounts, loyalty_transactions, product_serials, gift_cards, gift_card_transactions
+- **Advanced Accounting:** tax_rates, fixed_assets, fiscal_periods, bank_statement_entries, budgets, recurring_transactions
+
+**All status/type/direction fields use real Prisma enums** (not plain strings) — e.g. `TransferStatus`, `QuotationStatus`, `ChequeStatus`, `LedgerDirection`, `AccountType`, etc. Check the schema file directly for the full enum list before writing any logic that touches these fields.
+
+**`PaymentMethod` enum now includes `CREDIT`** (added alongside `CASH`/`CARD`/`BANK` when the Accounting Engine was built) — an order with `paymentMethod: CREDIT` requires a `customerId` and automatically writes a customer ledger entry + an Accounts Receivable journal entry in the same transaction.
+
+**All `createdBy`/`issuedBy`/`initiatedBy`/`processedBy`/etc. fields are real foreign keys to `User`** — not plain strings. Always join/include the `User` relation when you need to know who performed an action.
+
+## Milestone Status (Upwork Contract)
+
+| # | Milestone | Status |
+|---|---|---|
+| 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
+| 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 5 of 20 planned services built and tested, 15 remain.** |
+| 4 | Frontend Integration (complete UI, all screens) | Not started |
+| 5 | AI Dashboard & Advanced Reporting | Not started |
+| 6 | Final Integration, Testing & Handover | Not started |
+
+## What's Already Built and Tested (Phase 2 / Milestone 2)
+
+Fully working, tested via Postman, do not rewrite:
+- `POST /auth/register`, `POST /auth/login` — with JWT + tenant/role claims
+- `TenantStatusGuard`, `RolesGuard`, `JwtAuthGuard` — global guards enforcing PENDING/SUSPENDED blocking and role-based access
+- `POST /admin/tenants/:id/approve`, `/suspend` — with Resend email notification (sandbox mode)
+- `POST /admin/tenants/:id/branches`, `POST /admin/branches/:id/tills`
+- `GET /products` (name + barcode search), `POST /products/import` (CSV bulk import via BullMQ, tested with a real 9,924-row file)
+- `GET/POST /inventory/*` — stock levels, manual adjustment, branch-to-branch transfer (the OLD simple version, not yet using the new `StockTransfer` table's PENDING/IN_TRANSIT workflow)
+- `POST /orders`, `GET /orders`, `GET /orders/today` — atomic transaction-safe order creation with stock deduction
+
+## What's Already Built and Tested — Milestone 3 Backend Logic (✅ DONE)
+
+Fully built and tested end-to-end today, do not rewrite:
+
+1. **Cross-branch stock lookup** — `GET /inventory/product/:productId/branches`. Read-only, shows quantity per branch (0 where no stock record exists) plus a total. No new tables.
+2. **Quotations service** ([quotations module](apps/api/src/quotations)) — `POST /quotations` (create, DRAFT), `GET /quotations`, `GET /quotations/:id`, `POST /quotations/:id/convert` (re-checks stock at conversion time inside an atomic transaction, creates the real `Order`, marks the quotation `CONVERTED`).
+3. **Stock transfers — full formal workflow** ([stock-transfers module](apps/api/src/stock-transfers)) — `POST /stock-transfers` (PENDING), `.../dispatch` (→ IN_TRANSIT, decrements source stock), `.../receive` (→ COMPLETED, increments destination stock), `.../cancel` (from PENDING or IN_TRANSIT, restores source stock if it was already deducted). The old simple `POST /inventory/transfer` in `inventory.service.ts` is left untouched and still live — not yet retired (client's call, pending decision).
+4. **Customer credit ledger** ([customers module](apps/api/src/customers)) — `POST /customers` (create, with `creditLimit`, default 0), `POST /customers/:id/ledger/credit-sale` (DEBIT, rejects if it would exceed the credit limit), `POST /customers/:id/ledger/payment` (CREDIT), `GET /customers/:id/ledger` (immutable entries, each with its own stored `runningBalance` — never recalculated on read).
+5. **Double-entry accounting engine** ([accounting module](apps/api/src/accounting)) — `AccountingService.createJournalEntry()` (validates debits = credits, resolves account codes, atomic, joinable to a caller's transaction), `seedChartOfAccounts()` (13 standard accounts, idempotent, auto-runs on `approveTenant()` for future tenants + one-time manual backfill via `POST /accounting/chart-of-accounts/seed` for existing tenants). Orders auto-post Dr Cash/Bank/Accounts Receivable → Cr Sales Revenue depending on `paymentMethod`; credit payments auto-post Dr Cash/Bank → Cr Accounts Receivable. `GET /accounting/trial-balance` for per-account balances. Stock transfers deliberately do **not** post journal entries (no cost/valuation data exists on `StockTransfer` — client's call).
+
+## What to Build Next — Backend Part 2 (Milestone 3, logic half)
+
+**Next up: Suppliers & Purchase Orders**, since Supplier Ledger (Accounts Payable) depends on it and follows the same pattern as the Customer Credit Ledger above.
+
+## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
+
+These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
+
+1. Returns & Refunds
+2. Loyalty Points
+3. Product Serial Numbers
+4. Suppliers & Purchase Orders
+5. Supplier Ledger (Accounts Payable)
+6. Cheques
+7. Promotions
+8. Batch/Expiry Tracking
+9. Units of Measure
+10. Gift Cards
+11. Fixed Assets & Depreciation
+12. Fiscal Periods
+13. Bank Reconciliation
+14. Budgets
+15. Recurring Transactions
+
+## Design Philosophy — Keep This in Mind for Every New Feature
+
+**"Complexity lives in the database and backend. Simplicity lives in what the user actually sees."**
+
+- Cashiers should only ever see: search product, add to cart, pick payment method, done — 3-4 simple actions, regardless of how much complexity exists underneath.
+- Managers see their branch's data only — sales, stock, low-stock alerts, transfers.
+- Business admin sees everything, organized into clear sections, not one overwhelming dashboard.
+- Every new feature should have sensible defaults so a non-accountant business owner isn't blocked by needing to configure things before the system works.
+
+## Developer's Environment Notes
+
+- Windows laptop, PowerShell terminal
+- Two terminals convention: Terminal 1 runs `npm run start:dev` (leave running), Terminal 2 for all other commands
+- Sometimes hits intermittent DNS/network errors connecting to Upstash Redis (`ENOTFOUND`, `ETIMEDOUT`) — this is harmless background noise from BullMQ retrying; ignore it unless actively testing CSV import
+- GitHub repo: `github.com/mohsin1782005/POS_System`, working branch `main` (junior frontend dev works on separate `frontend-dev` branch, never merge without review)

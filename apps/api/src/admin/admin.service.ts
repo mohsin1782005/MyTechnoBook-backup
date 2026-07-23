@@ -1,12 +1,16 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountingService } from '../accounting/accounting.service';
 import { Resend } from 'resend';
 
 @Injectable()
 export class AdminService {
   private resend = new Resend(process.env.RESEND_API_KEY);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private accountingService: AccountingService,
+  ) {}
 
   async getAllTenants() {
     return this.prisma.tenant.findMany({
@@ -44,6 +48,8 @@ export class AdminService {
         approvedBy,
       },
     });
+
+    await this.accountingService.seedChartOfAccounts(id);
 
     // Get the business owner's email to send the approval notification
     const owner = await this.prisma.user.findFirst({

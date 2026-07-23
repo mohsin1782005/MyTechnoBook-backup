@@ -1,9 +1,22 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountingService } from '../accounting/accounting.service';
+import { CustomersService } from '../customers/customers.service';
+
+const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
+  CASH: '1000',
+  CARD: '1010',
+  BANK: '1010',
+  CREDIT: '1020',
+};
 
 @Injectable()
 export class OrdersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private accountingService: AccountingService,
+    private customersService: CustomersService,
+  ) {}
 
   async createOrder(
     tenantId: string,
@@ -12,7 +25,12 @@ export class OrdersService {
     cashierId: string,
     paymentMethod: string,
     items: { productId: string; quantity: number; unitPrice: number }[],
+    customerId?: string,
   ) {
+    if (paymentMethod === 'CREDIT' && !customerId) {
+      throw new BadRequestException('A customerId is required for credit sales');
+    }
+
     const totalAmount = items.reduce(
       (sum, item) => sum + item.quantity * item.unitPrice,
       0,
@@ -25,6 +43,7 @@ export class OrdersService {
           branchId,
           tillId,
           cashierId,
+          customerId,
           paymentMethod: paymentMethod as any,
           totalAmount,
           status: 'COMPLETED',
@@ -75,6 +94,33 @@ export class OrdersService {
           },
         });
       }
+
+      if (paymentMethod === 'CREDIT') {
+        await this.customersService.recordCreditSale(
+          tenantId,
+          customerId!,
+          totalAmount,
+          cashierId,
+          newOrder.id,
+          undefined,
+          tx,
+        );
+      }
+
+      const debitAccountCode = PAYMENT_METHOD_ACCOUNT_CODE[paymentMethod];
+
+      await this.accountingService.createJournalEntry(
+        tenantId,
+        'ORDER',
+        newOrder.id,
+        `Sale - order ${newOrder.id}`,
+        cashierId,
+        [
+          { accountCode: debitAccountCode, direction: 'DEBIT', amount: totalAmount },
+          { accountCode: '4000', direction: 'CREDIT', amount: totalAmount },
+        ],
+        tx,
+      );
 
       return newOrder;
     });
