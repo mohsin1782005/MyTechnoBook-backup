@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 15 of 20 planned services built and tested, 5 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 16 of 20 planned services built and tested, 4 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -94,21 +94,22 @@ Fully built and tested end-to-end today, do not rewrite:
 
 14. **Gift Cards** ([gift-cards module](apps/api/src/gift-cards)) — `POST /gift-cards` (issue, `ACTIVE`, unique `code` per tenant), `GET /gift-cards` (filter by status/customer), `GET /gift-cards/code/:code` (lookup for checkout), `.../redeem` (`{amount, orderId?}`, rejects over-redeem/expired/non-`ACTIVE`, auto-flips to `REDEEMED` when balance hits 0), `.../cancel`, `.../transactions` (history with stored `balanceAfter`). Standalone — `GiftCard` isn't a `PaymentMethod`, so redemption isn't wired into order creation, same non-invasive pattern as Cheques. Verified via [scripts/test-gift-cards-e2e.ts](apps/api/scripts/test-gift-cards-e2e.ts), 18/18 assertions passed.
 
+15. **Fixed Assets & Depreciation** ([fixed-assets module](apps/api/src/fixed-assets)) — `POST /fixed-assets` (`STRAIGHT_LINE` requires `usefulLifeMonths`; `NONE` skips depreciation entirely), `GET /fixed-assets` (filter by branch/active), `.../depreciate` (posts one month of straight-line depreciation — `purchasePrice / usefulLifeMonths`, capped at remaining `currentValue` — Dr Depreciation Expense(5060) → Cr Accumulated Depreciation(1040), rejects on disposed/`NONE`-method/fully-depreciated assets), `.../dispose` (`isActive → false`). Added `1040 Accumulated Depreciation` (ASSET) and `5060 Depreciation Expense` (EXPENSE) to the default Chart of Accounts — no migration needed, `seedChartOfAccounts()` only adds missing codes, so re-running the seed endpoint backfills existing tenants. Adds `DEPRECIATION` to `JournalReferenceType`. Verified via [scripts/test-fixed-assets-e2e.ts](apps/api/scripts/test-fixed-assets-e2e.ts), 16/16 assertions passed.
+
 **Architectural decisions locked in for the remaining features (confirmed with client):** Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 5 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 4 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
 These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
 
-1. Fixed Assets & Depreciation
-2. Fiscal Periods
-3. Bank Reconciliation
-4. Budgets
-5. Recurring Transactions
+1. Fiscal Periods
+2. Bank Reconciliation
+3. Budgets
+4. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 

@@ -16,6 +16,8 @@ const DEFAULT_CHART_OF_ACCOUNTS: { code: string; name: string; type: string }[] 
   { code: '5030', name: 'Salaries Expense', type: 'EXPENSE' },
   { code: '5040', name: 'Office Supplies Expense', type: 'EXPENSE' },
   { code: '5050', name: 'Miscellaneous Expense', type: 'EXPENSE' },
+  { code: '1040', name: 'Accumulated Depreciation', type: 'ASSET' },
+  { code: '5060', name: 'Depreciation Expense', type: 'EXPENSE' },
 ];
 
 type JournalLineInput = {
