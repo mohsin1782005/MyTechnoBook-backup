@@ -185,52 +185,73 @@ export class CustomersService {
     paymentMethod: string,
     createdBy: string,
     note?: string,
+    tx?: PrismaTx,
   ) {
     if (amount <= 0) {
       throw new BadRequestException('Amount must be greater than zero');
     }
 
-    await this.getCustomerOrThrow(tenantId, customerId);
+    if (tx) {
+      return this.writePayment(tx, tenantId, customerId, amount, paymentMethod, createdBy, note);
+    }
 
-    return this.prisma.$transaction(async (tx) => {
-      const latestEntry = await tx.customerLedgerEntry.findFirst({
-        where: { tenantId, customerId },
-        orderBy: { createdAt: 'desc' },
-      });
+    return this.prisma.$transaction(
+      (innerTx) => this.writePayment(innerTx, tenantId, customerId, amount, paymentMethod, createdBy, note),
+      TRANSACTION_OPTIONS,
+    );
+  }
 
-      const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
-      const newBalance = currentBalance - amount;
+  private async writePayment(
+    tx: PrismaTx,
+    tenantId: string,
+    customerId: string,
+    amount: number,
+    paymentMethod: string,
+    createdBy: string,
+    note: string | undefined,
+  ) {
+    const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId } });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
 
-      const ledgerEntry = await tx.customerLedgerEntry.create({
-        data: {
-          tenantId,
-          customerId,
-          direction: 'CREDIT',
-          amount,
-          runningBalance: newBalance,
-          paymentMethod: paymentMethod as any,
-          note,
-          createdBy,
-        },
-      });
+    const latestEntry = await tx.customerLedgerEntry.findFirst({
+      where: { tenantId, customerId },
+      orderBy: { createdAt: 'desc' },
+    });
 
-      const debitAccountCode = paymentMethod === 'CASH' ? '1000' : '1010';
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+    const newBalance = currentBalance - amount;
 
-      await this.accountingService.createJournalEntry(
+    const ledgerEntry = await tx.customerLedgerEntry.create({
+      data: {
         tenantId,
-        'CREDIT_PAYMENT',
-        ledgerEntry.id,
-        `Credit payment received from customer ${customerId}`,
+        customerId,
+        direction: 'CREDIT',
+        amount,
+        runningBalance: newBalance,
+        paymentMethod: paymentMethod as any,
+        note,
         createdBy,
-        [
-          { accountCode: debitAccountCode, direction: 'DEBIT', amount },
-          { accountCode: '1020', direction: 'CREDIT', amount },
-        ],
-        tx,
-      );
+      },
+    });
 
-      return ledgerEntry;
-    }, TRANSACTION_OPTIONS);
+    const debitAccountCode = paymentMethod === 'CASH' ? '1000' : '1010';
+
+    await this.accountingService.createJournalEntry(
+      tenantId,
+      'CREDIT_PAYMENT',
+      ledgerEntry.id,
+      `Credit payment received from customer ${customerId}`,
+      createdBy,
+      [
+        { accountCode: debitAccountCode, direction: 'DEBIT', amount },
+        { accountCode: '1020', direction: 'CREDIT', amount },
+      ],
+      tx,
+    );
+
+    return ledgerEntry;
   }
 
   async getLedger(tenantId: string, customerId: string) {

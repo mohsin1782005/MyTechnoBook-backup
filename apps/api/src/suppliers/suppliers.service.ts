@@ -128,52 +128,73 @@ export class SuppliersService {
     paymentMethod: string,
     createdBy: string,
     note?: string,
+    tx?: PrismaTx,
   ) {
     if (amount <= 0) {
       throw new BadRequestException('Amount must be greater than zero');
     }
 
-    await this.getSupplierOrThrow(tenantId, supplierId);
+    if (tx) {
+      return this.writePayment(tx, tenantId, supplierId, amount, paymentMethod, createdBy, note);
+    }
 
-    return this.prisma.$transaction(async (tx) => {
-      const latestEntry = await tx.supplierLedgerEntry.findFirst({
-        where: { tenantId, supplierId },
-        orderBy: { createdAt: 'desc' },
-      });
+    return this.prisma.$transaction(
+      (innerTx) => this.writePayment(innerTx, tenantId, supplierId, amount, paymentMethod, createdBy, note),
+      TRANSACTION_OPTIONS,
+    );
+  }
 
-      const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
-      const newBalance = currentBalance - amount;
+  private async writePayment(
+    tx: PrismaTx,
+    tenantId: string,
+    supplierId: string,
+    amount: number,
+    paymentMethod: string,
+    createdBy: string,
+    note: string | undefined,
+  ) {
+    const supplier = await tx.supplier.findFirst({ where: { id: supplierId, tenantId } });
+    if (!supplier) {
+      throw new NotFoundException('Supplier not found');
+    }
 
-      const ledgerEntry = await tx.supplierLedgerEntry.create({
-        data: {
-          tenantId,
-          supplierId,
-          direction: 'CREDIT',
-          amount,
-          runningBalance: newBalance,
-          paymentMethod: paymentMethod as any,
-          note,
-          createdBy,
-        },
-      });
+    const latestEntry = await tx.supplierLedgerEntry.findFirst({
+      where: { tenantId, supplierId },
+      orderBy: { createdAt: 'desc' },
+    });
 
-      const creditAccountCode = paymentMethod === 'CASH' ? '1000' : '1010';
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+    const newBalance = currentBalance - amount;
 
-      await this.accountingService.createJournalEntry(
+    const ledgerEntry = await tx.supplierLedgerEntry.create({
+      data: {
         tenantId,
-        'SUPPLIER_PAYMENT',
-        ledgerEntry.id,
-        `Payment made to supplier ${supplierId}`,
+        supplierId,
+        direction: 'CREDIT',
+        amount,
+        runningBalance: newBalance,
+        paymentMethod: paymentMethod as any,
+        note,
         createdBy,
-        [
-          { accountCode: '2000', direction: 'DEBIT', amount },
-          { accountCode: creditAccountCode, direction: 'CREDIT', amount },
-        ],
-        tx,
-      );
+      },
+    });
 
-      return ledgerEntry;
-    }, TRANSACTION_OPTIONS);
+    const creditAccountCode = paymentMethod === 'CASH' ? '1000' : '1010';
+
+    await this.accountingService.createJournalEntry(
+      tenantId,
+      'SUPPLIER_PAYMENT',
+      ledgerEntry.id,
+      `Payment made to supplier ${supplierId}`,
+      createdBy,
+      [
+        { accountCode: '2000', direction: 'DEBIT', amount },
+        { accountCode: creditAccountCode, direction: 'CREDIT', amount },
+      ],
+      tx,
+    );
+
+    return ledgerEntry;
   }
 
   async getLedger(tenantId: string, supplierId: string) {

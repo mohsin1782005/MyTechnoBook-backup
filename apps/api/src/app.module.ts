@@ -17,6 +17,7 @@ import { UnitsOfMeasureModule } from './units-of-measure/units-of-measure.module
 import { LoyaltyModule } from './loyalty/loyalty.module';
 import { ProductSerialsModule } from './product-serials/product-serials.module';
 import { ProductBatchesModule } from './product-batches/product-batches.module';
+import { ChequesModule } from './cheques/cheques.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { ProductBatchesModule } from './product-batches/product-batches.module';
     LoyaltyModule,
     ProductSerialsModule,
     ProductBatchesModule,
+    ChequesModule,
   ],
 })
 export class AppModule {}
