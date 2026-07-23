@@ -1,0 +1,195 @@
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { AccountingService } from '../accounting/accounting.service';
+import { Prisma } from '@prisma/client';
+import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
+
+type PrismaTx = Prisma.TransactionClient;
+
+@Injectable()
+export class SuppliersService {
+  constructor(
+    private prisma: PrismaService,
+    private accountingService: AccountingService,
+  ) {}
+
+  async createSupplier(
+    tenantId: string,
+    name: string,
+    phone?: string,
+    email?: string,
+    address?: string,
+  ) {
+    return this.prisma.supplier.create({
+      data: { tenantId, name, phone, email, address },
+    });
+  }
+
+  async getSuppliers(tenantId: string) {
+    return this.prisma.supplier.findMany({
+      where: { tenantId },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async getSupplierById(tenantId: string, id: string) {
+    const supplier = await this.getSupplierOrThrow(tenantId, id);
+
+    const latestEntry = await this.prisma.supplierLedgerEntry.findFirst({
+      where: { tenantId, supplierId: id },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      ...supplier,
+      currentBalance: latestEntry ? latestEntry.runningBalance : 0,
+    };
+  }
+
+  async recordPurchase(
+    tenantId: string,
+    supplierId: string,
+    amount: number,
+    createdBy: string,
+    purchaseOrderId?: string,
+    note?: string,
+    tx?: PrismaTx,
+  ) {
+    if (amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+
+    if (tx) {
+      return this.writePurchase(tx, tenantId, supplierId, amount, createdBy, purchaseOrderId, note);
+    }
+
+    return this.prisma.$transaction(
+      (innerTx) =>
+        this.writePurchase(innerTx, tenantId, supplierId, amount, createdBy, purchaseOrderId, note),
+      TRANSACTION_OPTIONS,
+    );
+  }
+
+  private async writePurchase(
+    tx: PrismaTx,
+    tenantId: string,
+    supplierId: string,
+    amount: number,
+    createdBy: string,
+    purchaseOrderId: string | undefined,
+    note: string | undefined,
+  ) {
+    const supplier = await tx.supplier.findFirst({ where: { id: supplierId, tenantId } });
+    if (!supplier) {
+      throw new NotFoundException('Supplier not found');
+    }
+
+    const latestEntry = await tx.supplierLedgerEntry.findFirst({
+      where: { tenantId, supplierId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+    const newBalance = currentBalance + amount;
+
+    const ledgerEntry = await tx.supplierLedgerEntry.create({
+      data: {
+        tenantId,
+        supplierId,
+        purchaseOrderId,
+        direction: 'DEBIT',
+        amount,
+        runningBalance: newBalance,
+        note,
+        createdBy,
+      },
+    });
+
+    await this.accountingService.createJournalEntry(
+      tenantId,
+      'PURCHASE_ORDER',
+      purchaseOrderId ?? ledgerEntry.id,
+      `Purchase recorded for supplier ${supplierId}`,
+      createdBy,
+      [
+        { accountCode: '1030', direction: 'DEBIT', amount },
+        { accountCode: '2000', direction: 'CREDIT', amount },
+      ],
+      tx,
+    );
+
+    return ledgerEntry;
+  }
+
+  async recordPayment(
+    tenantId: string,
+    supplierId: string,
+    amount: number,
+    paymentMethod: string,
+    createdBy: string,
+    note?: string,
+  ) {
+    if (amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+
+    await this.getSupplierOrThrow(tenantId, supplierId);
+
+    return this.prisma.$transaction(async (tx) => {
+      const latestEntry = await tx.supplierLedgerEntry.findFirst({
+        where: { tenantId, supplierId },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+      const newBalance = currentBalance - amount;
+
+      const ledgerEntry = await tx.supplierLedgerEntry.create({
+        data: {
+          tenantId,
+          supplierId,
+          direction: 'CREDIT',
+          amount,
+          runningBalance: newBalance,
+          paymentMethod: paymentMethod as any,
+          note,
+          createdBy,
+        },
+      });
+
+      const creditAccountCode = paymentMethod === 'CASH' ? '1000' : '1010';
+
+      await this.accountingService.createJournalEntry(
+        tenantId,
+        'SUPPLIER_PAYMENT',
+        ledgerEntry.id,
+        `Payment made to supplier ${supplierId}`,
+        createdBy,
+        [
+          { accountCode: '2000', direction: 'DEBIT', amount },
+          { accountCode: creditAccountCode, direction: 'CREDIT', amount },
+        ],
+        tx,
+      );
+
+      return ledgerEntry;
+    }, TRANSACTION_OPTIONS);
+  }
+
+  async getLedger(tenantId: string, supplierId: string) {
+    await this.getSupplierOrThrow(tenantId, supplierId);
+
+    return this.prisma.supplierLedgerEntry.findMany({
+      where: { tenantId, supplierId },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  private async getSupplierOrThrow(tenantId: string, id: string) {
+    const supplier = await this.prisma.supplier.findFirst({ where: { id, tenantId } });
+    if (!supplier) {
+      throw new NotFoundException('Supplier not found');
+    }
+    return supplier;
+  }
+}

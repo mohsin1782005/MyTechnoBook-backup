@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { CustomersService } from '../customers/customers.service';
+import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
   CASH: '1000',
@@ -123,7 +124,7 @@ export class OrdersService {
       );
 
       return newOrder;
-    });
+    }, TRANSACTION_OPTIONS);
 
     return order;
   }

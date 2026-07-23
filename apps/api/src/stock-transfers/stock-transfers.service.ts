@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 @Injectable()
 export class StockTransfersService {
@@ -116,7 +117,7 @@ export class StockTransfersService {
         where: { id: transfer.id },
         data: { status: 'IN_TRANSIT' },
       });
-    });
+    }, TRANSACTION_OPTIONS);
   }
 
   async receiveTransfer(tenantId: string, id: string, receivedBy: string) {
@@ -179,7 +180,7 @@ export class StockTransfersService {
         where: { id: transfer.id },
         data: { status: 'COMPLETED', receivedBy, receivedAt: new Date() },
       });
-    });
+    }, TRANSACTION_OPTIONS);
   }
 
   async cancelTransfer(tenantId: string, id: string, cancelledBy: string) {
@@ -251,6 +252,6 @@ export class StockTransfersService {
         where: { id: transfer.id },
         data: { status: 'CANCELLED' },
       });
-    });
+    }, TRANSACTION_OPTIONS);
   }
 }

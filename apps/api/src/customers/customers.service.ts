@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { Prisma } from '@prisma/client';
+import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -68,8 +69,10 @@ export class CustomersService {
       return this.writeCreditSale(tx, tenantId, customerId, amount, createdBy, orderId, note);
     }
 
-    return this.prisma.$transaction((innerTx) =>
-      this.writeCreditSale(innerTx, tenantId, customerId, amount, createdBy, orderId, note),
+    return this.prisma.$transaction(
+      (innerTx) =>
+        this.writeCreditSale(innerTx, tenantId, customerId, amount, createdBy, orderId, note),
+      TRANSACTION_OPTIONS,
     );
   }
 
@@ -167,7 +170,7 @@ export class CustomersService {
       );
 
       return ledgerEntry;
-    });
+    }, TRANSACTION_OPTIONS);
   }
 
   async getLedger(tenantId: string, customerId: string) {

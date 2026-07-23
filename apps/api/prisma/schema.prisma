@@ -111,6 +111,8 @@ enum JournalReferenceType {
   CREDIT_PAYMENT
   STOCK_TRANSFER
   MANUAL
+  PURCHASE_ORDER
+  SUPPLIER_PAYMENT
 }
 enum AccountType {
   ASSET

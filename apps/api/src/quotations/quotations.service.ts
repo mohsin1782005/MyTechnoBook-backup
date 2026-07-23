@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 @Injectable()
 export class QuotationsService {
@@ -158,6 +159,6 @@ export class QuotationsService {
       });
 
       return order;
-    });
+    }, TRANSACTION_OPTIONS);
   }
 }
