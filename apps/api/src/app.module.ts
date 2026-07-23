@@ -13,6 +13,7 @@ import { AccountingModule } from './accounting/accounting.module';
 import { SuppliersModule } from './suppliers/suppliers.module';
 import { PurchaseOrdersModule } from './purchase-orders/purchase-orders.module';
 import { ReturnsModule } from './returns/returns.module';
+import { UnitsOfMeasureModule } from './units-of-measure/units-of-measure.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { ReturnsModule } from './returns/returns.module';
     SuppliersModule,
     PurchaseOrdersModule,
     ReturnsModule,
+    UnitsOfMeasureModule,
   ],
 })
 export class AppModule {}

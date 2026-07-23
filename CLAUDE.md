@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 8 of 20 planned services built and tested, 12 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 9 of 20 planned services built and tested, 11 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -84,10 +84,13 @@ Fully built and tested end-to-end today, do not rewrite:
 7. **Returns & Refunds** ([returns module](apps/api/src/returns)) — `POST /returns` (create against a `COMPLETED` order, validates each item's quantity against that order's *remaining returnable quantity* — purchased minus already-returned-or-pending across all non-`REJECTED` returns for that order), `.../approve` (PENDING → APPROVED), `.../reject`, `.../complete` (APPROVED → COMPLETED, atomically: restocks `BranchInventory` at the order's branch, logs `InventoryMovement` (`RETURN`), marks each `ReturnItem.restocked = true`, posts Dr Sales Revenue(4000)/Cr Cash-Bank-AR journal entry reversing the original sale, and — if the original order was paid `CREDIT` — writes a `CustomerLedgerEntry` (`CREDIT`, via the new `recordCreditRefund()` in `customers.service.ts`) reducing what the customer owes). `GET /returns`, `GET /returns/:id`. Adds `RETURN` to `JournalReferenceType`. Verified with an automated end-to-end script ([scripts/test-returns-e2e.ts](apps/api/scripts/test-returns-e2e.ts) — run via `npx ts-node scripts/test-returns-e2e.ts` with the dev server running) that drives the real API and asserts on live DB state (stock, `InventoryMovement`, `JournalEntry`, `CustomerLedgerEntry`); 25/25 assertions passed, including partial returns, cross-checked remaining-quantity tracking, over-quantity rejection, and double-return rejection after full quantity is returned.
 
 **Also fixed today (previous session):** Prisma interactive transactions were failing under load with `P2028` timeouts. Root cause was the Supabase connection string using PgBouncer **Transaction-pooling mode** (port 6543), which doesn't reliably hold a pinned connection across a multi-step `$transaction`. Switched `DATABASE_URL` to **Session-pooling mode** (same pooler host, port 5432, no `pgbouncer=true` param) and added explicit `{ maxWait: 10000, timeout: 20000 }` options (see [prisma-transaction.constants.ts](apps/api/src/common/prisma-transaction.constants.ts)) to all `$transaction()` call sites across the codebase. Apply this same options constant to any future multi-step transaction.
+8. **Units of Measure** ([units-of-measure module](apps/api/src/units-of-measure)) — `POST /units-of-measure` (per product, `conversionToBase` e.g. 1 Carton = 24 Pieces, only one `isBaseUnit` allowed per product), `GET /units-of-measure?productId=`, `DELETE /units-of-measure/:id`. Standalone reference data, not yet wired into inventory/order quantity conversion. Verified via [scripts/test-units-of-measure-e2e.ts](apps/api/scripts/test-units-of-measure-e2e.ts), 8/8 assertions passed.
+
+**Architectural decisions locked in for the remaining features (confirmed with client):** Promotions stay standalone (no auto-apply inside order creation, to avoid touching the tested revenue pipeline). Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 12 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 11 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
@@ -98,13 +101,12 @@ These 39-table schema tables exist and are migrated, but have zero service/contr
 3. Cheques
 4. Promotions
 5. Batch/Expiry Tracking
-6. Units of Measure
-7. Gift Cards
-8. Fixed Assets & Depreciation
-9. Fiscal Periods
-10. Bank Reconciliation
-11. Budgets
-12. Recurring Transactions
+6. Gift Cards
+7. Fixed Assets & Depreciation
+8. Fiscal Periods
+9. Bank Reconciliation
+10. Budgets
+11. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
