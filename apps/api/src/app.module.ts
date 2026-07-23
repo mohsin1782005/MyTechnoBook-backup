@@ -24,6 +24,7 @@ import { FixedAssetsModule } from './fixed-assets/fixed-assets.module';
 import { FiscalPeriodsModule } from './fiscal-periods/fiscal-periods.module';
 import { BankReconciliationModule } from './bank-reconciliation/bank-reconciliation.module';
 import { BudgetsModule } from './budgets/budgets.module';
+import { RecurringTransactionsModule } from './recurring-transactions/recurring-transactions.module';
 
 @Module({
   imports: [
@@ -54,6 +55,7 @@ import { BudgetsModule } from './budgets/budgets.module';
     FiscalPeriodsModule,
     BankReconciliationModule,
     BudgetsModule,
+    RecurringTransactionsModule,
   ],
 })
 export class AppModule {}

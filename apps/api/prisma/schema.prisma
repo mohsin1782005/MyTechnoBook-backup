@@ -115,6 +115,7 @@ enum JournalReferenceType {
   SUPPLIER_PAYMENT
   RETURN
   DEPRECIATION
+  RECURRING_TRANSACTION
 }
 enum AccountType {
   ASSET

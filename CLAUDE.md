@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 19 of 20 planned services built and tested, 1 remains.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with automated end-to-end test scripts.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -101,18 +101,13 @@ Fully built and tested end-to-end today, do not rewrite:
 17. **Bank Reconciliation** ([bank-reconciliation module](apps/api/src/bank-reconciliation)) — `POST /bank-statement-entries` (records a statement line against a `ChartOfAccount`), `GET /bank-statement-entries` (filter by account/`isReconciled`), `.../match` (`{journalEntryId}` — validates the journal entry actually has a line against the *same account*, rejects otherwise, sets `isReconciled: true`), `.../unmatch`. Verified via [scripts/test-bank-reconciliation-e2e.ts](apps/api/scripts/test-bank-reconciliation-e2e.ts), 14/14 assertions passed, including rejecting a match against a journal entry with no line on that account.
 
 18. **Budgets** ([budgets module](apps/api/src/budgets)) — `POST /budgets` (`accountId`, `periodName`, `amount`), `GET /budgets` (filter by account/`periodName`), `DELETE /budgets/:id`, `GET /budgets/variance?accountId=&periodName=&fromDate=&toDate=` (looks up the matching `Budget`, sums `JournalEntryLine`s for that account within the given date range as `actual`, returns `variance = actual - budgeted`). **`Budget` has no date-range fields** — only a free-text `periodName` — so the caller must supply `fromDate`/`toDate` explicitly for the variance calculation; this is a schema constraint, not a scope choice. Verified via [scripts/test-budgets-e2e.ts](apps/api/scripts/test-budgets-e2e.ts), 12/12 assertions passed (asserting on the *delta* a new order adds to a shared revenue account, since other test scripts post to the same account/day).
+19. **Recurring Transactions** ([recurring-transactions module](apps/api/src/recurring-transactions)) — `POST /recurring-transactions` (`accountId`, `description`, `amount`, `frequency`: `MONTHLY`/`WEEKLY`/`YEARLY`, `nextRunDate`), `GET /recurring-transactions` (filter by `isActive`), `.../deactivate`, `POST /recurring-transactions/run-due` (processes every active transaction whose `nextRunDate` has passed: posts Dr `[accountId]` / Cr Bank(1010) per the confirmed decision, advances `nextRunDate` by its frequency, all atomically per transaction — no scheduler/cron dependency, this is manually triggered). Adds `RECURRING_TRANSACTION` to `JournalReferenceType`. Verified via [scripts/test-recurring-transactions-e2e.ts](apps/api/scripts/test-recurring-transactions-e2e.ts), 16/16 assertions passed, including correct exclusion of not-yet-due and deactivated transactions, correct `nextRunDate` advancement, and idempotent re-runs.
 
-**Architectural decision locked in for the remaining feature (confirmed with client):** Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
+## Milestone 3 Backend Logic — ✅ COMPLETE
 
-## What to Build Next — Backend Part 2 (Milestone 3, logic half)
+All 20 planned backend services are built, type-checked, and each individually verified with its own automated end-to-end test script (listed above) that drives the real running API and asserts against live database state — not just API response shapes. Every feature is committed and pushed to `main` in its own commit.
 
-**Next up: the last remaining feature — Recurring Transactions.**
-
-## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
-
-These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
-
-1. Recurring Transactions
+**Next milestone: Milestone 4 — Frontend Integration** (complete UI, all screens), per the Upwork contract table above. No backend work is currently planned; revisit this file if new backend requirements emerge during frontend integration (e.g. endpoints the frontend needs that don't exist yet).
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
