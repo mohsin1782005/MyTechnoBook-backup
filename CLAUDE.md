@@ -55,7 +55,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 10 of 20 planned services built and tested, 10 remain.** |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ⏳ Database half 100% complete. **Backend logic half in progress — 11 of 20 planned services built and tested, 9 remain.** |
 | 4 | Frontend Integration (complete UI, all screens) | Not started |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
@@ -86,27 +86,27 @@ Fully built and tested end-to-end today, do not rewrite:
 **Also fixed today (previous session):** Prisma interactive transactions were failing under load with `P2028` timeouts. Root cause was the Supabase connection string using PgBouncer **Transaction-pooling mode** (port 6543), which doesn't reliably hold a pinned connection across a multi-step `$transaction`. Switched `DATABASE_URL` to **Session-pooling mode** (same pooler host, port 5432, no `pgbouncer=true` param) and added explicit `{ maxWait: 10000, timeout: 20000 }` options (see [prisma-transaction.constants.ts](apps/api/src/common/prisma-transaction.constants.ts)) to all `$transaction()` call sites across the codebase. Apply this same options constant to any future multi-step transaction.
 8. **Units of Measure** ([units-of-measure module](apps/api/src/units-of-measure)) — `POST /units-of-measure` (per product, `conversionToBase` e.g. 1 Carton = 24 Pieces, only one `isBaseUnit` allowed per product), `GET /units-of-measure?productId=`, `DELETE /units-of-measure/:id`. Standalone reference data, not yet wired into inventory/order quantity conversion. Verified via [scripts/test-units-of-measure-e2e.ts](apps/api/scripts/test-units-of-measure-e2e.ts), 8/8 assertions passed.
 9. **Loyalty Points** ([loyalty module](apps/api/src/loyalty)) — `POST /loyalty/accounts` (create, one per customer), `GET /loyalty/accounts/:customerId` (+ `pointsBalance`), `.../history`, `POST /loyalty/accounts/:customerId/earn` (manual), `.../redeem` (rejects if insufficient balance). **Auto-earn hook added to `orders.service.ts`** (additive, same pattern as the `CREDIT`/accounting hooks): every order with a `customerId` earns 1 point per $10 of `totalAmount` (floored) in the same transaction, auto-creating the customer's loyalty account on their first purchase if they don't have one yet. Verified via [scripts/test-loyalty-e2e.ts](apps/api/scripts/test-loyalty-e2e.ts), 16/16 assertions passed including the auto-earn and auto-account-creation paths.
+10. **Product Serial Numbers** ([product-serials module](apps/api/src/product-serials)) — `POST /product-serials` (register, `IN_STOCK`, unique per tenant), `GET /product-serials` (filter by product/branch/status), `.../sell` (→ `SOLD`, links `orderId`), `.../return` (→ `RETURNED`), `.../transfer` (moves `branchId` directly, stays `IN_STOCK` — no in-transit sub-state, since the schema has a single `branchId` field and no pending-destination column to model one). Standalone — not wired as mandatory into order creation (no per-product flag exists yet to know which products require serial tracking). Verified via [scripts/test-product-serials-e2e.ts](apps/api/scripts/test-product-serials-e2e.ts), 13/13 assertions passed.
 
 **Architectural decisions locked in for the remaining features (confirmed with client):** Promotions stay standalone (no auto-apply inside order creation, to avoid touching the tested revenue pipeline). Fiscal Periods are informational only for now (closing a period doesn't yet block journal postings). Recurring Transactions always post Dr [account] / Cr Bank(1010), and execute via a manual "process due" endpoint (no cron/scheduler dependency added).
 
 ## What to Build Next — Backend Part 2 (Milestone 3, logic half)
 
-**Next up: pick from the remaining 10 features below** — no dependency chain currently forces a specific order.
+**Next up: pick from the remaining 9 features below** — no dependency chain currently forces a specific order.
 
 ## ❌ NOT YET BUILT — Empty Database Tables, No Backend Logic
 
 These 39-table schema tables exist and are migrated, but have zero service/controller code behind them yet:
 
-1. Product Serial Numbers
-2. Cheques
-3. Promotions
-4. Batch/Expiry Tracking
-5. Gift Cards
-6. Fixed Assets & Depreciation
-7. Fiscal Periods
-8. Bank Reconciliation
-9. Budgets
-10. Recurring Transactions
+1. Cheques
+2. Promotions
+3. Batch/Expiry Tracking
+4. Gift Cards
+5. Fixed Assets & Depreciation
+6. Fiscal Periods
+7. Bank Reconciliation
+8. Budgets
+9. Recurring Transactions
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
