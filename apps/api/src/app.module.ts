@@ -14,6 +14,7 @@ import { SuppliersModule } from './suppliers/suppliers.module';
 import { PurchaseOrdersModule } from './purchase-orders/purchase-orders.module';
 import { ReturnsModule } from './returns/returns.module';
 import { UnitsOfMeasureModule } from './units-of-measure/units-of-measure.module';
+import { LoyaltyModule } from './loyalty/loyalty.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { UnitsOfMeasureModule } from './units-of-measure/units-of-measure.module
     PurchaseOrdersModule,
     ReturnsModule,
     UnitsOfMeasureModule,
+    LoyaltyModule,
   ],
 })
 export class AppModule {}

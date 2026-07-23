@@ -2,6 +2,7 @@ import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { CustomersService } from '../customers/customers.service';
+import { LoyaltyService } from '../loyalty/loyalty.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
@@ -17,6 +18,7 @@ export class OrdersService {
     private prisma: PrismaService,
     private accountingService: AccountingService,
     private customersService: CustomersService,
+    private loyaltyService: LoyaltyService,
   ) {}
 
   async createOrder(
@@ -106,6 +108,20 @@ export class OrdersService {
           undefined,
           tx,
         );
+      }
+
+      if (customerId) {
+        const earnedPoints = LoyaltyService.pointsForOrderTotal(totalAmount);
+        if (earnedPoints > 0) {
+          await this.loyaltyService.earnPoints(
+            tenantId,
+            customerId,
+            earnedPoints,
+            `Purchase - order ${newOrder.id}`,
+            newOrder.id,
+            tx,
+          );
+        }
       }
 
       const debitAccountCode = PAYMENT_METHOD_ACCOUNT_CODE[paymentMethod];
