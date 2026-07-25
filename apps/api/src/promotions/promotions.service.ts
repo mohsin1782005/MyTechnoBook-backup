@@ -9,7 +9,7 @@ export class PromotionsService {
     tenantId: string,
     name: string,
     type: string,
-    discountValue: number,
+    discountValue: number | undefined,
     startsAt: string,
     endsAt: string,
     productId?: string,
@@ -19,7 +19,9 @@ export class PromotionsService {
       throw new BadRequestException('startsAt must be before endsAt');
     }
 
-    if (discountValue <= 0) {
+    // BOGO is defined entirely by minQuantity/unitPrice - discountValue is not used to
+    // compute its discount, so it's optional and not required to be positive.
+    if (type !== 'BOGO' && (discountValue === undefined || discountValue <= 0)) {
       throw new BadRequestException('discountValue must be greater than zero');
     }
 
@@ -37,7 +39,7 @@ export class PromotionsService {
         type: type as any,
         productId,
         minQuantity,
-        discountValue,
+        discountValue: discountValue ?? 0,
         startsAt: new Date(startsAt),
         endsAt: new Date(endsAt),
       },
@@ -110,7 +112,10 @@ export class PromotionsService {
           discount = Math.min(Number(promo.discountValue), subtotal);
           break;
         case 'BOGO': {
-          const freeUnits = Math.floor(quantity / Math.max(minQty, 2));
+          // minQuantity is "buy this many, get 1 free" (standard "Buy 2 Get 1 Free" = minQuantity: 2),
+          // so a full cycle is minQuantity + 1 units, of which 1 is free.
+          const groupSize = Math.max(minQty, 1) + 1;
+          const freeUnits = Math.floor(quantity / groupSize);
           discount = freeUnits * unitPrice;
           break;
         }

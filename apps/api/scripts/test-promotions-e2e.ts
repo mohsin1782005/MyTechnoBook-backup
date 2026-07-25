@@ -98,35 +98,66 @@ async function main() {
   assert(fixedCalcRes.json.bestDiscount === 100, `Fixed discount capped at subtotal (100) chosen as best (got ${fixedCalcRes.json.bestDiscount})`);
   assert(fixedCalcRes.json.appliedPromotion.type === 'FIXED_DISCOUNT', `Applied promotion type is FIXED_DISCOUNT (got ${fixedCalcRes.json.appliedPromotion?.type})`);
 
-  console.log('\n--- Test 3: BOGO (buy one get one) ---');
+  console.log('\n--- Test 3: BOGO ("Buy 2 Get 1 Free" = minQuantity: 2, groupSize 3) ---');
   const bogoProduct = await prisma.product.create({
-    data: { tenantId: tenant.id, name: `BOGO Test Product ${suffix}`, sku: `BOGO-${suffix}`, unitPrice: 50 },
+    data: { tenantId: tenant.id, name: `BOGO Test Product ${suffix}`, sku: `BOGO-${suffix}`, unitPrice: 10 },
   });
   const bogoPromoRes = await api(token, 'POST', '/promotions', {
-    name: 'Buy one get one free',
+    name: 'Buy 2 get 1 free',
     type: 'BOGO',
     productId: bogoProduct.id,
     minQuantity: 2,
-    discountValue: 1,
     startsAt: daysFromNow(-1),
     endsAt: daysFromNow(30),
   });
-  assert(bogoPromoRes.status === 201, `BOGO promotion created - status ${bogoPromoRes.status}`);
+  assert(bogoPromoRes.status === 201, `BOGO promotion created without discountValue - status ${bogoPromoRes.status}`);
 
-  const bogoCalcRes = await api(token, 'POST', '/promotions/calculate-discount', {
+  const dbBogoPromo = await prisma.promotion.findUnique({ where: { id: bogoPromoRes.json.id } });
+  assert(Number(dbBogoPromo?.discountValue) === 0, `DB discountValue defaults to 0 for BOGO when omitted (got ${dbBogoPromo?.discountValue})`);
+
+  // 6 units at $10, minQuantity 2 -> groupSize 3 -> floor(6/3) = 2 free units -> $20 discount
+  const bogoCalc6Res = await api(token, 'POST', '/promotions/calculate-discount', {
+    productId: bogoProduct.id,
+    quantity: 6,
+    unitPrice: 10,
+  });
+  assert(bogoCalc6Res.json.bestDiscount === 20, `BOGO discount for qty 6 (Buy 2 Get 1 Free) is 20 (2 free units) (got ${bogoCalc6Res.json.bestDiscount})`);
+
+  // 5 units -> floor(5/3) = 1 free unit -> $10 discount
+  const bogoCalc5Res = await api(token, 'POST', '/promotions/calculate-discount', {
     productId: bogoProduct.id,
     quantity: 5,
-    unitPrice: 50,
+    unitPrice: 10,
   });
-  // 5 units / 2 = 2 free units * $50 = $100 discount
-  assert(bogoCalcRes.json.bestDiscount === 100, `BOGO discount for qty 5 is 100 (2 free units) (got ${bogoCalcRes.json.bestDiscount})`);
+  assert(bogoCalc5Res.json.bestDiscount === 10, `BOGO discount for qty 5 is 10 (1 free unit) (got ${bogoCalc5Res.json.bestDiscount})`);
 
   const bogoBelowMinRes = await api(token, 'POST', '/promotions/calculate-discount', {
     productId: bogoProduct.id,
     quantity: 1,
-    unitPrice: 50,
+    unitPrice: 10,
   });
   assert(bogoBelowMinRes.json.bestDiscount === 0, `BOGO not applicable below minQuantity (got ${bogoBelowMinRes.json.bestDiscount})`);
+
+  const bogoZeroDiscountValueRes = await api(token, 'POST', '/promotions', {
+    name: 'Buy 2 get 1 free (explicit 0)',
+    type: 'BOGO',
+    productId: bogoProduct.id,
+    minQuantity: 2,
+    discountValue: 0,
+    startsAt: daysFromNow(-1),
+    endsAt: daysFromNow(30),
+  });
+  assert(bogoZeroDiscountValueRes.status === 201, `BOGO with explicit discountValue: 0 accepted - status ${bogoZeroDiscountValueRes.status}`);
+
+  const nonBogoZeroDiscountValueRes = await api(token, 'POST', '/promotions', {
+    name: 'Invalid percentage promo',
+    type: 'PERCENTAGE_DISCOUNT',
+    productId: bogoProduct.id,
+    discountValue: 0,
+    startsAt: daysFromNow(-1),
+    endsAt: daysFromNow(30),
+  });
+  assert(nonBogoZeroDiscountValueRes.status === 400, `Non-BOGO promotion with discountValue: 0 still rejected - status ${nonBogoZeroDiscountValueRes.status}`);
 
   console.log('\n--- Test 4: expired and deactivated promotions are excluded ---');
   const expiredProduct = await prisma.product.create({

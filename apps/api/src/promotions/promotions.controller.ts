@@ -13,7 +13,7 @@ export class PromotionsController {
     @Body() body: {
       name: string;
       type: string;
-      discountValue: number;
+      discountValue?: number;
       startsAt: string;
       endsAt: string;
       productId?: string;
