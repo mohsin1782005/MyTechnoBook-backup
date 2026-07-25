@@ -55,8 +55,8 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 |---|---|---|
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
-| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with automated end-to-end test scripts.** |
-| 4 | Frontend Integration (complete UI, all screens) | Not started |
+| 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with both automated end-to-end test scripts AND a full manual Postman verification pass. Ready for Milestone 4.** |
+| 4 | Frontend Integration (complete UI, all screens) | **Up next.** |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
 
@@ -103,9 +103,16 @@ Fully built and tested end-to-end today, do not rewrite:
 18. **Budgets** ([budgets module](apps/api/src/budgets)) — `POST /budgets` (`accountId`, `periodName`, `amount`), `GET /budgets` (filter by account/`periodName`), `DELETE /budgets/:id`, `GET /budgets/variance?accountId=&periodName=&fromDate=&toDate=` (looks up the matching `Budget`, sums `JournalEntryLine`s for that account within the given date range as `actual`, returns `variance = actual - budgeted`). **`Budget` has no date-range fields** — only a free-text `periodName` — so the caller must supply `fromDate`/`toDate` explicitly for the variance calculation; this is a schema constraint, not a scope choice. Verified via [scripts/test-budgets-e2e.ts](apps/api/scripts/test-budgets-e2e.ts), 12/12 assertions passed (asserting on the *delta* a new order adds to a shared revenue account, since other test scripts post to the same account/day).
 19. **Recurring Transactions** ([recurring-transactions module](apps/api/src/recurring-transactions)) — `POST /recurring-transactions` (`accountId`, `description`, `amount`, `frequency`: `MONTHLY`/`WEEKLY`/`YEARLY`, `nextRunDate`), `GET /recurring-transactions` (filter by `isActive`), `.../deactivate`, `POST /recurring-transactions/run-due` (processes every active transaction whose `nextRunDate` has passed: posts Dr `[accountId]` / Cr Bank(1010) per the confirmed decision, advances `nextRunDate` by its frequency, all atomically per transaction — no scheduler/cron dependency, this is manually triggered). Adds `RECURRING_TRANSACTION` to `JournalReferenceType`. Verified via [scripts/test-recurring-transactions-e2e.ts](apps/api/scripts/test-recurring-transactions-e2e.ts), 16/16 assertions passed, including correct exclusion of not-yet-due and deactivated transactions, correct `nextRunDate` advancement, and idempotent re-runs.
 
-## Milestone 3 Backend Logic — ✅ COMPLETE
+## Milestone 3 Backend Logic — ✅ COMPLETE (automated + manual verification)
 
-All 20 planned backend services are built, type-checked, and each individually verified with its own automated end-to-end test script (listed above) that drives the real running API and asserts against live database state — not just API response shapes. Every feature is committed and pushed to `main` in its own commit.
+All 20 planned backend services are built, type-checked, and each individually verified with its own automated end-to-end test script (listed above) that drives the real running API and asserts against live database state — not just API response shapes.
+
+**A full manual Postman verification pass was completed on top of that** across all 12 features built in the second half of this milestone (Units of Measure, Loyalty Points, Product Serial Numbers, Batch/Expiry Tracking, Cheques, Promotions, Gift Cards, Fixed Assets, Fiscal Periods, Bank Reconciliation, Budgets, Recurring Transactions) — 18/18 manual checks passed, including a cross-feature integration check proving Recurring Transactions correctly feeds into Budget variance calculations. Two real bugs surfaced and were fixed:
+
+- **BOGO promotion math was wrong** — `floor(quantity / minQuantity)` treated `minQuantity` as the group size itself (2 units → 1 free), when standard retail "Buy N Get 1 Free" means `minQuantity` is how many you must buy to earn 1 free unit (group size = `minQuantity + 1`). Fixed in `promotions.service.ts`; "Buy 2 Get 1 Free" on 6 units now correctly gives 2 free units ($20 off), not 3 ($30 off). Also relaxed `discountValue` validation so BOGO promotions no longer require a meaningless positive `discountValue` (defaults to 0) — other promotion types still require it.
+- **Chart of Accounts gap on Acme Stores Zimbabwe** — not a code bug (the seeding function already included `1040`/`5060` from the Fixed Assets build) but a data gap: that tenant had *never* had its Chart of Accounts seeded at all, since none of the automated test scripts happened to pick it (they all default to the first `ACTIVE` tenant found, which is `Test Business`). Backfilled via the existing idempotent seed endpoint; `POST /fixed-assets/:id/depreciate` now verified working on that tenant too.
+
+**Open minor item, not urgent:** Product Serial Numbers has no endpoint to move a serial from `RETURNED` back to `IN_STOCK` after inspection. Not yet resolved as intentional-vs-missing — flag for a decision before frontend work builds a returns-restocking flow around it.
 
 **Next milestone: Milestone 4 — Frontend Integration** (complete UI, all screens), per the Upwork contract table above. No backend work is currently planned; revisit this file if new backend requirements emerge during frontend integration (e.g. endpoints the frontend needs that don't exist yet).
 
