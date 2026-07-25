@@ -78,6 +78,23 @@ export class ProductSerialsService {
     });
   }
 
+  async restockSerial(tenantId: string, id: string, branchId?: string) {
+    const serial = await this.getSerialOrThrow(tenantId, id);
+
+    if (serial.status !== 'RETURNED') {
+      throw new BadRequestException(`Serial is ${serial.status.toLowerCase()}, not RETURNED - cannot restock`);
+    }
+
+    return this.prisma.productSerial.update({
+      where: { id },
+      data: {
+        status: 'IN_STOCK',
+        orderId: null,
+        ...(branchId && { branchId }),
+      },
+    });
+  }
+
   async transferSerial(tenantId: string, id: string, toBranchId: string) {
     const serial = await this.getSerialOrThrow(tenantId, id);
 

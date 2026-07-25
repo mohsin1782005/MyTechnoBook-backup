@@ -53,6 +53,16 @@ export class ProductSerialsController {
     return this.productSerialsService.returnSerial(req.user.tenantId, id);
   }
 
+  @Post(':id/restock')
+  @Roles('ADMIN', 'MANAGER')
+  async restockSerial(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { branchId?: string },
+  ) {
+    return this.productSerialsService.restockSerial(req.user.tenantId, id, body?.branchId);
+  }
+
   @Post(':id/transfer')
   @Roles('ADMIN', 'MANAGER')
   async transferSerial(

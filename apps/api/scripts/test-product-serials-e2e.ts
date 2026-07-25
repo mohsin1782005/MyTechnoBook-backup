@@ -122,6 +122,30 @@ async function main() {
   assert(dbSerial2AfterTransfer?.branchId === branchB.id, `DB branchId updated to destination branch (got ${dbSerial2AfterTransfer?.branchId})`);
   assert(dbSerial2AfterTransfer?.status === 'IN_STOCK', `DB status remains IN_STOCK after transfer (got ${dbSerial2AfterTransfer?.status})`);
 
+  console.log('\n--- Test 4: restock a RETURNED serial back to IN_STOCK ---');
+  const restockNonReturnedRes = await api(token, 'POST', `/product-serials/${serial2.id}/restock`, {});
+  assert(restockNonReturnedRes.status === 400, `Restocking a non-RETURNED (IN_STOCK) serial rejected - status ${restockNonReturnedRes.status}`);
+
+  const restockRes = await api(token, 'POST', `/product-serials/${serial.id}/restock`, { branchId: branchB.id });
+  assert(restockRes.status === 201, `Restock of RETURNED serial succeeds - status ${restockRes.status}`);
+
+  const dbSerialAfterRestock = await prisma.productSerial.findUnique({ where: { id: serial.id } });
+  assert(dbSerialAfterRestock?.status === 'IN_STOCK', `DB status is IN_STOCK after restock (got ${dbSerialAfterRestock?.status})`);
+  assert(dbSerialAfterRestock?.branchId === branchB.id, `DB branchId moved to the specified branch (got ${dbSerialAfterRestock?.branchId})`);
+  assert(dbSerialAfterRestock?.orderId === null, `DB orderId cleared after restock (got ${dbSerialAfterRestock?.orderId})`);
+
+  const order2Res = await api(token, 'POST', '/orders', {
+    branchId: branchB.id,
+    tillId: till.id,
+    paymentMethod: 'CASH',
+    items: [{ productId: product.id, quantity: 1, unitPrice: 500 }],
+  });
+  const sellAfterRestockRes = await api(token, 'POST', `/product-serials/${serial.id}/sell`, { orderId: order2Res.json.id });
+  assert(sellAfterRestockRes.status === 201, `Restocked serial can be sold again - status ${sellAfterRestockRes.status}`);
+
+  const doubleRestockRes = await api(token, 'POST', `/product-serials/${serial.id}/restock`, {});
+  assert(doubleRestockRes.status === 400, `Restocking an already-SOLD serial rejected - status ${doubleRestockRes.status}`);
+
   console.log(`\n=== Results: ${passed} passed, ${failed} failed ===`);
   if (failed > 0) process.exitCode = 1;
 }
