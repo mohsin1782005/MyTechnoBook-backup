@@ -9,7 +9,7 @@ export interface AuthUser {
   tenantStatus?: string;
 }
 
-interface StoredSession {
+export interface StoredSession {
   accessToken: string;
   user: AuthUser;
 }

@@ -1,25 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getSession, clearSession, type AuthUser } from "@/lib/auth";
+import { clearSession } from "@/lib/auth";
+import { useRequireSession } from "@/lib/useSession";
 
 export default function DashboardPlaceholder({ title }: { title: string }) {
   const router = useRouter();
-  const [user] = useState<AuthUser | null>(() => getSession()?.user ?? null);
-
-  useEffect(() => {
-    if (!user) {
-      router.replace("/login");
-    }
-  }, [user, router]);
+  const session = useRequireSession();
 
   function handleLogout() {
     clearSession();
     router.push("/login");
   }
 
-  if (!user) return null;
+  if (!session) return null;
+  const { user } = session;
 
   return (
     <div className="flex flex-1 items-center justify-center bg-zinc-50 px-4">
@@ -29,12 +25,20 @@ export default function DashboardPlaceholder({ title }: { title: string }) {
           Signed in as <span className="font-medium text-zinc-700">{user.name}</span>
           {" "}({user.role})
         </p>
-        <button
-          onClick={handleLogout}
-          className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100"
-        >
-          Log out
-        </button>
+        <div className="flex flex-col gap-2">
+          <Link
+            href="/products"
+            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-800"
+          >
+            Product Catalog
+          </Link>
+          <button
+            onClick={handleLogout}
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100"
+          >
+            Log out
+          </button>
+        </div>
       </div>
     </div>
   );
