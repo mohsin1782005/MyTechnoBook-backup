@@ -12,7 +12,7 @@ Building **YourPOS**, a multi-tenant SaaS Point-of-Sale + full Enterprise ERP sy
 
 - **Backend:** NestJS + Prisma ORM (Prisma v6.19.3 — DO NOT upgrade to v7, it broke things)
 - **Database:** Supabase (PostgreSQL)
-- **Frontend:** Next.js + Tailwind CSS (built separately by a junior dev on `frontend-dev` branch)
+- **Frontend:** Next.js 16 (App Router, TypeScript, Tailwind CSS v4, Turbopack) — built by Mohsin himself directly on `main` in `apps/web`, not the junior dev. Runs on **port 3001** (`npm run dev` in `apps/web`, dev script pinned via `-p 3001`) so it doesn't collide with the API on port 3000. CORS is enabled on the API (`app.enableCors()` in `apps/api/src/main.ts`, origin configurable via `FRONTEND_URL` env var, defaults to `http://localhost:3001`) since they're different origins to the browser.
 - **Job Queue:** BullMQ + Upstash Redis (for CSV import only)
 - **Auth:** Supabase Auth + JWT
 - **Email:** Resend (sandbox mode currently — only delivers to the developer's own verified email until a real domain is set up in a future phase)
@@ -56,7 +56,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
 | 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with both automated end-to-end test scripts AND a full manual Postman verification pass. Ready for Milestone 4.** |
-| 4 | Frontend Integration (complete UI, all screens) | **Up next.** |
+| 4 | Frontend Integration (complete UI, all screens) | ⏳ **In progress — 3 of 32 screens built (Login, Product Catalog, Product Detail/Edit). See Milestone 4 section below.** |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
 
@@ -116,7 +116,102 @@ One minor design gap was also found and closed: Product Serial Numbers had no pa
 
 **All 20 features are now fully verified — automated test scripts, a full manual Postman pass, and both post-review fixes re-verified. Nothing outstanding in Milestone 3.**
 
-**Next milestone: Milestone 4 — Frontend Integration** (complete UI, all screens), per the Upwork contract table above. No backend work is currently planned; revisit this file if new backend requirements emerge during frontend integration (e.g. endpoints the frontend needs that don't exist yet).
+## Milestone 4 — Frontend Integration (In Progress)
+
+Mohsin is building the frontend himself (not the junior dev) directly on `main` in `apps/web`. Next.js 16, App Router, TypeScript, Tailwind v4, Turbopack, port 3001. See Tech Stack section above for the CORS/port setup.
+
+### Confirmed screen list — 32 screens total
+
+Organized to keep the cashier/manager experience simple while giving admins full access to the enterprise features underneath. Several backend features deliberately share one screen because that's what real usage looks like (e.g. a customer's ledger/loyalty/gift cards are all things you'd check while looking at that customer, not on five different pages).
+
+**Auth & Access (2):** 1. Login ✅ built — 2. Business Registration (public signup form)
+
+**Super Admin — Dhanan's platform view, all `SUPER_ADMIN`-only (4):** 3. All Businesses List — 4. Business Detail — 5. Create Branch — 6. Create Till
+
+**Business Dashboard (2):** 7. Admin/Owner Dashboard (sales summary, low-stock alerts, quick links) — 8. Manager Dashboard (branch-scoped, simpler)
+
+**POS / Cashier (3):** 9. POS Checkout (product search, cart, Cash/Card/Bank/Credit/Gift Card) — 10. Receipt/Confirmation — 11. Order History
+
+**Products & Inventory (6):** 12. Product Catalog ✅ built — 13. Product Detail/Edit ✅ built (includes Units of Measure and Batch/Serial info inline, not separate screens) — 14. CSV Bulk Import — 15. Inventory by Branch — 16. Cross-Branch Stock Lookup — 17. Stock Adjustment
+
+**Stock Transfers (2):** 18. Transfers List — 19. Create/Dispatch/Receive Transfer (one screen, status-based buttons)
+
+**Quotations (2):** 20. Quotations List — 21. Create/View Quotation (builder + convert-to-sale)
+
+**Customers & Credit (2):** 22. Customers List — 23. Customer Detail (ledger, credit sales, payments, loyalty points, gift cards — one tabbed screen)
+
+**Suppliers & Purchasing (3):** 24. Suppliers List — 25. Supplier Detail (ledger + payments) — 26. Purchase Orders (list + create + send/receive lifecycle, one screen)
+
+**Returns (1):** 27. Process Return — list + PENDING/APPROVED/REJECTED/COMPLETED status buttons (mirrors Transfers/POs pattern; not just a single create form, since restocking/refund only happen at `.../complete`)
+
+**Gift Cards & Cheques (2):** 28. Gift Cards (issue, list, redeem, history — one screen) — 29. Cheques (record, list, clear/bounce — one screen)
+
+**Promotions (1):** 30. Promotions (list + create/edit combined)
+
+**Accounting Suite (2):** 31. Accounting Dashboard (Chart of Accounts + Journal Entries + Trial Balance as tabs) — 32. Financial Tools (Fixed Assets, Fiscal Periods, Bank Reconciliation, Budgets, Recurring Transactions as tabs, admin-only — low-frequency housekeeping, not daily workflows)
+
+### Agreed build order
+
+Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → **POS Checkout (next up)** → Admin/Owner Dashboard → Manager Dashboard → rest by priority.
+
+### Backend-prep pass — ✅ DONE (not pending — commit `054f2cb`)
+
+Three gaps found while reviewing the screen plan against actual endpoints, fixed before building Product Catalog/Detail:
+- `GET /products/:id` and `PATCH /products/:id` — products previously had no single-record lookup or edit endpoint at all (only bulk CSV create).
+- `POST /products/import` and `GET /products/import-status/:jobId` now accept `ADMIN` in addition to `SUPER_ADMIN` (businesses can self-serve import their own catalog). This required a tenant-isolation fix too: `importCsv` used to take `tenantId` as a raw client-supplied query param (safe when only `SUPER_ADMIN` could call it); now an `ADMIN`'s import always targets their own tenant regardless of the query string, and `getImportStatus` checks the job's tenantId against the caller's before returning status.
+- `PATCH /promotions/:id` for real in-place editing (previously only create/list/deactivate existed).
+
+Verified via `scripts/test-products-and-promotions-e2e.ts`, 18/18 assertions passed, including the cross-tenant isolation checks.
+
+### Frontend shared infrastructure (apps/web)
+
+- `lib/api.ts` — authenticated fetch wrapper, attaches the Bearer token from the stored session, clears session + redirects to `/login` on 401.
+- `lib/auth.ts` — session storage (`localStorage`, key `yourpos_session`), `dashboardPathForRole()` (`ADMIN`/`SUPER_ADMIN` → `/admin`, `MANAGER` → `/manager`, `CASHIER` → `/pos`).
+- `lib/useSession.ts` — `useRequireSession()` hook, the standard auth guard for every protected page. **Important gotcha, already hit once:** never read `getSession()` (or anything `typeof window`-dependent) inside a `useState` lazy initializer or directly during render — it returns different values on the server (always null) vs. client (real value), causing a hydration mismatch. The hook's state must start at an identical value on both server and client (e.g. `{status: "loading"}`), with the real check happening once inside a `useEffect`. See the hook's own comments for the full reasoning.
+- `components/Spinner.tsx` — shared loading spinner (Lucide `Loader2`), used on every data-fetching page.
+- `/admin`, `/manager`, `/pos` currently all render the same `DashboardPlaceholder` component (just a different `title` prop) — a stub proving the login → role-redirect → logout round trip works, not the real dashboards (items 7-8 above, not yet built).
+
+### Design system — apply to every screen going forward
+
+Finalized color palette, implemented as Tailwind `@theme` tokens in `apps/web/app/globals.css` (not inline hex per screen):
+
+| Name | Hex | Where to use |
+|---|---|---|
+| Navy (primary) | `#0D1B3E` | Navbar, headings, important text |
+| Teal (accent) | `#028090` | Buttons, links, active states, borders |
+| White | `#FFFFFF` | Page backgrounds, cards |
+| Light grey | `#F4F7FA` | Table alternating rows, input backgrounds |
+| Dark text | `#1E293B` | Body text, labels |
+| Muted text | `#64748B` | Placeholder text, secondary info |
+| Success green | `#065F46` on `#E6F9F2` | Success messages, active status badge |
+| Warning amber | `#B45309` on `#FEF9EC` | Warnings, low stock alerts, pending badge |
+| Error red | `#DC2626` on `#FEF2F2` | Errors, suspended badge, delete buttons |
+
+Also derived (not in the original spec, needed for hover states — adjust if a different darkening amount is wanted): `teal-dark #026570`, `navy-dark #081327`, `error-dark #B91C1C`.
+
+Reusable component classes already defined in `globals.css` (`@layer components`) — use these instead of re-declaring styles per screen: `.input`, `.btn-primary` / `.btn-secondary` / `.btn-danger`, `.badge-success` / `.badge-warning` / `.badge-neutral` / `.badge-error`, `.banner-error` / `.banner-success`, `.card`.
+
+**General design rules for every screen:**
+- All buttons need hover states — a darker shade, smooth transition (not an instant color snap).
+- All tables have alternating row colors.
+- All pages show a loading spinner (`components/Spinner.tsx`) while data is being fetched.
+- All modals have a close/cancel button (none built yet — first screen with a modal needs to establish this).
+- Desktop only — mobile responsiveness is explicitly not required.
+- Lucide React for all icons (named imports only, e.g. `import { Search } from "lucide-react"`).
+- Senior-frontend feel: smooth transitions, subtle hover glow/highlight on clickable rows/buttons/links, tasteful spacing and shadow — not flashy.
+- **Exception, not yet resolved as a rule:** forms showing validation errors on empty required fields was listed as a general rule but hasn't been retrofitted onto Login/Product Detail (they still rely on native HTML `required`) — treat as guidance for screens not yet built, not a retroactive requirement, unless told otherwise.
+
+**POS Checkout specifically** (not built yet, keep in mind when we get there): needs large text and large buttons — cashiers stand at the counter and may be rushing, so it needs to feel spacious and fast to tap, unlike the denser admin-style screens.
+
+### Open decision for next session
+
+**Product Detail page loads slowly (~1-2s).** Diagnosed, not yet fixed: the 4 API calls (product, units-of-measure, batches, serials) already fire in parallel (`Promise.all`, confirmed via real network timing — all start within 6ms of each other), so that's not the issue. The bottleneck is backend/database round-trip latency itself — each individual call takes 500ms-1.9s even via direct `curl` bypassing the frontend entirely, consistent across repeated runs (likely the same Supabase session-pooler network latency documented elsewhere in this file). Confirmed dev-mode adds only ~150-200ms of overhead on top (not the cause). **Not yet decided:** whether to build a combined "product detail bundle" endpoint (product + UoM + batches + serials in one round-trip) to collapse the wait to roughly one query's latency instead of the slowest-of-four. This is a real backend architecture change, not something to build without discussing first.
+
+### Uncommitted work as of this session's end (awaiting the developer's own testing)
+
+A styling/polish pass (color system + design rules applied to Login/Catalog/Detail/dashboard-stub), a debounced live-search fix on Product Catalog, and a hydration-mismatch bug fix in `lib/useSession.ts` are all complete, verified in-browser, but **deliberately left uncommitted** — per the developer's own workflow preference, he tests changes himself in the browser and explicitly says "commit and push" before any frontend commit lands. If picking this up in a new session, check `git status` in `apps/web` before assuming the working tree is clean.
+
+No other backend work is currently planned; revisit this file if new backend requirements emerge during frontend integration (e.g. endpoints the frontend needs that don't exist yet).
 
 ## Design Philosophy — Keep This in Mind for Every New Feature
 
@@ -132,4 +227,4 @@ One minor design gap was also found and closed: Product Serial Numbers had no pa
 - Windows laptop, PowerShell terminal
 - Two terminals convention: Terminal 1 runs `npm run start:dev` (leave running), Terminal 2 for all other commands
 - Sometimes hits intermittent DNS/network errors connecting to Upstash Redis (`ENOTFOUND`, `ETIMEDOUT`) — this is harmless background noise from BullMQ retrying; ignore it unless actively testing CSV import
-- GitHub repo: `github.com/mohsin1782005/POS_System`, working branch `main` (junior frontend dev works on separate `frontend-dev` branch, never merge without review)
+- GitHub repo: `github.com/mohsin1782005/POS_System`, working branch `main`. The `frontend-dev` branch was originally set aside for a junior dev but never had real content — Mohsin now builds the frontend himself directly on `main` in `apps/web` (see Milestone 4 section above).
