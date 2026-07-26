@@ -2,9 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  AlertCircle,
+  CheckCircle2,
+  Ruler,
+  Package,
+  Hash,
+} from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Product, UnitOfMeasure, ProductBatch, ProductSerial } from "@/lib/types";
+import Spinner from "@/components/Spinner";
 
 export default function ProductDetailClient({ productId }: { productId: string }) {
   const session = useRequireSession();
@@ -90,17 +99,22 @@ export default function ProductDetailClient({ productId }: { productId: string }
   }
 
   if (isLoading) {
-    return <div className="flex flex-1 items-center justify-center text-zinc-400">Loading...</div>;
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Spinner label="Loading product..." />
+      </div>
+    );
   }
 
   if (error && !product) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4">
-        <p className="text-sm text-red-700">{error}</p>
-        <button
-          onClick={() => router.push("/products")}
-          className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-100"
-        >
+        <p className="banner-error">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
+        </p>
+        <button onClick={() => router.push("/products")} className="btn-secondary">
+          <ArrowLeft className="h-4 w-4" />
           Back to catalog
         </button>
       </div>
@@ -110,16 +124,14 @@ export default function ProductDetailClient({ productId }: { productId: string }
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-zinc-900">{product?.name}</h1>
-        <button
-          onClick={() => router.push("/products")}
-          className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
-        >
+        <h1 className="text-2xl font-semibold text-navy">{product?.name}</h1>
+        <button onClick={() => router.push("/products")} className="btn-secondary">
+          <ArrowLeft className="h-4 w-4" />
           Back to catalog
         </button>
       </div>
 
-      <form onSubmit={handleSave} className="flex flex-col gap-4 rounded-lg border border-zinc-200 bg-white p-6">
+      <form onSubmit={handleSave} className="card flex flex-col gap-4 p-6">
         <div className="grid grid-cols-2 gap-4">
           <Field label="Name">
             <input
@@ -169,47 +181,60 @@ export default function ProductDetailClient({ productId }: { productId: string }
               checked={form.isActive}
               disabled={!canEdit}
               onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-              className="mt-2 h-4 w-4"
+              className="mt-2 h-4 w-4 accent-teal"
             />
           </Field>
         </div>
 
-        {error && product && <p className="text-sm text-red-700">{error}</p>}
-        {saveMessage && <p className="text-sm text-green-700">{saveMessage}</p>}
+        {error && product && (
+          <p className="banner-error">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
+          </p>
+        )}
+        {saveMessage && (
+          <p className="banner-success">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            {saveMessage}
+          </p>
+        )}
 
         {canEdit && (
-          <button
-            type="submit"
-            className="self-start rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
-          >
+          <button type="submit" className="btn-primary self-start">
             Save changes
           </button>
         )}
       </form>
 
-      <InfoPanel title={`Units of Measure (${units.length})`}>
+      <InfoPanel icon={<Ruler className="h-4 w-4" />} title={`Units of Measure (${units.length})`}>
         {units.length === 0 ? (
           <EmptyRow />
         ) : (
-          units.map((u) => (
-            <div key={u.id} className="flex justify-between border-t border-zinc-100 px-4 py-2 text-sm">
-              <span>
-                {u.name} {u.isBaseUnit && <span className="text-zinc-400">(base)</span>}
+          units.map((u, i) => (
+            <div
+              key={u.id}
+              className={`flex justify-between px-4 py-2 text-sm ${i % 2 === 1 ? "bg-light-grey/60" : ""}`}
+            >
+              <span className="text-dark-text">
+                {u.name} {u.isBaseUnit && <span className="text-muted-text">(base)</span>}
               </span>
-              <span className="text-zinc-500">×{Number(u.conversionToBase)}</span>
+              <span className="text-muted-text">×{Number(u.conversionToBase)}</span>
             </div>
           ))
         )}
       </InfoPanel>
 
-      <InfoPanel title={`Batches (${batches.length})`}>
+      <InfoPanel icon={<Package className="h-4 w-4" />} title={`Batches (${batches.length})`}>
         {batches.length === 0 ? (
           <EmptyRow />
         ) : (
-          batches.map((b) => (
-            <div key={b.id} className="flex justify-between border-t border-zinc-100 px-4 py-2 text-sm">
-              <span>{b.batchNumber}</span>
-              <span className="text-zinc-500">
+          batches.map((b, i) => (
+            <div
+              key={b.id}
+              className={`flex justify-between px-4 py-2 text-sm ${i % 2 === 1 ? "bg-light-grey/60" : ""}`}
+            >
+              <span className="text-dark-text">{b.batchNumber}</span>
+              <span className="text-muted-text">
                 qty {b.quantity}
                 {b.expiryDate && ` · exp ${new Date(b.expiryDate).toLocaleDateString()}`}
               </span>
@@ -218,14 +243,19 @@ export default function ProductDetailClient({ productId }: { productId: string }
         )}
       </InfoPanel>
 
-      <InfoPanel title={`Serial Numbers (${serials.length})`}>
+      <InfoPanel icon={<Hash className="h-4 w-4" />} title={`Serial Numbers (${serials.length})`}>
         {serials.length === 0 ? (
           <EmptyRow />
         ) : (
-          serials.map((s) => (
-            <div key={s.id} className="flex justify-between border-t border-zinc-100 px-4 py-2 text-sm">
-              <span>{s.serialNumber}</span>
-              <span className="text-zinc-500">{s.status}</span>
+          serials.map((s, i) => (
+            <div
+              key={s.id}
+              className={`flex items-center justify-between px-4 py-2 text-sm ${
+                i % 2 === 1 ? "bg-light-grey/60" : ""
+              }`}
+            >
+              <span className="text-dark-text">{s.serialNumber}</span>
+              <span className={serialBadgeClass(s.status)}>{s.status}</span>
             </div>
           ))
         )}
@@ -234,24 +264,48 @@ export default function ProductDetailClient({ productId }: { productId: string }
   );
 }
 
+function serialBadgeClass(status: ProductSerial["status"]) {
+  switch (status) {
+    case "IN_STOCK":
+      return "badge-success";
+    case "RETURNED":
+      return "badge-warning";
+    case "SOLD":
+    case "TRANSFERRED":
+    default:
+      return "badge-neutral";
+  }
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-zinc-700">{label}</span>
+      <span className="font-medium text-dark-text">{label}</span>
       {children}
     </label>
   );
 }
 
-function InfoPanel({ title, children }: { title: string; children: React.ReactNode }) {
+function InfoPanel({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
-      <div className="bg-zinc-50 px-4 py-2 text-sm font-medium text-zinc-700">{title}</div>
+    <div className="card overflow-hidden">
+      <div className="flex items-center gap-2 border-b border-zinc-100 bg-light-grey px-4 py-2 text-sm font-medium text-navy">
+        {icon}
+        {title}
+      </div>
       {children}
     </div>
   );
 }
 
 function EmptyRow() {
-  return <div className="border-t border-zinc-100 px-4 py-3 text-sm text-zinc-400">None recorded.</div>;
+  return <div className="px-4 py-3 text-sm text-muted-text">None recorded.</div>;
 }

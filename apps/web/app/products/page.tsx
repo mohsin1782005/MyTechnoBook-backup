@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeft, Search, PackageSearch, AlertCircle } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { Product } from "@/lib/types";
+import Spinner from "@/components/Spinner";
 
 export default function ProductCatalogPage() {
   const session = useRequireSession();
@@ -53,6 +55,22 @@ export default function ProductCatalogPage() {
     }
   }
 
+  // Live/debounced search: fires ~300ms after the user stops typing. Skips its first
+  // run (on mount) since the mount-load effect above already covers the initial fetch -
+  // this effect only reacts to subsequent changes to `search`.
+  const skipNextDebounce = useRef(true);
+  useEffect(() => {
+    if (!session) return;
+    if (skipNextDebounce.current) {
+      skipNextDebounce.current = false;
+      return;
+    }
+    const timeoutId = setTimeout(() => {
+      fetchProducts(search);
+    }, 300);
+    return () => clearTimeout(timeoutId);
+  }, [search, session]);
+
   if (!session) return null;
 
   function handleSearchSubmit(e: React.FormEvent) {
@@ -63,39 +81,52 @@ export default function ProductCatalogPage() {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Product Catalog</h1>
-          <p className="text-sm text-zinc-500">{session.user.tenantId ? "Products for your business" : ""}</p>
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-navy">
+            <PackageSearch className="h-5 w-5 text-white" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-navy">Product Catalog</h1>
+            <p className="text-sm text-muted-text">
+              {session.user.tenantId ? "Products for your business" : ""}
+            </p>
+          </div>
         </div>
         <button
           onClick={() => router.push(dashboardPathForRole(session.user.role))}
-          className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-100"
+          className="btn-secondary"
         >
+          <ArrowLeft className="h-4 w-4" />
           Back to dashboard
         </button>
       </div>
 
       <form onSubmit={handleSearchSubmit} className="flex gap-2">
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search by product name..."
-          className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-500"
-        />
-        <button
-          type="submit"
-          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
-        >
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by product name..."
+            className="input w-full pl-9"
+          />
+        </div>
+        <button type="submit" className="btn-primary">
           Search
         </button>
       </form>
 
-      {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      {error && (
+        <p className="banner-error">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
+        </p>
+      )}
 
-      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white">
+      <div className="card overflow-hidden">
         <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-50 text-xs uppercase text-zinc-500">
+          <thead className="bg-navy text-xs uppercase tracking-wide text-white">
             <tr>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">SKU</th>
@@ -108,43 +139,42 @@ export default function ProductCatalogPage() {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-zinc-400">
-                  Loading...
+                <td colSpan={6} className="px-4 py-8">
+                  <Spinner label="Loading products..." />
                 </td>
               </tr>
             )}
             {!isLoading && products.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-zinc-400">
+                <td colSpan={6} className="px-4 py-6 text-center text-muted-text">
                   No products found.
                 </td>
               </tr>
             )}
             {!isLoading &&
-              products.map((product) => (
-                <tr key={product.id} className="border-t border-zinc-100">
+              products.map((product, index) => (
+                <tr
+                  key={product.id}
+                  className={`group border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
+                    index % 2 === 1 ? "bg-light-grey/60" : "bg-white"
+                  }`}
+                >
                   <td className="px-4 py-3">
                     <Link
                       href={`/products/${product.id}`}
-                      className="font-medium text-zinc-900 hover:underline"
+                      className="font-medium text-dark-text transition-colors duration-150 group-hover:text-teal"
                     >
                       {product.name}
                     </Link>
                   </td>
-                  <td className="px-4 py-3 text-zinc-600">{product.sku || "—"}</td>
-                  <td className="px-4 py-3 text-zinc-600">{product.barcode || "—"}</td>
-                  <td className="px-4 py-3 text-zinc-600">
+                  <td className="px-4 py-3 text-muted-text">{product.sku || "—"}</td>
+                  <td className="px-4 py-3 text-muted-text">{product.barcode || "—"}</td>
+                  <td className="px-4 py-3 text-dark-text">
                     ${Number(product.unitPrice).toFixed(2)}
                   </td>
-                  <td className="px-4 py-3 text-zinc-600">{product.category || "—"}</td>
+                  <td className="px-4 py-3 text-muted-text">{product.category || "—"}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                        product.isActive
-                          ? "bg-green-100 text-green-700"
-                          : "bg-zinc-100 text-zinc-500"
-                      }`}
-                    >
+                    <span className={product.isActive ? "badge-success" : "badge-neutral"}>
                       {product.isActive ? "Active" : "Inactive"}
                     </span>
                   </td>

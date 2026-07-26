@@ -2,7 +2,7 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1e293b;
 }
 
 @theme inline {
@@ -10,13 +10,23 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Brand color system */
+  --color-navy: #0d1b3e;
+  --color-navy-dark: #081327;
+  --color-teal: #028090;
+  --color-teal-dark: #026570;
+  --color-light-grey: #f4f7fa;
+  --color-dark-text: #1e293b;
+  --color-muted-text: #64748b;
+
+  --color-success: #065f46;
+  --color-success-bg: #e6f9f2;
+  --color-warning: #b45309;
+  --color-warning-bg: #fef9ec;
+  --color-error: #dc2626;
+  --color-error-dark: #b91c1c;
+  --color-error-bg: #fef2f2;
 }
 
 body {
@@ -27,6 +37,46 @@ body {
 
 @layer components {
   .input {
-    @apply rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-500 focus:ring-1 focus:ring-zinc-500 disabled:cursor-not-allowed disabled:bg-zinc-50 disabled:text-zinc-500;
+    @apply rounded-md border border-zinc-300 bg-light-grey px-3 py-2 text-sm text-dark-text outline-none transition-colors duration-150 placeholder:text-muted-text focus:border-teal focus:bg-white focus:ring-2 focus:ring-teal/30 disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-muted-text;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-teal px-4 py-2 text-sm font-medium text-white shadow-sm transition-all duration-150 hover:bg-teal-dark hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-md border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-dark-text transition-all duration-150 hover:border-teal hover:bg-light-grey hover:text-teal;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-error px-4 py-2 text-sm font-medium text-white shadow-sm transition-all duration-150 hover:bg-error-dark hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .badge-success {
+    @apply inline-flex items-center gap-1 rounded-full bg-success-bg px-2 py-0.5 text-xs font-medium text-success;
+  }
+
+  .badge-neutral {
+    @apply inline-flex items-center gap-1 rounded-full bg-light-grey px-2 py-0.5 text-xs font-medium text-navy;
+  }
+
+  .badge-warning {
+    @apply inline-flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning;
+  }
+
+  .badge-error {
+    @apply inline-flex items-center gap-1 rounded-full bg-error-bg px-2 py-0.5 text-xs font-medium text-error;
+  }
+
+  .banner-error {
+    @apply flex items-center gap-2 rounded-md bg-error-bg px-3 py-2 text-sm text-error;
+  }
+
+  .banner-success {
+    @apply flex items-center gap-2 rounded-md bg-success-bg px-3 py-2 text-sm text-success;
+  }
+
+  .card {
+    @apply rounded-xl border border-zinc-200 bg-white shadow-sm;
   }
 }
