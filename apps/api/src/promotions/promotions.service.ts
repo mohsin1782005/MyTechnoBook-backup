@@ -68,6 +68,65 @@ export class PromotionsService {
     return promotion;
   }
 
+  async updatePromotion(
+    tenantId: string,
+    id: string,
+    updates: {
+      name?: string;
+      type?: string;
+      discountValue?: number;
+      startsAt?: string;
+      endsAt?: string;
+      productId?: string | null;
+      minQuantity?: number;
+    },
+  ) {
+    const existing = await this.prisma.promotion.findFirst({ where: { id, tenantId } });
+    if (!existing) {
+      throw new NotFoundException('Promotion not found');
+    }
+
+    const merged = {
+      name: updates.name ?? existing.name,
+      type: updates.type ?? existing.type,
+      discountValue: updates.discountValue ?? Number(existing.discountValue),
+      startsAt: updates.startsAt ? new Date(updates.startsAt) : existing.startsAt,
+      endsAt: updates.endsAt ? new Date(updates.endsAt) : existing.endsAt,
+      productId: updates.productId !== undefined ? updates.productId : existing.productId,
+      minQuantity: updates.minQuantity ?? existing.minQuantity,
+    };
+
+    if (merged.startsAt >= merged.endsAt) {
+      throw new BadRequestException('startsAt must be before endsAt');
+    }
+
+    if (merged.type !== 'BOGO' && merged.discountValue <= 0) {
+      throw new BadRequestException('discountValue must be greater than zero');
+    }
+
+    if (merged.productId) {
+      const product = await this.prisma.product.findFirst({
+        where: { id: merged.productId, tenantId },
+      });
+      if (!product) {
+        throw new NotFoundException('Product not found');
+      }
+    }
+
+    return this.prisma.promotion.update({
+      where: { id },
+      data: {
+        name: merged.name,
+        type: merged.type as any,
+        discountValue: merged.discountValue,
+        startsAt: merged.startsAt,
+        endsAt: merged.endsAt,
+        productId: merged.productId,
+        minQuantity: merged.minQuantity,
+      },
+    });
+  }
+
   async deactivatePromotion(tenantId: string, id: string) {
     const promotion = await this.prisma.promotion.findFirst({ where: { id, tenantId } });
     if (!promotion) {

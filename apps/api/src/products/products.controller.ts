@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Body,
   Query,
   Param,
   UseInterceptors,
@@ -30,8 +32,30 @@ export class ProductsController {
     );
   }
 
+  @Get(':id')
+  async getProductById(@Request() req: any, @Param('id') id: string) {
+    return this.productsService.getProductById(req.user.tenantId, id);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN', 'MANAGER')
+  async updateProduct(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: {
+      name?: string;
+      sku?: string;
+      barcode?: string;
+      unitPrice?: number;
+      category?: string;
+      isActive?: boolean;
+    },
+  ) {
+    return this.productsService.updateProduct(req.user.tenantId, id, body);
+  }
+
   @Post('import')
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
@@ -43,15 +67,22 @@ export class ProductsController {
     }),
   )
   async importCsv(
+    @Request() req: any,
     @UploadedFile() file: Express.Multer.File,
-    @Query('tenantId') tenantId: string,
+    @Query('tenantId') tenantId?: string,
   ) {
-    return this.productsService.importCsv(tenantId, file.path);
+    const targetTenantId =
+      req.user.role === 'SUPER_ADMIN' && tenantId ? tenantId : req.user.tenantId;
+    return this.productsService.importCsv(targetTenantId, file.path);
   }
 
   @Get('import-status/:jobId')
-  @Roles('SUPER_ADMIN')
-  async getImportStatus(@Param('jobId') jobId: string) {
-    return this.productsService.getImportStatus(jobId);
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  async getImportStatus(@Request() req: any, @Param('jobId') jobId: string) {
+    return this.productsService.getImportStatus(
+      req.user.tenantId,
+      req.user.role === 'SUPER_ADMIN',
+      jobId,
+    );
   }
 }

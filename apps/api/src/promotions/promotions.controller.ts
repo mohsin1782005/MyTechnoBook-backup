@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, Query, Request } from '@nestjs/common';
+import { Controller, Post, Patch, Get, Body, Param, Query, Request } from '@nestjs/common';
 import { PromotionsService } from './promotions.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
@@ -56,6 +56,24 @@ export class PromotionsController {
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   async getPromotionById(@Request() req: any, @Param('id') id: string) {
     return this.promotionsService.getPromotionById(req.user.tenantId, id);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN', 'MANAGER')
+  async updatePromotion(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: {
+      name?: string;
+      type?: string;
+      discountValue?: number;
+      startsAt?: string;
+      endsAt?: string;
+      productId?: string | null;
+      minQuantity?: number;
+    },
+  ) {
+    return this.promotionsService.updatePromotion(req.user.tenantId, id, body);
   }
 
   @Post(':id/deactivate')

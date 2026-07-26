@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Queue } from 'bullmq';
 
@@ -31,6 +31,34 @@ export class ProductsService {
     });
   }
 
+  async getProductById(tenantId: string, id: string) {
+    const product = await this.prisma.product.findFirst({ where: { id, tenantId } });
+    if (!product) {
+      throw new NotFoundException('Product not found');
+    }
+    return product;
+  }
+
+  async updateProduct(
+    tenantId: string,
+    id: string,
+    data: {
+      name?: string;
+      sku?: string;
+      barcode?: string;
+      unitPrice?: number;
+      category?: string;
+      isActive?: boolean;
+    },
+  ) {
+    await this.getProductById(tenantId, id);
+
+    return this.prisma.product.update({
+      where: { id },
+      data,
+    });
+  }
+
   async importCsv(tenantId: string, filePath: string) {
   const jobId = `${tenantId}-${Date.now()}`;
 
@@ -49,9 +77,13 @@ export class ProductsService {
   return { jobId, message: 'Import started. Check status with jobId.' };
 }
 
-  async getImportStatus(jobId: string) {
+  async getImportStatus(tenantId: string, isSuperAdmin: boolean, jobId: string) {
     const job = await this.csvQueue.getJob(jobId);
     if (!job) return { status: 'not found' };
+
+    if (!isSuperAdmin && job.data?.tenantId !== tenantId) {
+      return { status: 'not found' };
+    }
 
     const state = await job.getState();
     const progress = job.progress;
