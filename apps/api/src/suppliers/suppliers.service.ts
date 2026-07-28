@@ -26,9 +26,12 @@ export class SuppliersService {
   }
 
   async getSuppliers(tenantId: string) {
+    // Safety cap, not real pagination - this endpoint has no page/pageSize contract yet.
+    // Revisit with proper pagination if any tenant's supplier list approaches this size.
     return this.prisma.supplier.findMany({
       where: { tenantId },
       orderBy: { name: 'asc' },
+      take: 500,
     });
   }
 

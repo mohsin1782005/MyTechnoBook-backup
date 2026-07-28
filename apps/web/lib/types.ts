@@ -11,6 +11,13 @@ export interface Product {
   updatedAt: string;
 }
 
+export interface PaginatedProducts {
+  data: Product[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface UnitOfMeasure {
   id: string;
   name: string;

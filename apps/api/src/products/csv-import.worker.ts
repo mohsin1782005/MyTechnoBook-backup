@@ -2,11 +2,17 @@ import { Worker, Job } from 'bullmq';
 import { PrismaClient } from '@prisma/client';
 import * as fs from 'fs';
 import csv = require('csv-parser');
+import {
+  boundedRedisRetryStrategy,
+  STALLED_INTERVAL_MS,
+  QUOTA_EXCEEDED_PATTERN,
+  QUOTA_EXCEEDED_COOLDOWN_MS,
+} from '../common/redis-connection.constants';
 
 const prisma = new PrismaClient();
 
 export function createCsvImportWorker(redisUrl: string) {
-  const connection = { url: redisUrl };
+  const connection = { url: redisUrl, retryStrategy: boundedRedisRetryStrategy };
 
   const worker = new Worker(
     'csv-import',
@@ -65,8 +71,30 @@ export function createCsvImportWorker(redisUrl: string) {
         },
       );
     },
-    { connection, concurrency: 1 },
+    { connection, concurrency: 1, stalledInterval: STALLED_INTERVAL_MS },
   );
+
+  // BullMQ has no built-in backoff for a Redis-level "quota exceeded" rejection (it's not
+  // a connection error, so boundedRedisRetryStrategy above never sees it) - without this,
+  // the worker's fetch loop hammers Upstash again every ~400-500ms. pause()/resume() stops
+  // the internal fetch and stalled-check loops for a cooldown instead.
+  let isThrottled = false;
+  worker.on('error', (err: any) => {
+    if (isThrottled || !QUOTA_EXCEEDED_PATTERN.test(err?.message ?? '')) {
+      return;
+    }
+    isThrottled = true;
+    console.error(
+      `[csv-import worker] Upstash quota exceeded - pausing for ${QUOTA_EXCEEDED_COOLDOWN_MS}ms to stop the retry storm`,
+    );
+    worker.pause().finally(() => {
+      setTimeout(() => {
+        isThrottled = false;
+        worker.resume();
+        console.log('[csv-import worker] resuming after quota-exceeded cooldown');
+      }, QUOTA_EXCEEDED_COOLDOWN_MS);
+    });
+  });
 
   return worker;
 }

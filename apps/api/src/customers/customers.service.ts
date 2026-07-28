@@ -32,9 +32,12 @@ export class CustomersService {
   }
 
   async getCustomers(tenantId: string) {
+    // Safety cap, not real pagination - this endpoint has no page/pageSize contract yet.
+    // Revisit with proper pagination if any tenant's customer list approaches this size.
     return this.prisma.customer.findMany({
       where: { tenantId },
       orderBy: { name: 'asc' },
+      take: 500,
     });
   }
 

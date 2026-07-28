@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Search, PackageSearch, AlertCircle } from "lucide-react";
+import { ArrowLeft, Search, PackageSearch, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
-import type { Product } from "@/lib/types";
+import type { PaginatedProducts, Product } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 
 export default function ProductCatalogPage() {
@@ -15,45 +15,55 @@ export default function ProductCatalogPage() {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  // Page size is never hardcoded here - it comes from the API's response so the backend
+  // (DEFAULT_PAGE_SIZE / PRODUCTS_DEFAULT_PAGE_SIZE env var) stays the single source of truth.
+  const [pageSize, setPageSize] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Initial load on mount - no synchronous setState before the first await, so this
-  // doesn't trip react-hooks/set-state-in-effect. Manual searches use fetchProducts
-  // below instead, from the form's submit handler (not an effect).
-  useEffect(() => {
-    if (!session) return;
-    let cancelled = false;
+  // Guards against out-of-order responses: if a slower, older request resolves after a
+  // newer one, its result is discarded instead of overwriting the newer data. Also aborts
+  // the in-flight request so a stale response never even finishes fetching.
+  const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-    (async () => {
-      try {
-        const data = await apiFetch<Product[]>("/products");
-        if (!cancelled) setProducts(data);
-      } catch {
-        if (!cancelled) setError("Could not load products.");
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    })();
+  async function fetchProducts(query: string, pageToFetch: number) {
+    const requestId = ++requestIdRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [session]);
-
-  async function fetchProducts(query: string) {
     setIsLoading(true);
     setError(null);
     try {
-      const qs = query ? `?search=${encodeURIComponent(query)}` : "";
-      const data = await apiFetch<Product[]>(`/products${qs}`);
-      setProducts(data);
-    } catch {
+      const params = new URLSearchParams();
+      if (query) params.set("search", query);
+      params.set("page", String(pageToFetch));
+      const result = await apiFetch<PaginatedProducts>(
+        `/products?${params.toString()}`,
+        { signal: controller.signal },
+      );
+      if (requestId !== requestIdRef.current) return;
+      setProducts(result.data);
+      setTotal(result.total);
+      setPageSize(result.pageSize);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (requestId !== requestIdRef.current) return;
       setError("Could not load products.");
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
   }
+
+  // Initial load, and reload whenever the page changes (Prev/Next).
+  useEffect(() => {
+    if (!session) return;
+    fetchProducts(search, page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, page]);
 
   // Live/debounced search: fires ~300ms after the user stops typing. Skips its first
   // run (on mount) since the mount-load effect above already covers the initial fetch -
@@ -66,17 +76,22 @@ export default function ProductCatalogPage() {
       return;
     }
     const timeoutId = setTimeout(() => {
-      fetchProducts(search);
+      setPage(1);
+      fetchProducts(search, 1);
     }, 300);
     return () => clearTimeout(timeoutId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, session]);
 
   if (!session) return null;
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
-    fetchProducts(search);
+    setPage(1);
+    fetchProducts(search, 1);
   }
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
@@ -183,6 +198,38 @@ export default function ProductCatalogPage() {
           </tbody>
         </table>
       </div>
+
+      {!isLoading && total > 0 && (
+        <div className="flex items-center justify-between text-sm text-muted-text">
+          <span>
+            Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of{" "}
+            {total} products
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1}
+              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Prev
+            </button>
+            <span>
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={page >= totalPages}
+              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

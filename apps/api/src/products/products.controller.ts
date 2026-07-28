@@ -24,17 +24,26 @@ export class ProductsController {
     @Request() req: any,
     @Query('search') search?: string,
     @Query('barcode') barcode?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     return this.productsService.searchProducts(
       req.user.tenantId,
       search,
       barcode,
+      page ? parseInt(page, 10) : undefined,
+      pageSize ? parseInt(pageSize, 10) : undefined,
     );
   }
 
   @Get(':id')
   async getProductById(@Request() req: any, @Param('id') id: string) {
     return this.productsService.getProductById(req.user.tenantId, id);
+  }
+
+  @Get(':id/bundle')
+  async getProductBundle(@Request() req: any, @Param('id') id: string) {
+    return this.productsService.getProductBundle(req.user.tenantId, id);
   }
 
   @Patch(':id')

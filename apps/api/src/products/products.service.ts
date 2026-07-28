@@ -1,6 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Queue } from 'bullmq';
+import { boundedRedisRetryStrategy } from '../common/redis-connection.constants';
+
+// Single source of truth for the product list page size. The frontend never hardcodes
+// this - it omits `pageSize` and reads back whatever the API used from the response.
+const DEFAULT_PAGE_SIZE = Number(process.env.PRODUCTS_DEFAULT_PAGE_SIZE) || 50;
+const MAX_PAGE_SIZE = 100;
 
 @Injectable()
 export class ProductsService {
@@ -8,27 +14,45 @@ export class ProductsService {
 
   constructor(private prisma: PrismaService) {
     this.csvQueue = new Queue('csv-import', {
-      connection: { url: process.env.REDIS_URL },
+      connection: { url: process.env.REDIS_URL, retryStrategy: boundedRedisRetryStrategy },
     });
   }
 
-  async searchProducts(tenantId: string, search?: string, barcode?: string) {
+  async searchProducts(
+    tenantId: string,
+    search?: string,
+    barcode?: string,
+    page = 1,
+    pageSize = DEFAULT_PAGE_SIZE,
+  ) {
     if (barcode) {
       return this.prisma.product.findFirst({
         where: { tenantId, barcode, isActive: true },
       });
     }
 
-    return this.prisma.product.findMany({
-      where: {
-        tenantId,
-        isActive: true,
-        ...(search && {
-          name: { contains: search, mode: 'insensitive' },
-        }),
-      },
-      take: 20,
-    });
+    const safePageSize = Math.min(Math.max(pageSize, 1), MAX_PAGE_SIZE);
+    const safePage = Math.max(page, 1);
+
+    const where = {
+      tenantId,
+      isActive: true,
+      ...(search && {
+        name: { contains: search, mode: 'insensitive' as const },
+      }),
+    };
+
+    const [data, total] = await Promise.all([
+      this.prisma.product.findMany({
+        where,
+        orderBy: { name: 'asc' },
+        skip: (safePage - 1) * safePageSize,
+        take: safePageSize,
+      }),
+      this.prisma.product.count({ where }),
+    ]);
+
+    return { data, total, page: safePage, pageSize: safePageSize };
   }
 
   async getProductById(tenantId: string, id: string) {
@@ -37,6 +61,50 @@ export class ProductsService {
       throw new NotFoundException('Product not found');
     }
     return product;
+  }
+
+  // Single-round-trip bundle for the Product Detail screen: one SQL statement using
+  // LATERAL subqueries instead of Prisma's default include (which issues one query per
+  // relation). Mirrors the filtering/ordering of the 4 separate endpoints it replaces.
+  async getProductBundle(tenantId: string, id: string) {
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        [key: string]: any;
+        unitsOfMeasure: any;
+        batches: any;
+        serials: any;
+      }>
+    >`
+      SELECT
+        p.*,
+        COALESCE(u.units, '[]'::json) AS "unitsOfMeasure",
+        COALESCE(b.batches, '[]'::json) AS "batches",
+        COALESCE(s.serials, '[]'::json) AS "serials"
+      FROM products p
+      LEFT JOIN LATERAL (
+        SELECT json_agg(uom.* ORDER BY uom."isBaseUnit" DESC) AS units
+        FROM units_of_measure uom
+        WHERE uom."productId" = p.id
+      ) u ON true
+      LEFT JOIN LATERAL (
+        SELECT json_agg(pb.* ORDER BY pb."expiryDate" ASC) AS batches
+        FROM product_batches pb
+        WHERE pb."productId" = p.id
+      ) b ON true
+      LEFT JOIN LATERAL (
+        SELECT json_agg(ps.* ORDER BY ps."createdAt" DESC) AS serials
+        FROM product_serials ps
+        WHERE ps."productId" = p.id
+      ) s ON true
+      WHERE p.id = ${id} AND p."tenantId" = ${tenantId}
+    `;
+
+    if (rows.length === 0) {
+      throw new NotFoundException('Product not found');
+    }
+
+    const { unitsOfMeasure, batches, serials, ...product } = rows[0];
+    return { product, unitsOfMeasure, batches, serials };
   }
 
   async updateProduct(

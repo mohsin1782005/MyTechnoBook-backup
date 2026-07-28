@@ -244,6 +244,7 @@ model Product {
   @@unique([tenantId, sku])
   @@index([tenantId])
   @@index([barcode])
+  @@index([tenantId, barcode])
   @@index([tenantId, name])
   @@map("products")
 }
