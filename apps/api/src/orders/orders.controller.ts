@@ -16,6 +16,7 @@ export class OrdersController {
       paymentMethod: string;
       items: { productId: string; quantity: number; unitPrice: number }[];
       customerId?: string;
+      giftCardAmount?: number;
     },
   ) {
     return this.ordersService.createOrder(
@@ -26,6 +27,7 @@ export class OrdersController {
       body.paymentMethod,
       body.items,
       body.customerId,
+      body.giftCardAmount,
     );
   }
 

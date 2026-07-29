@@ -39,3 +39,47 @@ export interface ProductSerial {
   status: "IN_STOCK" | "SOLD" | "RETURNED" | "TRANSFERRED";
   branchId: string;
 }
+
+export interface Till {
+  id: string;
+  branchId: string;
+  label: string;
+}
+
+export interface Branch {
+  id: string;
+  name: string;
+  location: string | null;
+  tills: Till[];
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone: string | null;
+  creditLimit: string;
+  isActive: boolean;
+}
+
+export type RealPaymentMethod = "CASH" | "CARD" | "BANK" | "CREDIT";
+
+export interface GiftCard {
+  id: string;
+  code: string;
+  currentBalance: string;
+  status: "ACTIVE" | "REDEEMED" | "EXPIRED" | "CANCELLED";
+  expiryDate: string | null;
+}
+
+export interface Order {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  tillId: string;
+  cashierId: string;
+  customerId: string | null;
+  status: string;
+  paymentMethod: RealPaymentMethod;
+  totalAmount: string;
+  createdAt: string;
+}

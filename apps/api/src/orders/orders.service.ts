@@ -29,6 +29,7 @@ export class OrdersService {
     paymentMethod: string,
     items: { productId: string; quantity: number; unitPrice: number }[],
     customerId?: string,
+    giftCardAmount?: number,
   ) {
     if (paymentMethod === 'CREDIT' && !customerId) {
       throw new BadRequestException('A customerId is required for credit sales');
@@ -38,6 +39,10 @@ export class OrdersService {
       (sum, item) => sum + item.quantity * item.unitPrice,
       0,
     );
+
+    if (giftCardAmount !== undefined && (giftCardAmount < 0 || giftCardAmount > totalAmount)) {
+      throw new BadRequestException('giftCardAmount must be between 0 and the order total');
+    }
 
     const order = await this.prisma.$transaction(async (tx) => {
       const newOrder = await tx.order.create({
@@ -126,6 +131,19 @@ export class OrdersService {
 
       const debitAccountCode = PAYMENT_METHOD_ACCOUNT_CODE[paymentMethod];
 
+      // Splits the debit when a gift card covered part of the sale, so the real tender's
+      // account isn't overstated by money that never actually arrived through it - the
+      // gift-card-covered portion is parked in Gift Card Clearing (2020) instead. Revenue
+      // is still credited exactly once, for the full sale.
+      const remainderAmount = totalAmount - (giftCardAmount ?? 0);
+      const debitLines: { accountCode: string; direction: 'DEBIT'; amount: number }[] = [];
+      if (remainderAmount > 0) {
+        debitLines.push({ accountCode: debitAccountCode, direction: 'DEBIT', amount: remainderAmount });
+      }
+      if (giftCardAmount && giftCardAmount > 0) {
+        debitLines.push({ accountCode: '2020', direction: 'DEBIT', amount: giftCardAmount });
+      }
+
       await this.accountingService.createJournalEntry(
         tenantId,
         'ORDER',
@@ -133,7 +151,7 @@ export class OrdersService {
         `Sale - order ${newOrder.id}`,
         cashierId,
         [
-          { accountCode: debitAccountCode, direction: 'DEBIT', amount: totalAmount },
+          ...debitLines,
           { accountCode: '4000', direction: 'CREDIT', amount: totalAmount },
         ],
         tx,

@@ -1,5 +1,720 @@
-import DashboardPlaceholder from "@/components/DashboardPlaceholder";
+"use client";
 
-export default function PosPage() {
-  return <DashboardPlaceholder title="Point of Sale" />;
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ShoppingCart,
+  Search,
+  Plus,
+  Minus,
+  Trash2,
+  AlertCircle,
+  CheckCircle2,
+  Gift,
+  Receipt as ReceiptIcon,
+  ArrowLeft,
+  Loader2,
+} from "lucide-react";
+import { useRequireSession } from "@/lib/useSession";
+import { apiFetch, ApiError } from "@/lib/api";
+import { dashboardPathForRole } from "@/lib/auth";
+import type {
+  Branch,
+  Customer,
+  GiftCard,
+  Order,
+  PaginatedProducts,
+  Product,
+  RealPaymentMethod,
+} from "@/lib/types";
+import Spinner from "@/components/Spinner";
+
+type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
+
+interface CartLine {
+  product: Product;
+  quantity: number;
+}
+
+interface ReceiptData {
+  order: Order;
+  lines: { name: string; quantity: number; unitPrice: number; subtotal: number }[];
+  giftCard: { code: string; amount: number } | null;
+  remainderMethod: RealPaymentMethod;
+  cartTotal: number;
+}
+
+const PAYMENT_LABELS: Record<PaymentSelection, string> = {
+  CASH: "Cash",
+  CARD: "Card",
+  BANK: "Bank Account",
+  GIFT_CARD: "Gift Card",
+  CREDIT: "Credit",
+};
+
+export default function PosCheckoutPage() {
+  const session = useRequireSession();
+  const router = useRouter();
+
+  // --- Branch / till selection ---
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchId, setBranchId] = useState("");
+  const [tillId, setTillId] = useState("");
+  const [isLoadingSetup, setIsLoadingSetup] = useState(true);
+  const [setupError, setSetupError] = useState<string | null>(null);
+
+  // --- Customers (for credit sales) ---
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerId, setCustomerId] = useState("");
+
+  // --- Product search ---
+  const [search, setSearch] = useState("");
+  const [results, setResults] = useState<Product[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // --- Cart ---
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [flashProductId, setFlashProductId] = useState<string | null>(null);
+
+  // --- Payment ---
+  const [paymentMethod, setPaymentMethod] = useState<PaymentSelection>("CASH");
+  const [fallbackMethod, setFallbackMethod] = useState<RealPaymentMethod>("CASH");
+  const [giftCardCodeInput, setGiftCardCodeInput] = useState("");
+  const [giftCardLookup, setGiftCardLookup] = useState<GiftCard | null>(null);
+  const [giftCardAmount, setGiftCardAmount] = useState(0);
+  const [giftCardError, setGiftCardError] = useState<string | null>(null);
+  const [isLookingUpGiftCard, setIsLookingUpGiftCard] = useState(false);
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+
+    async function load() {
+      setIsLoadingSetup(true);
+      setSetupError(null);
+      try {
+        const [branchData, customerData] = await Promise.all([
+          apiFetch<Branch[]>("/branches"),
+          apiFetch<Customer[]>("/customers"),
+        ]);
+        setBranches(branchData);
+        if (branchData.length > 0) {
+          setBranchId(branchData[0].id);
+          if (branchData[0].tills.length > 0) {
+            setTillId(branchData[0].tills[0].id);
+          }
+        }
+        setCustomers(customerData);
+      } catch {
+        setSetupError("Could not load branches. Refresh to try again.");
+      } finally {
+        setIsLoadingSetup(false);
+      }
+    }
+
+    load();
+  }, [session]);
+
+  const selectedBranch = branches.find((b) => b.id === branchId);
+
+  function handleBranchChange(id: string) {
+    setBranchId(id);
+    const branch = branches.find((b) => b.id === id);
+    setTillId(branch?.tills[0]?.id ?? "");
+  }
+
+  async function fetchResults(query: string) {
+    if (!query.trim()) {
+      setResults([]);
+      return;
+    }
+    const requestId = ++requestIdRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    setIsSearching(true);
+    try {
+      const result = await apiFetch<PaginatedProducts>(
+        `/products?search=${encodeURIComponent(query)}&pageSize=8`,
+        { signal: controller.signal },
+      );
+      if (requestId !== requestIdRef.current) return;
+      setResults(result.data);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (requestId !== requestIdRef.current) return;
+    } finally {
+      if (requestId === requestIdRef.current) setIsSearching(false);
+    }
+  }
+
+  // Live/debounced search - same pattern as Product Catalog: sequence guard +
+  // AbortController so a slow older request can never overwrite a newer one.
+  const skipNextDebounce = useRef(true);
+  useEffect(() => {
+    if (!session) return;
+    if (skipNextDebounce.current) {
+      skipNextDebounce.current = false;
+      return;
+    }
+    const timeoutId = setTimeout(() => {
+      fetchResults(search);
+    }, 300);
+    return () => clearTimeout(timeoutId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, session]);
+
+  function addToCart(product: Product) {
+    setCart((prev) => {
+      const existing = prev.find((line) => line.product.id === product.id);
+      if (existing) {
+        return prev.map((line) =>
+          line.product.id === product.id ? { ...line, quantity: line.quantity + 1 } : line,
+        );
+      }
+      return [...prev, { product, quantity: 1 }];
+    });
+    setFlashProductId(product.id);
+    setTimeout(() => setFlashProductId((current) => (current === product.id ? null : current)), 700);
+  }
+
+  function updateQuantity(productId: string, delta: number) {
+    setCart((prev) =>
+      prev
+        .map((line) =>
+          line.product.id === productId ? { ...line, quantity: line.quantity + delta } : line,
+        )
+        .filter((line) => line.quantity > 0),
+    );
+  }
+
+  function removeLine(productId: string) {
+    setCart((prev) => prev.filter((line) => line.product.id !== productId));
+  }
+
+  const cartTotal = cart.reduce((sum, line) => sum + line.quantity * Number(line.product.unitPrice), 0);
+
+  async function handleLookupGiftCard() {
+    setGiftCardError(null);
+    setGiftCardLookup(null);
+    const code = giftCardCodeInput.trim();
+    if (!code) return;
+    setIsLookingUpGiftCard(true);
+    try {
+      const card = await apiFetch<GiftCard>(`/gift-cards/code/${encodeURIComponent(code)}`);
+      if (card.status !== "ACTIVE") {
+        setGiftCardError(`This gift card is ${card.status.toLowerCase()}.`);
+        return;
+      }
+      if (card.expiryDate && new Date(card.expiryDate) < new Date()) {
+        setGiftCardError("This gift card has expired.");
+        return;
+      }
+      setGiftCardLookup(card);
+      setGiftCardAmount(Math.min(Number(card.currentBalance), cartTotal));
+    } catch {
+      setGiftCardError("Gift card not found.");
+    } finally {
+      setIsLookingUpGiftCard(false);
+    }
+  }
+
+  function resetForNextSale() {
+    setCart([]);
+    setPaymentMethod("CASH");
+    setFallbackMethod("CASH");
+    setGiftCardCodeInput("");
+    setGiftCardLookup(null);
+    setGiftCardAmount(0);
+    setGiftCardError(null);
+    setCustomerId("");
+    setSubmitError(null);
+    setSearch("");
+    setResults([]);
+  }
+
+  async function handleCompleteSale() {
+    setSubmitError(null);
+
+    if (cart.length === 0) {
+      setSubmitError("Add at least one product to the cart.");
+      return;
+    }
+    if (!tillId) {
+      setSubmitError("Select a till before completing the sale.");
+      return;
+    }
+
+    const finalMethod: RealPaymentMethod =
+      paymentMethod === "GIFT_CARD" ? fallbackMethod : paymentMethod;
+
+    if (paymentMethod === "GIFT_CARD" && !giftCardLookup) {
+      setSubmitError("Look up a valid gift card code first.");
+      return;
+    }
+    if (finalMethod === "CREDIT" && !customerId) {
+      setSubmitError("Select a customer for a credit sale.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    let giftCardRedeemed = 0;
+    const giftCardCodeUsed = giftCardLookup?.code ?? null;
+
+    try {
+      if (paymentMethod === "GIFT_CARD" && giftCardLookup) {
+        const redeemAmount = Math.min(
+          giftCardAmount,
+          cartTotal,
+          Number(giftCardLookup.currentBalance),
+        );
+        await apiFetch(`/gift-cards/${giftCardLookup.id}/redeem`, {
+          method: "POST",
+          body: JSON.stringify({ amount: redeemAmount }),
+        });
+        giftCardRedeemed = redeemAmount;
+      }
+
+      const order = await apiFetch<Order>("/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          branchId,
+          tillId,
+          paymentMethod: finalMethod,
+          items: cart.map((line) => ({
+            productId: line.product.id,
+            quantity: line.quantity,
+            unitPrice: Number(line.product.unitPrice),
+          })),
+          ...(finalMethod === "CREDIT" && { customerId }),
+          ...(giftCardRedeemed > 0 && { giftCardAmount: giftCardRedeemed }),
+        }),
+      });
+
+      setReceipt({
+        order,
+        lines: cart.map((line) => ({
+          name: line.product.name,
+          quantity: line.quantity,
+          unitPrice: Number(line.product.unitPrice),
+          subtotal: line.quantity * Number(line.product.unitPrice),
+        })),
+        giftCard: giftCardCodeUsed ? { code: giftCardCodeUsed, amount: giftCardRedeemed } : null,
+        remainderMethod: finalMethod,
+        cartTotal,
+      });
+      resetForNextSale();
+    } catch (e) {
+      if (giftCardRedeemed > 0) {
+        setSubmitError(
+          `Gift card ${giftCardCodeUsed} was already redeemed for $${giftCardRedeemed.toFixed(2)}, but creating the order failed (${
+            e instanceof ApiError ? e.message : "unknown error"
+          }). Do not redeem it again - have an admin reconcile this sale.`,
+        );
+      } else {
+        setSubmitError(e instanceof ApiError ? e.message : "Could not complete the sale.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  if (!session) return null;
+
+  if (receipt) {
+    return <ReceiptView receipt={receipt} onNewSale={() => setReceipt(null)} />;
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-navy">
+            <ShoppingCart className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-3xl font-semibold text-navy">Point of Sale</h1>
+            <p className="text-base text-muted-text">{session.user.name}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={branchId}
+            onChange={(e) => handleBranchChange(e.target.value)}
+            disabled={isLoadingSetup || branches.length === 0}
+            className="input text-base"
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={tillId}
+            onChange={(e) => setTillId(e.target.value)}
+            disabled={isLoadingSetup || !selectedBranch || selectedBranch.tills.length === 0}
+            className="input text-base"
+          >
+            {selectedBranch?.tills.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => router.push(dashboardPathForRole(session.user.role))}
+            className="btn-secondary text-base"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Dashboard
+          </button>
+        </div>
+      </div>
+
+      {setupError && (
+        <p className="banner-error text-base">
+          <AlertCircle className="h-5 w-5 shrink-0" />
+          {setupError}
+        </p>
+      )}
+
+      {isLoadingSetup ? (
+        <div className="flex flex-1 items-center justify-center py-20">
+          <Spinner label="Loading till setup..." />
+        </div>
+      ) : (
+        <div className="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-5">
+          {/* Product search + results */}
+          <div className="flex flex-col gap-4 lg:col-span-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-text" />
+              <input
+                autoFocus
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search products by name..."
+                className="input w-full py-4 pl-12 text-lg"
+              />
+            </div>
+
+            <div className="card flex-1 overflow-hidden">
+              {isSearching && (
+                <div className="px-4 py-6">
+                  <Spinner label="Searching..." />
+                </div>
+              )}
+              {!isSearching && search.trim() && results.length === 0 && (
+                <div className="px-4 py-8 text-center text-lg text-muted-text">
+                  No products found for &ldquo;{search}&rdquo;.
+                </div>
+              )}
+              {!isSearching && !search.trim() && (
+                <div className="px-4 py-8 text-center text-lg text-muted-text">
+                  Start typing to search the catalog.
+                </div>
+              )}
+              {!isSearching &&
+                results.map((product, index) => (
+                  <button
+                    key={product.id}
+                    onClick={() => addToCart(product)}
+                    className={`flex w-full items-center justify-between border-t border-zinc-100 px-5 py-4 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
+                      index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
+                    } ${flashProductId === product.id ? "bg-success-bg" : ""}`}
+                  >
+                    <div>
+                      <p className="text-lg font-medium text-dark-text">{product.name}</p>
+                      <p className="text-sm text-muted-text">
+                        {product.sku || "No SKU"} {product.category && `· ${product.category}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xl font-semibold text-navy">
+                        ${Number(product.unitPrice).toFixed(2)}
+                      </span>
+                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-teal text-white transition-transform duration-150 group-hover:scale-105">
+                        <Plus className="h-5 w-5" />
+                      </span>
+                    </div>
+                  </button>
+                ))}
+            </div>
+          </div>
+
+          {/* Cart + payment */}
+          <div className="flex flex-col gap-4 lg:col-span-2">
+            <div className="card flex flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-zinc-100 bg-light-grey px-5 py-3">
+                <h2 className="text-lg font-semibold text-navy">Cart ({cart.length})</h2>
+                {cart.length > 0 && (
+                  <button
+                    onClick={() => setCart([])}
+                    className="text-sm font-medium text-error transition-colors duration-150 hover:text-error-dark"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {cart.length === 0 ? (
+                <div className="px-5 py-10 text-center text-lg text-muted-text">
+                  Cart is empty. Search and tap a product to add it.
+                </div>
+              ) : (
+                <div className="max-h-96 overflow-y-auto">
+                  {cart.map((line, index) => (
+                    <div
+                      key={line.product.id}
+                      className={`flex items-center justify-between gap-3 border-t border-zinc-100 px-5 py-3 transition-colors duration-300 first:border-t-0 ${
+                        flashProductId === line.product.id ? "bg-success-bg" : index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-base font-medium text-dark-text">{line.product.name}</p>
+                        <p className="text-sm text-muted-text">
+                          ${Number(line.product.unitPrice).toFixed(2)} each
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => updateQuantity(line.product.id, -1)}
+                          className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
+                        >
+                          <Minus className="h-4 w-4" />
+                        </button>
+                        <span className="w-6 text-center text-base font-semibold text-navy">
+                          {line.quantity}
+                        </span>
+                        <button
+                          onClick={() => updateQuantity(line.product.id, 1)}
+                          className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => removeLine(line.product.id)}
+                          className="flex h-9 w-9 items-center justify-center rounded-md text-error transition-colors duration-150 hover:bg-error-bg"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-between border-t border-zinc-200 bg-light-grey px-5 py-4">
+                <span className="text-lg font-medium text-dark-text">Total</span>
+                <span className="text-3xl font-bold text-navy">${cartTotal.toFixed(2)}</span>
+              </div>
+            </div>
+
+            <div className="card flex flex-col gap-4 p-5">
+              <label className="flex flex-col gap-1">
+                <span className="text-base font-medium text-dark-text">Payment method</span>
+                <select
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as PaymentSelection)}
+                  className="input py-3 text-lg"
+                >
+                  {(Object.keys(PAYMENT_LABELS) as PaymentSelection[]).map((method) => (
+                    <option key={method} value={method}>
+                      {PAYMENT_LABELS[method]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {paymentMethod === "GIFT_CARD" && (
+                <div className="flex flex-col gap-3 rounded-lg border border-teal/30 bg-teal/5 p-4">
+                  <div className="flex items-center gap-2 text-base font-medium text-navy">
+                    <Gift className="h-5 w-5 text-teal" />
+                    Gift card
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      value={giftCardCodeInput}
+                      onChange={(e) => setGiftCardCodeInput(e.target.value)}
+                      placeholder="Gift card code"
+                      className="input flex-1 text-base"
+                    />
+                    <button
+                      onClick={handleLookupGiftCard}
+                      disabled={isLookingUpGiftCard || !giftCardCodeInput.trim()}
+                      className="btn-secondary text-base"
+                    >
+                      {isLookingUpGiftCard ? <Loader2 className="h-4 w-4 animate-spin" /> : "Look up"}
+                    </button>
+                  </div>
+
+                  {giftCardError && (
+                    <p className="banner-error text-sm">
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      {giftCardError}
+                    </p>
+                  )}
+
+                  {giftCardLookup && (
+                    <div className="flex flex-col gap-3 rounded-md bg-white p-3">
+                      <p className="text-sm text-dark-text">
+                        Balance:{" "}
+                        <span className="font-semibold text-navy">
+                          ${Number(giftCardLookup.currentBalance).toFixed(2)}
+                        </span>
+                      </p>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-sm text-muted-text">Amount to redeem</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={Math.min(cartTotal, Number(giftCardLookup.currentBalance))}
+                          step="0.01"
+                          value={giftCardAmount}
+                          onChange={(e) => setGiftCardAmount(Number(e.target.value))}
+                          className="input text-base"
+                        />
+                      </label>
+                      <p className="text-sm text-muted-text">
+                        Remaining balance to charge:{" "}
+                        <span className="font-semibold text-dark-text">
+                          ${Math.max(0, cartTotal - giftCardAmount).toFixed(2)}
+                        </span>
+                      </p>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-sm text-muted-text">
+                          Payment method for the remaining balance
+                        </span>
+                        <select
+                          value={fallbackMethod}
+                          onChange={(e) => setFallbackMethod(e.target.value as RealPaymentMethod)}
+                          className="input text-base"
+                        >
+                          <option value="CASH">Cash</option>
+                          <option value="CARD">Card</option>
+                          <option value="BANK">Bank Account</option>
+                          <option value="CREDIT">Credit</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {(paymentMethod === "CREDIT" ||
+                (paymentMethod === "GIFT_CARD" && fallbackMethod === "CREDIT")) && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-base font-medium text-dark-text">Customer</span>
+                  <select
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    className="input py-3 text-lg"
+                  >
+                    <option value="">Select a customer...</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {submitError && (
+                <p className="banner-error text-base">
+                  <AlertCircle className="h-5 w-5 shrink-0" />
+                  {submitError}
+                </p>
+              )}
+
+              <button
+                onClick={handleCompleteSale}
+                disabled={isSubmitting || cart.length === 0}
+                className="btn-primary py-4 text-xl font-semibold shadow-md hover:shadow-lg"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    Processing...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-5 w-5" />
+                    Complete Sale
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: () => void }) {
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center gap-6 px-4 py-12">
+      <div className="flex h-20 w-20 items-center justify-center rounded-full bg-success-bg">
+        <CheckCircle2 className="h-10 w-10 text-success" />
+      </div>
+      <div className="text-center">
+        <h1 className="text-3xl font-bold text-navy">Sale Complete</h1>
+        <p className="text-lg text-muted-text">
+          Order #{receipt.order.id.slice(0, 8)} · {new Date(receipt.order.createdAt).toLocaleString()}
+        </p>
+      </div>
+
+      <div className="card w-full overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-zinc-100 bg-light-grey px-5 py-3">
+          <ReceiptIcon className="h-5 w-5 text-navy" />
+          <h2 className="text-lg font-semibold text-navy">Receipt</h2>
+        </div>
+        <div className="flex flex-col">
+          {receipt.lines.map((line, index) => (
+            <div
+              key={index}
+              className={`flex items-center justify-between px-5 py-3 text-base ${
+                index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
+              }`}
+            >
+              <span className="text-dark-text">
+                {line.name} <span className="text-muted-text">×{line.quantity}</span>
+              </span>
+              <span className="font-medium text-dark-text">${line.subtotal.toFixed(2)}</span>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col gap-2 border-t border-zinc-200 bg-light-grey px-5 py-4">
+          <div className="flex items-center justify-between text-base text-dark-text">
+            <span>Subtotal</span>
+            <span>${receipt.cartTotal.toFixed(2)}</span>
+          </div>
+          {receipt.giftCard && (
+            <div className="flex items-center justify-between text-base text-teal">
+              <span>Gift card ({receipt.giftCard.code})</span>
+              <span>-${receipt.giftCard.amount.toFixed(2)}</span>
+            </div>
+          )}
+          <div className="flex items-center justify-between border-t border-zinc-300 pt-2 text-xl font-bold text-navy">
+            <span>Charged via {PAYMENT_LABELS[receipt.remainderMethod]}</span>
+            <span>${Math.max(0, receipt.cartTotal - (receipt.giftCard?.amount ?? 0)).toFixed(2)}</span>
+          </div>
+        </div>
+      </div>
+
+      <button onClick={onNewSale} className="btn-primary py-4 px-10 text-xl font-semibold">
+        <Plus className="h-5 w-5" />
+        New Sale
+      </button>
+    </div>
+  );
 }

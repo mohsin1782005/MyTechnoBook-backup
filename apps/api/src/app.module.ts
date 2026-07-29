@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { AdminModule } from './admin/admin.module';
+import { BranchesModule } from './branches/branches.module';
 import { ProductsModule } from './products/products.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { OrdersModule } from './orders/orders.module';
@@ -34,6 +35,7 @@ import { RecurringTransactionsModule } from './recurring-transactions/recurring-
     PrismaModule,
     AuthModule,
     AdminModule,
+    BranchesModule,
     ProductsModule,
     InventoryModule,
     OrdersModule,
