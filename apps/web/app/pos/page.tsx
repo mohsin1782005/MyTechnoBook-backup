@@ -14,6 +14,7 @@ import {
   Receipt as ReceiptIcon,
   ArrowLeft,
   Loader2,
+  Store,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -57,6 +58,10 @@ export default function PosCheckoutPage() {
   const router = useRouter();
 
   // --- Branch / till selection ---
+  // A cashier assigned a branch on the Staff tab is pinned to it (the server enforces
+  // this too); unassigned staff and admins get a picker instead.
+  const assignedBranchId = session?.user.branchId ?? null;
+  const isPinnedToBranch = Boolean(assignedBranchId);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchId, setBranchId] = useState("");
   const [tillId, setTillId] = useState("");
@@ -103,11 +108,15 @@ export default function PosCheckoutPage() {
           apiFetch<Customer[]>("/customers"),
         ]);
         setBranches(branchData);
-        if (branchData.length > 0) {
-          setBranchId(branchData[0].id);
-          if (branchData[0].tills.length > 0) {
-            setTillId(branchData[0].tills[0].id);
-          }
+        // Prefer the cashier's assigned branch; fall back to the first branch for
+        // unassigned staff (and for admins, who aren't pinned to anywhere).
+        const preferred =
+          assignedBranchId && branchData.some((b) => b.id === assignedBranchId)
+            ? branchData.find((b) => b.id === assignedBranchId)!
+            : branchData[0];
+        if (preferred) {
+          setBranchId(preferred.id);
+          setTillId(preferred.tills[0]?.id ?? "");
         }
         setCustomers(customerData);
       } catch {
@@ -118,7 +127,7 @@ export default function PosCheckoutPage() {
     }
 
     load();
-  }, [session]);
+  }, [session, assignedBranchId]);
 
   const selectedBranch = branches.find((b) => b.id === branchId);
 
@@ -345,18 +354,25 @@ export default function PosCheckoutPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={branchId}
-            onChange={(e) => handleBranchChange(e.target.value)}
-            disabled={isLoadingSetup || branches.length === 0}
-            className="input text-base"
-          >
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
+          {isPinnedToBranch ? (
+            <span className="inline-flex items-center gap-2 rounded-md bg-light-grey px-4 py-2 text-base font-medium text-navy">
+              <Store className="h-5 w-5 text-teal" />
+              {selectedBranch?.name ?? "Your branch"}
+            </span>
+          ) : (
+            <select
+              value={branchId}
+              onChange={(e) => handleBranchChange(e.target.value)}
+              disabled={isLoadingSetup || branches.length === 0}
+              className="input text-base"
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={tillId}
             onChange={(e) => setTillId(e.target.value)}

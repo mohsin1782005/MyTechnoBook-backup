@@ -4,6 +4,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TenantStatusGuard } from './common/guards/tenant-status.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { BranchScopeGuard } from './common/guards/branch-scope.guard';
+import { PrismaService } from './prisma/prisma.service';
 import { createCsvImportWorker } from './products/csv-import.worker';
 
 async function bootstrap() {
@@ -15,13 +16,15 @@ async function bootstrap() {
   });
 
   const reflector = app.get(Reflector);
+  const prisma = app.get(PrismaService);
 
   app.useGlobalGuards(
     new JwtAuthGuard(reflector),
     new TenantStatusGuard(reflector),
     new RolesGuard(reflector),
     // Must run after JwtAuthGuard so req.user (and its branchId) is populated.
-    new BranchScopeGuard(),
+    // Takes Prisma so it can check the branch on records that writes target by id.
+    new BranchScopeGuard(prisma),
   );
 
   // Start the CSV import background worker

@@ -4,24 +4,90 @@ import {
   ExecutionContext,
   ForbiddenException,
 } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
 
 /**
- * Restricts MANAGER users to their own assigned branch.
+ * Restricts MANAGER and CASHIER users to their own assigned branch.
  *
  * Runs globally after JwtAuthGuard/RolesGuard so it can read req.user. ADMIN and
- * SUPER_ADMIN are untouched and can still query any branch in their tenant.
+ * SUPER_ADMIN are untouched and can still reach any branch in their tenant.
  *
- * Two things are enforced:
+ * Three things are enforced:
  *  1. Any branch identifier in the route params, query string, or body must be the
- *     manager's own branch, otherwise 403.
+ *     user's own branch, otherwise 403.
  *  2. A branch-filterable GET that omits branchId is pinned to their branch. Without
  *     this the guard would be trivially bypassable - `GET /orders` with no filter
  *     returns every branch's orders, so rejecting only explicit mismatches would
  *     leave the wider hole open.
+ *  3. Writes that act on an *existing* record carry no branchId in the request - the
+ *     branch lives on the stored row (dispatching a transfer, receiving a purchase
+ *     order, converting a quotation). Those are looked up and checked too, otherwise
+ *     rules 1 and 2 only cover the endpoints that happen to name a branch up front.
+ *
+ * Cross-branch *reads* stay open on purpose: checking whether another branch has
+ * stock is a legitimate everyday question for both roles.
  */
 const BRANCH_KEYS = ['branchId', 'fromBranchId', 'toBranchId'] as const;
 
+const SCOPED_ROLES = ['MANAGER', 'CASHIER'];
+
 type FoundBranch = { key: string; value: string };
+
+/**
+ * Write routes whose branch is only knowable by loading the record. `fields` is
+ * checked with "any match wins", which is what a stock transfer needs: the user may
+ * legitimately act on a transfer where their branch is either the source or the
+ * destination.
+ */
+const OWNED_WRITE_ROUTES: {
+  pattern: RegExp;
+  model: string;
+  fields: string[];
+  label: string;
+}[] = [
+  {
+    pattern: /^\/stock-transfers\/([^/]+)\/(dispatch|receive|cancel)$/,
+    model: 'stockTransfer',
+    fields: ['fromBranchId', 'toBranchId'],
+    label: 'stock transfer',
+  },
+  {
+    pattern: /^\/product-batches\/([^/]+)(?:\/adjust)?$/,
+    model: 'productBatch',
+    fields: ['branchId'],
+    label: 'product batch',
+  },
+  {
+    pattern: /^\/product-serials\/([^/]+)\/(sell|return|restock|transfer)$/,
+    model: 'productSerial',
+    fields: ['branchId'],
+    label: 'product serial',
+  },
+  {
+    pattern: /^\/returns\/([^/]+)\/(approve|reject|complete)$/,
+    model: 'return',
+    fields: ['branchId'],
+    label: 'return',
+  },
+  {
+    pattern: /^\/purchase-orders\/([^/]+)\/(send|receive|cancel)$/,
+    model: 'purchaseOrder',
+    fields: ['branchId'],
+    label: 'purchase order',
+  },
+  {
+    pattern: /^\/quotations\/([^/]+)\/convert$/,
+    model: 'quotation',
+    fields: ['branchId'],
+    label: 'quotation',
+  },
+  {
+    pattern: /^\/fixed-assets\/([^/]+)\/(depreciate|dispose)$/,
+    model: 'fixedAsset',
+    fields: ['branchId'],
+    label: 'fixed asset',
+  },
+];
 
 function collectBranchIds(source: unknown): FoundBranch[] {
   if (!source || typeof source !== 'object') return [];
@@ -38,15 +104,17 @@ function collectBranchIds(source: unknown): FoundBranch[] {
 
 @Injectable()
 export class BranchScopeGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
+  constructor(private prisma: PrismaService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
     const user = request.user;
 
-    if (!user || user.role !== 'MANAGER') return true;
+    if (!user || !SCOPED_ROLES.includes(user.role)) return true;
 
-    // A manager with no branch assignment has nothing to scope to. Left unrestricted
-    // deliberately so existing unassigned manager accounts keep working - assign a
-    // branch on the Staff tab to bring someone under this guard.
+    // A user with no branch assignment has nothing to scope to. Left unrestricted
+    // deliberately so existing unassigned accounts keep working - assign a branch on
+    // the Staff tab to bring someone under this guard.
     const assigned: string | undefined | null = user.branchId;
     if (!assigned) return true;
 
@@ -59,24 +127,28 @@ export class BranchScopeGuard implements CanActivate {
     const hasTo = all.some((f) => f.key === 'toBranchId');
 
     if (hasFrom && hasTo) {
-      // A stock transfer names two branches. A manager legitimately moves stock to or
-      // from another branch, so it's enough that their own branch is one of the two
-      // parties - they just can't broker a transfer between two other branches.
+      // A stock transfer names two branches. Moving stock to or from another branch is
+      // legitimate, so it's enough to be one of the two parties - what's blocked is
+      // brokering a transfer between two branches that aren't yours.
       const parties = all.filter((f) => f.key !== 'branchId');
       if (!parties.some((f) => f.value === assigned)) {
         throw new ForbiddenException(
-          'Managers can only transfer stock to or from their own branch',
+          'You can only transfer stock to or from your own branch',
         );
       }
       const plain = all.filter((f) => f.key === 'branchId');
       if (plain.some((f) => f.value !== assigned)) {
-        throw new ForbiddenException('Managers can only access data for their own branch');
+        throw new ForbiddenException('You can only access data for your own branch');
       }
       return true;
     }
 
     if (all.some((f) => f.value !== assigned)) {
-      throw new ForbiddenException('Managers can only access data for their own branch');
+      throw new ForbiddenException('You can only access data for your own branch');
+    }
+
+    if (request.method !== 'GET') {
+      await this.assertOwnsTargetRecord(request, user, assigned);
     }
 
     if (request.method === 'GET' && all.length === 0) {
@@ -91,5 +163,58 @@ export class BranchScopeGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  /**
+   * For writes against an existing record, load it and confirm it belongs to the
+   * caller's branch. Missing records are left alone so the endpoint can return its own
+   * 404 rather than this guard leaking existence as a 403.
+   */
+  private async assertOwnsTargetRecord(
+    request: any,
+    user: { tenantId: string },
+    assigned: string,
+  ) {
+    const path: string = request.path ?? '';
+
+    // Creating a return names an order, not a branch - the branch comes from that order.
+    if (request.method === 'POST' && /^\/returns\/?$/.test(path)) {
+      const orderId = request.body?.orderId;
+      if (typeof orderId === 'string' && orderId.length > 0) {
+        const order = await this.prisma.order.findFirst({
+          where: { id: orderId, tenantId: user.tenantId },
+          select: { branchId: true },
+        });
+        if (order && order.branchId !== assigned) {
+          throw new ForbiddenException(
+            'You can only process returns for orders from your own branch',
+          );
+        }
+      }
+      return;
+    }
+
+    for (const route of OWNED_WRITE_ROUTES) {
+      const match = route.pattern.exec(path);
+      if (!match) continue;
+
+      const id = match[1];
+      const select = Object.fromEntries(route.fields.map((f) => [f, true]));
+      const record = await (this.prisma as any)[route.model].findFirst({
+        where: { id, tenantId: user.tenantId },
+        select,
+      });
+
+      // Not found (or another tenant's) - let the endpoint answer with its own 404.
+      if (!record) return;
+
+      const belongs = route.fields.some((f) => record[f] === assigned);
+      if (!belongs) {
+        throw new ForbiddenException(
+          `You can only act on a ${route.label} belonging to your own branch`,
+        );
+      }
+      return;
+    }
   }
 }
