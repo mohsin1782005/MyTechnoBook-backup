@@ -7,6 +7,9 @@ export interface AuthUser {
   role: UserRole;
   tenantId: string;
   tenantStatus?: string;
+  /** The staff member's assigned branch, if any. Optional because sessions stored
+   *  before branch assignment existed won't have it - callers must handle undefined. */
+  branchId?: string | null;
 }
 
 export interface StoredSession {

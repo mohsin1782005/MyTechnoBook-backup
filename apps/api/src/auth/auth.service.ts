@@ -54,6 +54,7 @@ export class AuthService {
         role: user.role,
         tenantId: user.tenantId,
         tenantStatus: user.tenant?.status,
+        branchId: user.branchId,
       },
     };
   }

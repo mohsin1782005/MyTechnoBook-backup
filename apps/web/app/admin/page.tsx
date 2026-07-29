@@ -99,6 +99,7 @@ export default function AdminDashboardPage() {
 
   const [summary, setSummary] = useState<SalesSummary | null>(null);
   const [lowStock, setLowStock] = useState<(LowStockItem & { branchName: string })[]>([]);
+  const [lowStockFailed, setLowStockFailed] = useState(false);
   const [isLoadingOverview, setIsLoadingOverview] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
@@ -148,14 +149,22 @@ export default function AdminDashboardPage() {
       const lowStockPromise = Promise.all(
         targetBranches.map((b) =>
           apiFetch<LowStockItem[]>(`/inventory/${b.id}/low-stock?threshold=${LOW_STOCK_THRESHOLD}`)
-            .then((items) => items.map((i) => ({ ...i, branchName: b.name })))
-            .catch(() => []),
+            .then((items) => ({
+              ok: true,
+              items: items.map((i) => ({ ...i, branchName: b.name })),
+            }))
+            // Never collapse a failure into an empty list here: an empty low-stock panel
+            // reads as "nothing is running low", which is the opposite of "we don't know".
+            .catch(() => ({ ok: false, items: [] as (LowStockItem & { branchName: string })[] })),
         ),
       );
 
       const [summaryData, lowStockGroups] = await Promise.all([summaryPromise, lowStockPromise]);
       setSummary(summaryData);
-      setLowStock(lowStockGroups.flat().sort((a, b) => a.quantity - b.quantity));
+      setLowStock(
+        lowStockGroups.flatMap((g) => g.items).sort((a, b) => a.quantity - b.quantity),
+      );
+      setLowStockFailed(lowStockGroups.some((g) => !g.ok));
       setOverviewError(null);
     } catch {
       setOverviewError("Could not load dashboard data.");
@@ -411,9 +420,16 @@ export default function AdminDashboardPage() {
                   title={`Low stock alerts (${lowStock.length})`}
                   icon={<AlertTriangle className="h-4 w-4 text-warning" />}
                 >
-                  {lowStock.length === 0 ? (
+                  {lowStockFailed ? (
+                    <div className="banner-error m-4">
+                      <AlertCircle className="h-4 w-4 shrink-0" />
+                      Could not load low-stock data
+                      {lowStock.length > 0 && " for every branch"} — this list may be incomplete.
+                    </div>
+                  ) : null}
+                  {lowStock.length === 0 && !lowStockFailed ? (
                     <EmptyRow>Nothing running low.</EmptyRow>
-                  ) : (
+                  ) : lowStock.length === 0 ? null : (
                     <div className="max-h-72 overflow-y-auto">
                       {lowStock.slice(0, 25).map((item, i) => (
                         <div

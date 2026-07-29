@@ -3,6 +3,7 @@ import { AppModule } from './app.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TenantStatusGuard } from './common/guards/tenant-status.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { BranchScopeGuard } from './common/guards/branch-scope.guard';
 import { createCsvImportWorker } from './products/csv-import.worker';
 
 async function bootstrap() {
@@ -19,6 +20,8 @@ async function bootstrap() {
     new JwtAuthGuard(reflector),
     new TenantStatusGuard(reflector),
     new RolesGuard(reflector),
+    // Must run after JwtAuthGuard so req.user (and its branchId) is populated.
+    new BranchScopeGuard(),
   );
 
   // Start the CSV import background worker

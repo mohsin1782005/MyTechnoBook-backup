@@ -26,10 +26,16 @@ export class InventoryController {
   async getLowStock(
     @Request() req: any,
     @Param('branchId') branchId: string,
-    @Query('threshold') threshold?: number,
+    @Query('threshold') threshold?: string,
   ) {
+    // Query params always arrive as strings. This was previously typed as `number`,
+    // which TypeScript believed but Nest never enforced, so any caller that actually
+    // passed ?threshold= sent "10" into a Prisma Int comparison and got a 500.
+    const parsed = threshold === undefined ? undefined : Number(threshold);
     return this.inventoryService.getLowStock(
-      req.user.tenantId, branchId, threshold,
+      req.user.tenantId,
+      branchId,
+      Number.isFinite(parsed) ? parsed : undefined,
     );
   }
 

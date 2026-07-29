@@ -100,6 +100,31 @@ export interface LowStockItem {
   product: Product;
 }
 
+export type TransferStatus = "PENDING" | "IN_TRANSIT" | "COMPLETED" | "CANCELLED";
+
+export interface StockTransfer {
+  id: string;
+  fromBranchId: string;
+  toBranchId: string;
+  productId: string;
+  quantity: number;
+  status: TransferStatus;
+  initiatedAt: string;
+  product: Product | null;
+  fromBranch: { id: string; name: string } | null;
+  toBranch: { id: string; name: string } | null;
+}
+
+export interface OrderWithItems extends Order {
+  items: {
+    id: string;
+    quantity: number;
+    unitPrice: string;
+    subtotal: string;
+    product: Product | null;
+  }[];
+}
+
 export interface Order {
   id: string;
   tenantId: string;
