@@ -71,6 +71,35 @@ export interface GiftCard {
   expiryDate: string | null;
 }
 
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRoleName;
+  isActive: boolean;
+  branchId: string | null;
+  branch: { id: string; name: string } | null;
+  createdAt: string;
+  /** Only present on the response from inviting a new staff member. */
+  tempPassword?: string;
+}
+
+export type UserRoleName = "SUPER_ADMIN" | "ADMIN" | "MANAGER" | "CASHIER";
+
+export interface SalesSummary {
+  totalSales: number;
+  transactionCount: number;
+  byPaymentMethod: Record<string, number>;
+}
+
+export interface LowStockItem {
+  id: string;
+  branchId: string;
+  productId: string;
+  quantity: number;
+  product: Product;
+}
+
 export interface Order {
   id: string;
   tenantId: string;

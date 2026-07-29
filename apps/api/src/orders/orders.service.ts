@@ -217,4 +217,36 @@ export class OrdersService {
       byPaymentMethod,
     };
   }
+
+  // For the Admin Dashboard's custom date-range picker. Unlike getOrders/getTodaySales,
+  // this aggregates in the database (aggregate + groupBy) rather than fetching every
+  // matching row and reducing in Node - a custom range could span far more orders than
+  // "today" ever would, so this stays cheap regardless of how wide the range is.
+  async getSalesSummary(tenantId: string, branchId?: string, fromDate?: string, toDate?: string) {
+    const where = {
+      tenantId,
+      status: 'COMPLETED' as const,
+      ...(branchId && { branchId }),
+      ...(fromDate &&
+        toDate && {
+          createdAt: {
+            gte: new Date(fromDate),
+            lte: new Date(toDate),
+          },
+        }),
+    };
+
+    const [aggregate, byMethod] = await Promise.all([
+      this.prisma.order.aggregate({ where, _sum: { totalAmount: true }, _count: true }),
+      this.prisma.order.groupBy({ by: ['paymentMethod'], where, _sum: { totalAmount: true } }),
+    ]);
+
+    return {
+      totalSales: Number(aggregate._sum.totalAmount ?? 0),
+      transactionCount: aggregate._count,
+      byPaymentMethod: Object.fromEntries(
+        byMethod.map((m) => [m.paymentMethod, Number(m._sum.totalAmount ?? 0)]),
+      ),
+    };
+  }
 }

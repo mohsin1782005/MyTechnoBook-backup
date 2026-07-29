@@ -29,14 +29,15 @@ export default function ProductCatalogPage() {
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
 
+  // No synchronous setState before the first await, so calling this from an effect
+  // doesn't trip react-hooks/set-state-in-effect. The loading flag starts true and is
+  // re-armed by the handlers that trigger a refetch.
   async function fetchProducts(query: string, pageToFetch: number) {
     const requestId = ++requestIdRef.current;
     abortControllerRef.current?.abort();
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    setIsLoading(true);
-    setError(null);
     try {
       const params = new URLSearchParams();
       if (query) params.set("search", query);
@@ -49,6 +50,7 @@ export default function ProductCatalogPage() {
       setProducts(result.data);
       setTotal(result.total);
       setPageSize(result.pageSize);
+      setError(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       if (requestId !== requestIdRef.current) return;
@@ -61,7 +63,9 @@ export default function ProductCatalogPage() {
   // Initial load, and reload whenever the page changes (Prev/Next).
   useEffect(() => {
     if (!session) return;
-    fetchProducts(search, page);
+    (async () => {
+      await fetchProducts(search, page);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, page]);
 
@@ -76,17 +80,19 @@ export default function ProductCatalogPage() {
       return;
     }
     const timeoutId = setTimeout(() => {
+      setIsLoading(true);
       setPage(1);
       fetchProducts(search, 1);
     }, 300);
     return () => clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [search, session]);
 
   if (!session) return null;
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setIsLoading(true);
     setPage(1);
     fetchProducts(search, 1);
   }
@@ -208,7 +214,10 @@ export default function ProductCatalogPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => {
+                setIsLoading(true);
+                setPage((p) => Math.max(1, p - 1));
+              }}
               disabled={page <= 1}
               className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -220,7 +229,10 @@ export default function ProductCatalogPage() {
             </span>
             <button
               type="button"
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              onClick={() => {
+                setIsLoading(true);
+                setPage((p) => Math.min(totalPages, p + 1));
+              }}
               disabled={page >= totalPages}
               className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
             >

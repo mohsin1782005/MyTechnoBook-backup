@@ -167,7 +167,7 @@ export default function PosCheckoutPage() {
       fetchResults(search);
     }, 300);
     return () => clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [search, session]);
 
   function addToCart(product: Product) {

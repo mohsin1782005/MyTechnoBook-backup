@@ -156,10 +156,13 @@ model User {
   name      String
   role      UserRole
   authId    String   @unique
+  isActive  Boolean  @default(true)
+  branchId  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   tenant Tenant? @relation(fields: [tenantId], references: [id])
+  branch Branch? @relation(fields: [branchId], references: [id])
   orders Order[]
 
   ledgerEntriesCreated         CustomerLedgerEntry[]
@@ -191,6 +194,7 @@ model Branch {
   tills     Till[]
   inventory BranchInventory[]
   orders    Order[]
+  users     User[]
   transfersFrom StockTransfer[] @relation("TransfersFrom")
   transfersTo   StockTransfer[] @relation("TransfersTo")
   quotations Quotation[]

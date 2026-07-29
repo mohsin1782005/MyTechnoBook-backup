@@ -4,6 +4,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { AdminModule } from './admin/admin.module';
 import { BranchesModule } from './branches/branches.module';
+import { StaffModule } from './staff/staff.module';
 import { ProductsModule } from './products/products.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { OrdersModule } from './orders/orders.module';
@@ -36,6 +37,7 @@ import { RecurringTransactionsModule } from './recurring-transactions/recurring-
     AuthModule,
     AdminModule,
     BranchesModule,
+    StaffModule,
     ProductsModule,
     InventoryModule,
     OrdersModule,

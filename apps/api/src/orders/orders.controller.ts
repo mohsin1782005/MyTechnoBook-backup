@@ -55,4 +55,15 @@ export class OrdersController {
   ) {
     return this.ordersService.getTodaySales(req.user.tenantId, branchId);
   }
+
+  @Get('summary')
+  @Roles('ADMIN', 'MANAGER')
+  async getSalesSummary(
+    @Request() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.ordersService.getSalesSummary(req.user.tenantId, branchId, fromDate, toDate);
+  }
 }

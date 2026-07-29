@@ -34,6 +34,10 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
+    if (!user.isActive) {
+      throw new UnauthorizedException('This account has been deactivated');
+    }
+
     const payload = {
       sub: user.id,
       email: user.email,

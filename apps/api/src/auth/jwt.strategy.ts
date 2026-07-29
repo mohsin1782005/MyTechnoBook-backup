@@ -14,23 +14,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: any) {
+    // Only a genuine DB-connectivity failure should fall back to trusting the token -
+    // the !user / !user.isActive checks below must be able to actually reject the
+    // request, so they live outside this try block rather than being swallowed by it.
+    let user;
     try {
-      const user = await this.prisma.user.findUnique({
+      user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
         include: { tenant: true },
       });
-
-      if (!user) {
-        throw new UnauthorizedException();
-      }
-
-      return {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        tenantId: user.tenantId,
-        tenantStatus: user.tenant?.status,
-      };
     } catch (error) {
       // If database is unreachable, use payload data from token
       return {
@@ -41,5 +33,21 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         tenantStatus: 'ACTIVE',
       };
     }
+
+    if (!user) {
+      throw new UnauthorizedException();
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedException('This account has been deactivated');
+    }
+
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+      tenantStatus: user.tenant?.status,
+    };
   }
 }

@@ -1,5 +1,770 @@
-import DashboardPlaceholder from "@/components/DashboardPlaceholder";
+"use client";
 
-export default function AdminPage() {
-  return <DashboardPlaceholder title="Admin Dashboard" />;
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  LayoutDashboard,
+  Users,
+  UserPlus,
+  DollarSign,
+  ReceiptText,
+  TrendingUp,
+  AlertTriangle,
+  PackageSearch,
+  ShoppingCart,
+  LogOut,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  Ban,
+  RotateCcw,
+  CalendarDays,
+} from "lucide-react";
+import { useRequireSession } from "@/lib/useSession";
+import { apiFetch, ApiError } from "@/lib/api";
+import { clearSession } from "@/lib/auth";
+import type {
+  Branch,
+  LowStockItem,
+  SalesSummary,
+  StaffMember,
+  UserRoleName,
+} from "@/lib/types";
+import Spinner from "@/components/Spinner";
+import Modal from "@/components/Modal";
+
+type Tab = "overview" | "staff";
+type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
+
+const PRESET_LABELS: Record<Preset, string> = {
+  today: "Today",
+  yesterday: "Yesterday",
+  last2: "Last 2 days",
+  last7: "Last 7 days",
+  last30: "Last 30 days",
+  thisMonth: "This month",
+  custom: "Custom range",
+};
+
+const INVITABLE_ROLES: UserRoleName[] = ["ADMIN", "MANAGER", "CASHIER"];
+const LOW_STOCK_THRESHOLD = 10;
+
+/** Local YYYY-MM-DD, so <input type="date"> and the presets agree with the user's clock. */
+function toDateInput(d: Date) {
+  const offset = d.getTimezoneOffset();
+  return new Date(d.getTime() - offset * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function rangeForPreset(preset: Preset): { from: string; to: string } | null {
+  const today = new Date();
+  const start = new Date(today);
+  switch (preset) {
+    case "today":
+      return { from: toDateInput(today), to: toDateInput(today) };
+    case "yesterday":
+      start.setDate(start.getDate() - 1);
+      return { from: toDateInput(start), to: toDateInput(start) };
+    case "last2":
+      start.setDate(start.getDate() - 1);
+      return { from: toDateInput(start), to: toDateInput(today) };
+    case "last7":
+      start.setDate(start.getDate() - 6);
+      return { from: toDateInput(start), to: toDateInput(today) };
+    case "last30":
+      start.setDate(start.getDate() - 29);
+      return { from: toDateInput(start), to: toDateInput(today) };
+    case "thisMonth":
+      return {
+        from: toDateInput(new Date(today.getFullYear(), today.getMonth(), 1)),
+        to: toDateInput(today),
+      };
+    case "custom":
+      return null;
+  }
+}
+
+export default function AdminDashboardPage() {
+  const session = useRequireSession();
+  const router = useRouter();
+
+  const [tab, setTab] = useState<Tab>("overview");
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchId, setBranchId] = useState(""); // "" = all branches
+
+  const initialRange = rangeForPreset("last7")!;
+  const [preset, setPreset] = useState<Preset>("last7");
+  const [fromDate, setFromDate] = useState(initialRange.from);
+  const [toDate, setToDate] = useState(initialRange.to);
+
+  const [summary, setSummary] = useState<SalesSummary | null>(null);
+  const [lowStock, setLowStock] = useState<(LowStockItem & { branchName: string })[]>([]);
+  const [isLoadingOverview, setIsLoadingOverview] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [isLoadingStaff, setIsLoadingStaff] = useState(true);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffNotice, setStaffNotice] = useState<string | null>(null);
+  const [pendingStaffId, setPendingStaffId] = useState<string | null>(null);
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
+
+  function handlePresetChange(next: Preset) {
+    setPreset(next);
+    const range = rangeForPreset(next);
+    if (range) {
+      setIsLoadingOverview(true);
+      setFromDate(range.from);
+      setToDate(range.to);
+    }
+  }
+
+  useEffect(() => {
+    if (!session) return;
+    apiFetch<Branch[]>("/branches")
+      .then(setBranches)
+      .catch(() => setOverviewError("Could not load branches."));
+  }, [session]);
+
+  // No synchronous setState before the first await, so calling this from an effect
+  // doesn't trip react-hooks/set-state-in-effect (same constraint as Product Catalog).
+  // The loading flag starts true and is re-armed by the filter change handlers instead.
+  const loadOverview = useCallback(async () => {
+    try {
+      // Date inputs are calendar days; widen them to cover the whole local day so a
+      // single-day range isn't an empty instant.
+      const fromIso = new Date(`${fromDate}T00:00:00`).toISOString();
+      const toIso = new Date(`${toDate}T23:59:59.999`).toISOString();
+
+      const params = new URLSearchParams({ fromDate: fromIso, toDate: toIso });
+      if (branchId) params.set("branchId", branchId);
+
+      const summaryPromise = apiFetch<SalesSummary>(`/orders/summary?${params.toString()}`);
+
+      // Low stock is per-branch on the backend. With "all branches" selected, fan out in
+      // parallel (not serially) so this costs one round-trip's latency, and tag each row
+      // with its branch name so the owner can see where the shortage is.
+      const targetBranches = branchId ? branches.filter((b) => b.id === branchId) : branches;
+      const lowStockPromise = Promise.all(
+        targetBranches.map((b) =>
+          apiFetch<LowStockItem[]>(`/inventory/${b.id}/low-stock?threshold=${LOW_STOCK_THRESHOLD}`)
+            .then((items) => items.map((i) => ({ ...i, branchName: b.name })))
+            .catch(() => []),
+        ),
+      );
+
+      const [summaryData, lowStockGroups] = await Promise.all([summaryPromise, lowStockPromise]);
+      setSummary(summaryData);
+      setLowStock(lowStockGroups.flat().sort((a, b) => a.quantity - b.quantity));
+      setOverviewError(null);
+    } catch {
+      setOverviewError("Could not load dashboard data.");
+    } finally {
+      setIsLoadingOverview(false);
+    }
+  }, [branchId, fromDate, toDate, branches]);
+
+  useEffect(() => {
+    if (!session || branches.length === 0) return;
+    (async () => {
+      await loadOverview();
+    })();
+  }, [session, branches, loadOverview]);
+
+  // Same no-synchronous-setState constraint as loadOverview above.
+  const loadStaff = useCallback(async () => {
+    try {
+      setStaff(await apiFetch<StaffMember[]>("/staff"));
+      setStaffError(null);
+    } catch (e) {
+      setStaffError(
+        e instanceof ApiError && e.status === 403
+          ? "Only a business admin can manage staff."
+          : "Could not load staff.",
+      );
+    } finally {
+      setIsLoadingStaff(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session || tab !== "staff") return;
+    (async () => {
+      await loadStaff();
+    })();
+  }, [session, tab, loadStaff]);
+
+  async function handleToggleActive(member: StaffMember) {
+    setPendingStaffId(member.id);
+    setStaffError(null);
+    setStaffNotice(null);
+    const action = member.isActive ? "deactivate" : "reactivate";
+    try {
+      await apiFetch(`/staff/${member.id}/${action}`, { method: "PATCH" });
+      setStaffNotice(`${member.name} has been ${member.isActive ? "deactivated" : "reactivated"}.`);
+      await loadStaff();
+    } catch (e) {
+      setStaffError(e instanceof ApiError ? e.message : `Could not ${action} this staff member.`);
+    } finally {
+      setPendingStaffId(null);
+    }
+  }
+
+  function handleLogout() {
+    clearSession();
+    router.push("/login");
+  }
+
+  if (!session) return null;
+
+  const avgSale =
+    summary && summary.transactionCount > 0 ? summary.totalSales / summary.transactionCount : 0;
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">
+            <LayoutDashboard className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-navy">Owner Dashboard</h1>
+            <p className="text-sm text-muted-text">
+              {session.user.name} · {session.user.role}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Link href="/pos" className="btn-secondary">
+            <ShoppingCart className="h-4 w-4" />
+            POS
+          </Link>
+          <Link href="/products" className="btn-secondary">
+            <PackageSearch className="h-4 w-4" />
+            Products
+          </Link>
+          <button onClick={handleLogout} className="btn-secondary">
+            <LogOut className="h-4 w-4" />
+            Log out
+          </button>
+        </div>
+      </div>
+
+      <div className="flex gap-1 border-b border-zinc-200">
+        <TabButton
+          active={tab === "overview"}
+          onClick={() => setTab("overview")}
+          icon={<TrendingUp className="h-4 w-4" />}
+        >
+          Overview
+        </TabButton>
+        <TabButton
+          active={tab === "staff"}
+          onClick={() => setTab("staff")}
+          icon={<Users className="h-4 w-4" />}
+        >
+          Staff
+        </TabButton>
+      </div>
+
+      {tab === "overview" && (
+        <div className="flex flex-col gap-6">
+          <div className="card flex flex-wrap items-end gap-4 p-5">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Branch</span>
+              <select
+                value={branchId}
+                onChange={(e) => {
+                  setIsLoadingOverview(true);
+                  setBranchId(e.target.value);
+                }}
+                className="input"
+              >
+                <option value="">All branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Date range</span>
+              <select
+                value={preset}
+                onChange={(e) => handlePresetChange(e.target.value as Preset)}
+                className="input"
+              >
+                {(Object.keys(PRESET_LABELS) as Preset[]).map((p) => (
+                  <option key={p} value={p}>
+                    {PRESET_LABELS[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">From</span>
+              <input
+                type="date"
+                value={fromDate}
+                max={toDate}
+                onChange={(e) => {
+                  setIsLoadingOverview(true);
+                  setFromDate(e.target.value);
+                  setPreset("custom");
+                }}
+                className="input"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">To</span>
+              <input
+                type="date"
+                value={toDate}
+                min={fromDate}
+                onChange={(e) => {
+                  setIsLoadingOverview(true);
+                  setToDate(e.target.value);
+                  setPreset("custom");
+                }}
+                className="input"
+              />
+            </label>
+
+            <div className="flex items-center gap-2 pb-2 text-sm text-muted-text">
+              <CalendarDays className="h-4 w-4 text-teal" />
+              {fromDate === toDate ? fromDate : `${fromDate} → ${toDate}`}
+            </div>
+          </div>
+
+          {overviewError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {overviewError}
+            </p>
+          )}
+
+          {isLoadingOverview ? (
+            <div className="flex items-center justify-center py-16">
+              <Spinner label="Loading sales data..." />
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <StatCard
+                  icon={<DollarSign className="h-5 w-5" />}
+                  label="Total sales"
+                  value={`$${(summary?.totalSales ?? 0).toFixed(2)}`}
+                />
+                <StatCard
+                  icon={<ReceiptText className="h-5 w-5" />}
+                  label="Transactions"
+                  value={String(summary?.transactionCount ?? 0)}
+                />
+                <StatCard
+                  icon={<TrendingUp className="h-5 w-5" />}
+                  label="Average sale"
+                  value={`$${avgSale.toFixed(2)}`}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <Panel title="Sales by payment method">
+                  {!summary || Object.keys(summary.byPaymentMethod).length === 0 ? (
+                    <EmptyRow>No sales in this range.</EmptyRow>
+                  ) : (
+                    Object.entries(summary.byPaymentMethod)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([method, amount], i) => {
+                        const pct =
+                          summary.totalSales > 0 ? (amount / summary.totalSales) * 100 : 0;
+                        return (
+                          <div
+                            key={method}
+                            className={`px-5 py-3 transition-colors duration-150 hover:bg-light-grey ${
+                              i % 2 === 1 ? "bg-light-grey/40" : ""
+                            }`}
+                          >
+                            <div className="mb-1 flex items-center justify-between text-sm">
+                              <span className="font-medium text-dark-text">{method}</span>
+                              <span className="text-dark-text">
+                                ${amount.toFixed(2)}{" "}
+                                <span className="text-muted-text">({pct.toFixed(0)}%)</span>
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
+                              <div
+                                className="h-full rounded-full bg-teal transition-all duration-500"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                  )}
+                </Panel>
+
+                <Panel
+                  title={`Low stock alerts (${lowStock.length})`}
+                  icon={<AlertTriangle className="h-4 w-4 text-warning" />}
+                >
+                  {lowStock.length === 0 ? (
+                    <EmptyRow>Nothing running low.</EmptyRow>
+                  ) : (
+                    <div className="max-h-72 overflow-y-auto">
+                      {lowStock.slice(0, 25).map((item, i) => (
+                        <div
+                          key={item.id}
+                          className={`flex items-center justify-between px-5 py-3 text-sm transition-colors duration-150 hover:bg-light-grey ${
+                            i % 2 === 1 ? "bg-light-grey/40" : ""
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-dark-text">
+                              {item.product?.name ?? "Unknown product"}
+                            </p>
+                            {!branchId && (
+                              <p className="text-xs text-muted-text">{item.branchName}</p>
+                            )}
+                          </div>
+                          <span className={item.quantity <= 0 ? "badge-error" : "badge-warning"}>
+                            {item.quantity} left
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Panel>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {tab === "staff" && (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-text">
+              Deactivating keeps a staff member&apos;s full history — accounts are never deleted.
+            </p>
+            <button onClick={() => setIsInviteOpen(true)} className="btn-primary">
+              <UserPlus className="h-4 w-4" />
+              Invite staff
+            </button>
+          </div>
+
+          {staffError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {staffError}
+            </p>
+          )}
+          {staffNotice && (
+            <p className="banner-success">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {staffNotice}
+            </p>
+          )}
+
+          <div className="card overflow-hidden">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-navy text-xs uppercase tracking-wide text-white">
+                <tr>
+                  <th className="px-4 py-3">Name</th>
+                  <th className="px-4 py-3">Email</th>
+                  <th className="px-4 py-3">Role</th>
+                  <th className="px-4 py-3">Branch</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {isLoadingStaff && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8">
+                      <Spinner label="Loading staff..." />
+                    </td>
+                  </tr>
+                )}
+                {!isLoadingStaff && staff.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-muted-text">
+                      No staff yet.
+                    </td>
+                  </tr>
+                )}
+                {!isLoadingStaff &&
+                  staff.map((member, i) => (
+                    <tr
+                      key={member.id}
+                      className={`border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
+                        i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
+                      } ${!member.isActive ? "opacity-60" : ""}`}
+                    >
+                      <td className="px-4 py-3 font-medium text-dark-text">{member.name}</td>
+                      <td className="px-4 py-3 text-muted-text">{member.email}</td>
+                      <td className="px-4 py-3">
+                        <span className="badge-neutral">{member.role}</span>
+                      </td>
+                      <td className="px-4 py-3 text-muted-text">{member.branch?.name ?? "—"}</td>
+                      <td className="px-4 py-3">
+                        <span className={member.isActive ? "badge-success" : "badge-error"}>
+                          {member.isActive ? "Active" : "Deactivated"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {member.id === session.user.id ? (
+                          <span className="text-xs text-muted-text">You</span>
+                        ) : (
+                          <button
+                            onClick={() => handleToggleActive(member)}
+                            disabled={pendingStaffId === member.id}
+                            className={member.isActive ? "btn-danger" : "btn-secondary"}
+                          >
+                            {pendingStaffId === member.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : member.isActive ? (
+                              <>
+                                <Ban className="h-4 w-4" />
+                                Deactivate
+                              </>
+                            ) : (
+                              <>
+                                <RotateCcw className="h-4 w-4" />
+                                Reactivate
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {isInviteOpen && (
+        <InviteStaffModal
+          branches={branches}
+          onClose={() => setIsInviteOpen(false)}
+          onInvited={(message) => {
+            setIsInviteOpen(false);
+            setStaffNotice(message);
+            loadStaff();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function InviteStaffModal({
+  branches,
+  onClose,
+  onInvited,
+}: {
+  branches: Branch[];
+  onClose: () => void;
+  onInvited: (message: string) => void;
+}) {
+  const [form, setForm] = useState({ name: "", email: "", role: "CASHIER", branchId: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!form.name.trim()) {
+      setError("Name is required.");
+      return;
+    }
+    if (!form.email.trim()) {
+      setError("Email is required.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const created = await apiFetch<StaffMember>("/staff", {
+        method: "POST",
+        body: JSON.stringify({
+          name: form.name.trim(),
+          email: form.email.trim(),
+          role: form.role,
+          ...(form.branchId && { branchId: form.branchId }),
+        }),
+      });
+      onInvited(
+        created.tempPassword
+          ? `${created.name} invited. Temporary password: ${created.tempPassword}`
+          : `${created.name} invited.`,
+      );
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not invite this staff member.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <Modal title="Invite staff" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-dark-text">Name</span>
+          <input
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            className="input"
+            placeholder="Jane Doe"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-dark-text">Email</span>
+          <input
+            type="email"
+            value={form.email}
+            onChange={(e) => setForm({ ...form, email: e.target.value })}
+            className="input"
+            placeholder="jane@example.com"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-dark-text">Role</span>
+          <select
+            value={form.role}
+            onChange={(e) => setForm({ ...form, role: e.target.value })}
+            className="input"
+          >
+            {INVITABLE_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-dark-text">Branch</span>
+          <select
+            value={form.branchId}
+            onChange={(e) => setForm({ ...form, branchId: e.target.value })}
+            className="input"
+          >
+            <option value="">No specific branch</option>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {error && (
+          <p className="banner-error">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Cancel
+          </button>
+          <button type="submit" disabled={isSaving} className="btn-primary">
+            {isSaving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Inviting...
+              </>
+            ) : (
+              <>
+                <UserPlus className="h-4 w-4" />
+                Send invite
+              </>
+            )}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors duration-150 ${
+        active
+          ? "border-teal text-teal"
+          : "border-transparent text-muted-text hover:border-zinc-300 hover:text-dark-text"
+      }`}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+function StatCard({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="card flex items-center gap-4 p-5 transition-shadow duration-150 hover:shadow-md">
+      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-teal/10 text-teal">
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <p className="text-sm text-muted-text">{label}</p>
+        <p className="truncate text-2xl font-bold text-navy">{value}</p>
+      </div>
+    </div>
+  );
+}
+
+function Panel({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="card overflow-hidden">
+      <div className="flex items-center gap-2 border-b border-zinc-100 bg-light-grey px-5 py-3 text-sm font-medium text-navy">
+        {icon}
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function EmptyRow({ children }: { children: React.ReactNode }) {
+  return <div className="px-5 py-6 text-sm text-muted-text">{children}</div>;
 }
