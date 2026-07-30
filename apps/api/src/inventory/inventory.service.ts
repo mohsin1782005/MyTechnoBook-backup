@@ -1,6 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
+// Mirrors the products list: the frontend omits pageSize and reads it back off the
+// response, so the backend stays the single source of truth for the default.
+const DEFAULT_INVENTORY_PAGE_SIZE =
+  Number(process.env.INVENTORY_DEFAULT_PAGE_SIZE) || 50;
+const MAX_INVENTORY_PAGE_SIZE = 100;
+
 @Injectable()
 export class InventoryService {
   constructor(private prisma: PrismaService) {}
@@ -48,6 +54,44 @@ export class InventoryService {
       where: { tenantId, branchId },
       include: { product: true },
     });
+  }
+
+  /**
+   * Paginated, searchable, ordered version of getStockByBranch for the Inventory by
+   * Branch screen. Added alongside the original rather than changing it: a branch in
+   * the real business holds thousands of SKUs, so returning every row unordered isn't
+   * usable, but the plain-array endpoint above stays as-is for existing callers.
+   */
+  async getStockByBranchPaged(
+    tenantId: string,
+    branchId: string,
+    search?: string,
+    page = 1,
+    pageSize = DEFAULT_INVENTORY_PAGE_SIZE,
+  ) {
+    const safePageSize = Math.min(Math.max(pageSize, 1), MAX_INVENTORY_PAGE_SIZE);
+    const safePage = Math.max(page, 1);
+
+    const where = {
+      tenantId,
+      branchId,
+      ...(search && {
+        product: { name: { contains: search, mode: 'insensitive' as const } },
+      }),
+    };
+
+    const [data, total] = await Promise.all([
+      this.prisma.branchInventory.findMany({
+        where,
+        include: { product: true },
+        orderBy: { product: { name: 'asc' } },
+        skip: (safePage - 1) * safePageSize,
+        take: safePageSize,
+      }),
+      this.prisma.branchInventory.count({ where }),
+    ]);
+
+    return { data, total, page: safePage, pageSize: safePageSize };
   }
 
   async adjustStock(

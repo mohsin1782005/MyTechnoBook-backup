@@ -46,6 +46,36 @@ export interface Till {
   label: string;
 }
 
+export type MovementType =
+  | "PURCHASE"
+  | "SALE"
+  | "ADJUSTMENT"
+  | "RETURN"
+  | "TRANSFER_IN"
+  | "TRANSFER_OUT";
+
+export interface InventoryRow {
+  id: string;
+  branchId: string;
+  productId: string;
+  quantity: number;
+  product: Product;
+}
+
+export interface PaginatedInventory {
+  data: InventoryRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** Shape returned by GET /inventory/product/:productId/branches. */
+export interface CrossBranchStock {
+  product: { id: string; name: string; sku: string | null; barcode: string | null };
+  branches: { branchId: string; branchName: string; quantity: number }[];
+  totalQuantity: number;
+}
+
 export type TenantStatus = "PENDING" | "ACTIVE" | "SUSPENDED";
 
 /** Shape returned by GET /admin/tenants (a deliberately narrow `select`). */

@@ -31,8 +31,11 @@ export class OrdersController {
     );
   }
 
+  // CASHIER included because Order History is a cashier-facing screen (looking up a
+  // recent sale at the counter). BranchScopeGuard pins MANAGER/CASHIER to their own
+  // branch, so they only ever see their branch's orders.
   @Get()
-  @Roles('ADMIN', 'MANAGER')
+  @Roles('ADMIN', 'MANAGER', 'CASHIER')
   async getOrders(
     @Request() req: any,
     @Query('branchId') branchId?: string,

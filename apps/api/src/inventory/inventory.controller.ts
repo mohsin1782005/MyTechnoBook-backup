@@ -14,6 +14,33 @@ export class InventoryController {
     return this.inventoryService.getStockAcrossBranches(req.user.tenantId, productId);
   }
 
+  // Declared before @Get(':branchId') so the literal "branch" segment isn't matched
+  // as a branch id (same reason 'product/:productId/branches' sits at the top).
+  @Get('branch/:branchId')
+  async getStockPaged(
+    @Request() req: any,
+    @Param('branchId') branchId: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    // Query params are strings; a non-numeric one must fall back to the default
+    // rather than reaching Prisma as NaN.
+    const toNumber = (v?: string) => {
+      if (v === undefined) return undefined;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : undefined;
+    };
+
+    return this.inventoryService.getStockByBranchPaged(
+      req.user.tenantId,
+      branchId,
+      search,
+      toNumber(page),
+      toNumber(pageSize),
+    );
+  }
+
   @Get(':branchId')
   async getStock(
     @Request() req: any,

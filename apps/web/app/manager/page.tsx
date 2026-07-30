@@ -16,6 +16,7 @@ import {
   ShoppingCart,
   LogOut,
   AlertCircle,
+  Boxes,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
@@ -197,6 +198,14 @@ export default function ManagerDashboardPage() {
           <Link href="/products" className="btn-secondary">
             <PackageSearch className="h-4 w-4" />
             Products
+          </Link>
+          <Link href="/inventory" className="btn-secondary">
+            <Boxes className="h-4 w-4" />
+            Inventory
+          </Link>
+          <Link href="/orders" className="btn-secondary">
+            <ReceiptText className="h-4 w-4" />
+            Orders
           </Link>
           <button onClick={handleLogout} className="btn-secondary">
             <LogOut className="h-4 w-4" />

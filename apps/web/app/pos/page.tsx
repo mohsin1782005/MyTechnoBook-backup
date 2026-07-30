@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ShoppingCart,
@@ -385,6 +386,10 @@ export default function PosCheckoutPage() {
               </option>
             ))}
           </select>
+          <Link href="/orders" className="btn-secondary text-base">
+            <ReceiptIcon className="h-4 w-4" />
+            Order history
+          </Link>
           <button
             onClick={() => router.push(dashboardPathForRole(session.user.role))}
             className="btn-secondary text-base"
