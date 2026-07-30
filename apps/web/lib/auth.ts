@@ -5,7 +5,8 @@ export interface AuthUser {
   email: string;
   name: string;
   role: UserRole;
-  tenantId: string;
+  /** null for SUPER_ADMIN, who belongs to the platform rather than any one business. */
+  tenantId: string | null;
   tenantStatus?: string;
   /** The staff member's assigned branch, if any. Optional because sessions stored
    *  before branch assignment existed won't have it - callers must handle undefined. */
@@ -40,7 +41,11 @@ export function clearSession() {
 
 export function dashboardPathForRole(role: UserRole): string {
   switch (role) {
+    // SUPER_ADMIN has no tenantId, so /admin (the business owner dashboard, which
+    // queries tenant-scoped data) would render empty for them. They get the platform
+    // view instead.
     case "SUPER_ADMIN":
+      return "/super-admin";
     case "ADMIN":
       return "/admin";
     case "MANAGER":

@@ -69,6 +69,7 @@ export default function ManagerDashboardPage() {
   const router = useRouter();
 
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState("");
   const [preset, setPreset] = useState<Preset>("today");
 
@@ -86,24 +87,40 @@ export default function ManagerDashboardPage() {
   const assignedBranchId = session?.user.branchId ?? null;
   const isPinned = Boolean(assignedBranchId);
 
+  const loadBranches = useCallback(async () => {
+    try {
+      const data = await apiFetch<Branch[]>("/branches");
+      setBranches(data);
+      const preferred =
+        assignedBranchId && data.some((b) => b.id === assignedBranchId)
+          ? assignedBranchId
+          : (data[0]?.id ?? "");
+      setBranchId(preferred);
+    } catch {
+      setError("Could not load branches.");
+    } finally {
+      // Must flip even when the tenant has no branches, otherwise the effect below
+      // never runs and the page sits on its spinner forever.
+      setBranchesLoaded(true);
+    }
+  }, [assignedBranchId]);
+
   useEffect(() => {
     if (!session) return;
-    apiFetch<Branch[]>("/branches")
-      .then((data) => {
-        setBranches(data);
-        const preferred =
-          assignedBranchId && data.some((b) => b.id === assignedBranchId)
-            ? assignedBranchId
-            : data[0]?.id ?? "";
-        setBranchId(preferred);
-      })
-      .catch(() => setError("Could not load branches."));
-  }, [session, assignedBranchId]);
+    (async () => {
+      await loadBranches();
+    })();
+  }, [session, loadBranches]);
 
   // No synchronous setState before the first await (same constraint as the other
   // dashboards); the loading flag starts true and is re-armed by the filter handlers.
   const loadData = useCallback(async () => {
-    if (!branchId) return;
+    // A tenant with no branches yet has nothing branch-scoped to fetch, but the
+    // spinner still has to come down - hence clearing the flag rather than returning.
+    if (!branchId) {
+      setIsLoading(false);
+      return;
+    }
     try {
       const { from, to } = rangeForPreset(preset);
       const fromIso = new Date(`${from}T00:00:00`).toISOString();
@@ -138,11 +155,11 @@ export default function ManagerDashboardPage() {
   }, [branchId, preset]);
 
   useEffect(() => {
-    if (!session || !branchId) return;
+    if (!session || !branchesLoaded) return;
     (async () => {
       await loadData();
     })();
-  }, [session, branchId, loadData]);
+  }, [session, branchesLoaded, loadData]);
 
   function handleLogout() {
     clearSession();
@@ -250,6 +267,15 @@ export default function ManagerDashboardPage() {
       {isLoading ? (
         <div className="flex items-center justify-center py-16">
           <Spinner label="Loading branch data..." />
+        </div>
+      ) : !branchId ? (
+        <div className="card flex flex-col items-center gap-2 px-4 py-16 text-center">
+          <Store className="h-8 w-8 text-muted-text" />
+          <p className="text-base font-medium text-dark-text">No branches yet</p>
+          <p className="max-w-sm text-sm text-muted-text">
+            This business has no branches set up. An owner needs to add one before there is
+            any branch data to show here.
+          </p>
         </div>
       ) : (
         <>

@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Post, Param, Body } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Param, Body, Request } from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { createClient } from '@supabase/supabase-js';
@@ -33,20 +33,43 @@ export class AdminController {
     return this.adminService.suspendTenant(id);
   }
 
+  // Branches and tills are a business's own setup, so an ADMIN manages them for their
+  // own tenant. Method-level @Roles overrides the SUPER_ADMIN default on the class.
+  // For an ADMIN the tenant is taken from their token and the path/body value is
+  // ignored, so they can only ever act on their own business.
   @Post('tenants/:id/branches')
+  @Roles('SUPER_ADMIN', 'ADMIN')
   async createBranch(
+    @Request() req: any,
     @Param('id') tenantId: string,
     @Body() body: { name: string; location?: string },
   ) {
-    return this.adminService.createBranch(tenantId, body.name, body.location);
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
+    const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
+    return this.adminService.createBranch(
+      targetTenantId,
+      body.name,
+      body.location,
+    );
   }
 
   @Post('branches/:id/tills')
+  @Roles('SUPER_ADMIN', 'ADMIN')
   async createTill(
+    @Request() req: any,
     @Param('id') branchId: string,
     @Body() body: { label: string; tenantId: string },
   ) {
-    return this.adminService.createTill(branchId, body.label, body.tenantId);
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
+    const targetTenantId = isSuperAdmin ? body.tenantId : req.user.tenantId;
+    return this.adminService.createTill(
+      branchId,
+      body.label,
+      targetTenantId,
+      // Non-super-admins additionally have to own the branch they're adding a till to,
+      // otherwise the branch id alone would let them file a till under someone else's.
+      isSuperAdmin ? undefined : req.user.tenantId,
+    );
   }
 
   @Post('tenants/:id/users')

@@ -20,6 +20,9 @@ import {
   Ban,
   RotateCcw,
   CalendarDays,
+  Store,
+  Monitor,
+  Plus,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -33,8 +36,9 @@ import type {
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
+import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
 
-type Tab = "overview" | "staff";
+type Tab = "overview" | "branches" | "staff";
 type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
 
 const PRESET_LABELS: Record<Preset, string> = {
@@ -90,6 +94,7 @@ export default function AdminDashboardPage() {
 
   const [tab, setTab] = useState<Tab>("overview");
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState(""); // "" = all branches
 
   const initialRange = rangeForPreset("last7")!;
@@ -110,6 +115,12 @@ export default function AdminDashboardPage() {
   const [pendingStaffId, setPendingStaffId] = useState<string | null>(null);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
 
+  const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
+  const [tillModalBranch, setTillModalBranch] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  const [branchNotice, setBranchNotice] = useState<string | null>(null);
+
   function handlePresetChange(next: Preset) {
     setPreset(next);
     const range = rangeForPreset(next);
@@ -120,12 +131,24 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const loadBranches = useCallback(async () => {
+    try {
+      setBranches(await apiFetch<Branch[]>("/branches"));
+    } catch {
+      setOverviewError("Could not load branches.");
+    } finally {
+      // Must flip even when the tenant has no branches at all, otherwise the overview
+      // effect below never runs and the page sits on its spinner forever.
+      setBranchesLoaded(true);
+    }
+  }, []);
+
   useEffect(() => {
     if (!session) return;
-    apiFetch<Branch[]>("/branches")
-      .then(setBranches)
-      .catch(() => setOverviewError("Could not load branches."));
-  }, [session]);
+    (async () => {
+      await loadBranches();
+    })();
+  }, [session, loadBranches]);
 
   // No synchronous setState before the first await, so calling this from an effect
   // doesn't trip react-hooks/set-state-in-effect (same constraint as Product Catalog).
@@ -174,11 +197,13 @@ export default function AdminDashboardPage() {
   }, [branchId, fromDate, toDate, branches]);
 
   useEffect(() => {
-    if (!session || branches.length === 0) return;
+    // Gated on branches having *resolved*, not on there being any - a newly approved
+    // business has none yet, and it should still see a zeroed overview.
+    if (!session || !branchesLoaded) return;
     (async () => {
       await loadOverview();
     })();
-  }, [session, branches, loadOverview]);
+  }, [session, branchesLoaded, loadOverview]);
 
   // Same no-synchronous-setState constraint as loadOverview above.
   const loadStaff = useCallback(async () => {
@@ -266,6 +291,13 @@ export default function AdminDashboardPage() {
           icon={<TrendingUp className="h-4 w-4" />}
         >
           Overview
+        </TabButton>
+        <TabButton
+          active={tab === "branches"}
+          onClick={() => setTab("branches")}
+          icon={<Store className="h-4 w-4" />}
+        >
+          Branches &amp; Tills
         </TabButton>
         <TabButton
           active={tab === "staff"}
@@ -460,6 +492,87 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {tab === "branches" && (
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-text">
+              Your branches and the tills at each one. Cashiers pick a till at checkout.
+            </p>
+            <button onClick={() => setIsBranchModalOpen(true)} className="btn-primary">
+              <Plus className="h-4 w-4" />
+              Add branch
+            </button>
+          </div>
+
+          {branchNotice && (
+            <p className="banner-success">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {branchNotice}
+            </p>
+          )}
+
+          <div className="card overflow-hidden">
+            {!branchesLoaded ? (
+              <div className="px-5 py-8">
+                <Spinner label="Loading branches..." />
+              </div>
+            ) : branches.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 px-5 py-12 text-center">
+                <Store className="h-8 w-8 text-muted-text" />
+                <p className="text-base font-medium text-dark-text">No branches yet</p>
+                <p className="max-w-sm text-sm text-muted-text">
+                  Add your first branch to start setting up tills and taking sales.
+                </p>
+              </div>
+            ) : (
+              branches.map((branch, i) => (
+                <div
+                  key={branch.id}
+                  className={`border-t border-zinc-100 px-5 py-4 transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
+                    i % 2 === 1 ? "bg-light-grey/40" : ""
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Store className="h-4 w-4 text-muted-text" />
+                      <div>
+                        <p className="font-medium text-dark-text">{branch.name}</p>
+                        <p className="text-sm text-muted-text">
+                          {branch.location || "No location set"}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setTillModalBranch({ id: branch.id, name: branch.name })}
+                      className="btn-secondary"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Add till
+                    </button>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {branch.tills.length === 0 ? (
+                      <span className="text-sm text-muted-text">No tills yet.</span>
+                    ) : (
+                      branch.tills.map((till) => (
+                        <span
+                          key={till.id}
+                          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-sm text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
+                        >
+                          <Monitor className="h-3.5 w-3.5 text-muted-text" />
+                          {till.label}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === "staff" && (
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between">
@@ -562,6 +675,31 @@ export default function AdminDashboardPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {isBranchModalOpen && (
+        <CreateBranchModal
+          tenantId={session.user.tenantId ?? ""}
+          onClose={() => setIsBranchModalOpen(false)}
+          onCreated={(message) => {
+            setIsBranchModalOpen(false);
+            setBranchNotice(message);
+            loadBranches();
+          }}
+        />
+      )}
+
+      {tillModalBranch && (
+        <CreateTillModal
+          tenantId={session.user.tenantId ?? ""}
+          branch={tillModalBranch}
+          onClose={() => setTillModalBranch(null)}
+          onCreated={(message) => {
+            setTillModalBranch(null);
+            setBranchNotice(message);
+            loadBranches();
+          }}
+        />
       )}
 
       {isInviteOpen && (

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { Resend } from 'resend';
@@ -100,11 +100,22 @@ export class AdminService {
     });
   }
 
-  async createTill(branchId: string, label: string, tenantId: string) {
+  async createTill(
+    branchId: string,
+    label: string,
+    tenantId: string,
+    /** When set, the branch must belong to this tenant. Omitted for SUPER_ADMIN,
+     *  which keeps the original behaviour untouched. */
+    requireBranchTenantId?: string,
+  ) {
     const branch = await this.prisma.branch.findUnique({
       where: { id: branchId },
     });
     if (!branch) throw new NotFoundException('Branch not found');
+
+    if (requireBranchTenantId && branch.tenantId !== requireBranchTenantId) {
+      throw new ForbiddenException('You can only add tills to your own branches');
+    }
 
     return this.prisma.till.create({
       data: { branchId, label, tenantId },

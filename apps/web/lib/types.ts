@@ -46,6 +46,35 @@ export interface Till {
   label: string;
 }
 
+export type TenantStatus = "PENDING" | "ACTIVE" | "SUSPENDED";
+
+/** Shape returned by GET /admin/tenants (a deliberately narrow `select`). */
+export interface TenantSummary {
+  id: string;
+  name: string;
+  subdomain: string;
+  status: TenantStatus;
+  planName: string | null;
+  createdAt: string;
+  approvedAt: string | null;
+}
+
+/** Shape returned by GET /admin/tenants/:id - the full row plus branches and tills. */
+export interface TenantDetail {
+  id: string;
+  name: string;
+  subdomain: string;
+  status: TenantStatus;
+  planName: string | null;
+  approvedAt: string | null;
+  approvedBy: string | null;
+  subscriptionStart: string | null;
+  subscriptionEnd: string | null;
+  createdAt: string;
+  updatedAt: string;
+  branches: (Branch & { location: string | null; createdAt: string })[];
+}
+
 export interface Branch {
   id: string;
   name: string;

@@ -76,6 +76,10 @@ body {
     @apply flex items-center gap-2 rounded-md bg-success-bg px-3 py-2 text-sm text-success;
   }
 
+  .banner-warning {
+    @apply flex items-center gap-2 rounded-md bg-warning-bg px-3 py-2 text-sm text-warning;
+  }
+
   .card {
     @apply rounded-xl border border-zinc-200 bg-white shadow-sm;
   }

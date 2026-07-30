@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, AlertCircle, Loader2, Store } from "lucide-react";
 import { saveSession, dashboardPathForRole, type AuthUser } from "@/lib/auth";
@@ -39,6 +40,21 @@ export default function LoginPage() {
       }
 
       const { accessToken, user } = data as LoginResponse;
+
+      // The API issues a token even when the tenant isn't ACTIVE, but every protected
+      // endpoint then 403s. Stop here rather than dropping them on a dashboard where
+      // nothing loads - now reachable in practice via the public registration form.
+      if (user.tenantStatus === "PENDING") {
+        setError(
+          "Your business is still awaiting approval. You'll be emailed once it's active.",
+        );
+        return;
+      }
+      if (user.tenantStatus === "SUSPENDED") {
+        setError("This business account has been suspended. Please contact support.");
+        return;
+      }
+
       saveSession({ accessToken, user });
       router.push(dashboardPathForRole(user.role));
     } catch {
@@ -109,6 +125,16 @@ export default function LoginPage() {
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
             {isSubmitting ? "Signing in..." : "Sign in"}
           </button>
+
+          <p className="text-center text-sm text-muted-text">
+            New business?{" "}
+            <Link
+              href="/register"
+              className="font-medium text-teal transition-colors duration-150 hover:text-teal-dark"
+            >
+              Register here
+            </Link>
+          </p>
         </form>
       </div>
     </div>
