@@ -1,6 +1,7 @@
 import { Controller, Post, Get, Body, Param, Query, Request } from '@nestjs/common';
 import { GiftCardsService } from './gift-cards.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequiresFeature } from '../common/decorators/requires-feature.decorator';
 
 @Controller('gift-cards')
 export class GiftCardsController {
@@ -8,6 +9,7 @@ export class GiftCardsController {
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('giftCards')
   async issueGiftCard(
     @Request() req: any,
     @Body() body: { code: string; initialValue: number; customerId?: string; expiryDate?: string },
@@ -52,6 +54,7 @@ export class GiftCardsController {
 
   @Post(':id/redeem')
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  @RequiresFeature('giftCards')
   async redeem(
     @Request() req: any,
     @Param('id') id: string,
@@ -62,6 +65,7 @@ export class GiftCardsController {
 
   @Post(':id/cancel')
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('giftCards')
   async cancelGiftCard(@Request() req: any, @Param('id') id: string) {
     return this.giftCardsService.cancelGiftCard(req.user.tenantId, id);
   }

@@ -55,6 +55,28 @@ export class CustomersService {
     };
   }
 
+  async updateCustomer(
+    tenantId: string,
+    id: string,
+    data: { name?: string; phone?: string; idNumber?: string; creditLimit?: number },
+  ) {
+    const customer = await this.getCustomerOrThrow(tenantId, id);
+
+    if (data.creditLimit !== undefined && data.creditLimit < 0) {
+      throw new BadRequestException('Credit limit cannot be negative');
+    }
+
+    return this.prisma.customer.update({
+      where: { id: customer.id },
+      data: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(data.phone !== undefined && { phone: data.phone }),
+        ...(data.idNumber !== undefined && { idNumber: data.idNumber }),
+        ...(data.creditLimit !== undefined && { creditLimit: data.creditLimit }),
+      },
+    });
+  }
+
   async recordCreditSale(
     tenantId: string,
     customerId: string,

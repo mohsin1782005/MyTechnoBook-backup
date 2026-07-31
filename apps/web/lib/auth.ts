@@ -15,6 +15,11 @@ export interface AuthUser {
    *  own). Optional because sessions stored before this feature existed won't have it -
    *  lib/currency.ts falls back to USD when missing. */
   currency?: string | null;
+  /** Per-tenant on/off switches for optional modules. Null for SUPER_ADMIN. Optional
+   *  because sessions stored before this feature existed won't have it - lib/features.ts
+   *  treats a missing key (or a missing object) as enabled, matching the backend's
+   *  "absent key = on" default. */
+  enabledFeatures?: Record<string, boolean> | null;
 }
 
 export interface StoredSession {

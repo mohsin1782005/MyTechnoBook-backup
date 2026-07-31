@@ -1,6 +1,7 @@
 import { Controller, Post, Patch, Get, Body, Param, Query, Request } from '@nestjs/common';
 import { PromotionsService } from './promotions.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequiresFeature } from '../common/decorators/requires-feature.decorator';
 
 @Controller('promotions')
 export class PromotionsController {
@@ -8,6 +9,7 @@ export class PromotionsController {
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('promotions')
   async createPromotion(
     @Request() req: any,
     @Body() body: {
@@ -34,6 +36,7 @@ export class PromotionsController {
 
   @Post('calculate-discount')
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  @RequiresFeature('promotions')
   async calculateDiscount(
     @Request() req: any,
     @Body() body: { productId: string; quantity: number; unitPrice: number },
@@ -60,6 +63,7 @@ export class PromotionsController {
 
   @Patch(':id')
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('promotions')
   async updatePromotion(
     @Request() req: any,
     @Param('id') id: string,
@@ -78,6 +82,7 @@ export class PromotionsController {
 
   @Post(':id/deactivate')
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('promotions')
   async deactivatePromotion(@Request() req: any, @Param('id') id: string) {
     return this.promotionsService.deactivatePromotion(req.user.tenantId, id);
   }

@@ -17,6 +17,8 @@ export class OrdersController {
       items: { productId: string; quantity: number; unitPrice: number }[];
       customerId?: string;
       giftCardAmount?: number;
+      loyaltyPointsRedeemed?: number;
+      awardLoyaltyPoints?: boolean;
     },
   ) {
     return this.ordersService.createOrder(
@@ -28,6 +30,8 @@ export class OrdersController {
       body.items,
       body.customerId,
       body.giftCardAmount,
+      body.loyaltyPointsRedeemed,
+      body.awardLoyaltyPoints,
     );
   }
 

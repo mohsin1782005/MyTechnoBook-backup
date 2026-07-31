@@ -1,6 +1,7 @@
 import { Controller, Post, Get, Body, Param, Query, Request } from '@nestjs/common';
 import { ChequesService } from './cheques.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { RequiresFeature } from '../common/decorators/requires-feature.decorator';
 
 @Controller('cheques')
 export class ChequesController {
@@ -8,6 +9,7 @@ export class ChequesController {
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('cheques')
   async createCheque(
     @Request() req: any,
     @Body() body: {
@@ -51,12 +53,14 @@ export class ChequesController {
 
   @Post(':id/clear')
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('cheques')
   async clearCheque(@Request() req: any, @Param('id') id: string) {
     return this.chequesService.clearCheque(req.user.tenantId, id, req.user.id);
   }
 
   @Post(':id/bounce')
   @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('cheques')
   async bounceCheque(@Request() req: any, @Param('id') id: string) {
     return this.chequesService.bounceCheque(req.user.tenantId, id);
   }

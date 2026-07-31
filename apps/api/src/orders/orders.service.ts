@@ -30,9 +30,18 @@ export class OrdersService {
     items: { productId: string; quantity: number; unitPrice: number }[],
     customerId?: string,
     giftCardAmount?: number,
+    loyaltyPointsRedeemed?: number,
+    // Earning is a per-sale choice, not an automatic side effect of having a customer
+    // attached - undefined (no caller opinion, e.g. older scripts/tests) defaults to
+    // true so existing behavior is unchanged; the POS checkbox sends an explicit value.
+    awardLoyaltyPoints?: boolean,
   ) {
     if (paymentMethod === 'CREDIT' && !customerId) {
       throw new BadRequestException('A customerId is required for credit sales');
+    }
+
+    if (loyaltyPointsRedeemed !== undefined && loyaltyPointsRedeemed > 0 && !customerId) {
+      throw new BadRequestException('A customerId is required to redeem loyalty points');
     }
 
     const totalAmount = items.reduce(
@@ -42,6 +51,24 @@ export class OrdersService {
 
     if (giftCardAmount !== undefined && (giftCardAmount < 0 || giftCardAmount > totalAmount)) {
       throw new BadRequestException('giftCardAmount must be between 0 and the order total');
+    }
+
+    // Off means fully dormant - redemption/discount sources that change what's owed
+    // must be rejected outright, not silently ignored, since the frontend already
+    // shouldn't be offering them; a request that does anyway is either stale or wrong.
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { enabledFeatures: true },
+    });
+    const features = (tenant?.enabledFeatures as Record<string, boolean> | null) ?? {};
+    const loyaltyEnabled = features.loyalty !== false;
+    const giftCardsEnabled = features.giftCards !== false;
+
+    if (giftCardAmount && giftCardAmount > 0 && !giftCardsEnabled) {
+      throw new BadRequestException('Gift cards are turned off for this business');
+    }
+    if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0 && !loyaltyEnabled) {
+      throw new BadRequestException('Loyalty points are turned off for this business');
     }
 
     const order = await this.prisma.$transaction(async (tx) => {
@@ -115,8 +142,35 @@ export class OrdersService {
         );
       }
 
-      if (customerId) {
-        const earnedPoints = LoyaltyService.pointsForOrderTotal(totalAmount);
+      // Redeem before earning: a customer can't redeem points from the purchase that's
+      // about to earn them. Unlike gift cards (redeemed via their own endpoint before
+      // this call, then trusted here), the point count is redeemed right inside this
+      // transaction and the currency value is always computed from the tenant's own
+      // stored rate - never trusted from the request - so there's no window where
+      // points are spent but the order fails, or vice versa.
+      let loyaltyValueRedeemed = 0;
+      if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0) {
+        const remainingAfterGiftCard = totalAmount - (giftCardAmount ?? 0);
+        const { valueRedeemed } = await this.loyaltyService.redeemPoints(
+          tenantId,
+          customerId!,
+          loyaltyPointsRedeemed,
+          `Redeemed at checkout - order ${newOrder.id}`,
+          newOrder.id,
+          tx,
+        );
+        // Rounds to cents so a redemption whose computed value is a hair over the
+        // remaining total (floating point) isn't rejected for fractions of a cent.
+        if (Math.round(valueRedeemed * 100) > Math.round(remainingAfterGiftCard * 100)) {
+          throw new BadRequestException(
+            `Redeeming ${loyaltyPointsRedeemed} points is worth more than the amount still owed on this sale`,
+          );
+        }
+        loyaltyValueRedeemed = valueRedeemed;
+      }
+
+      if (customerId && loyaltyEnabled && awardLoyaltyPoints !== false) {
+        const earnedPoints = await this.loyaltyService.calculateEarnedPoints(tenantId, totalAmount, tx);
         if (earnedPoints > 0) {
           await this.loyaltyService.earnPoints(
             tenantId,
@@ -131,17 +185,20 @@ export class OrdersService {
 
       const debitAccountCode = PAYMENT_METHOD_ACCOUNT_CODE[paymentMethod];
 
-      // Splits the debit when a gift card covered part of the sale, so the real tender's
-      // account isn't overstated by money that never actually arrived through it - the
-      // gift-card-covered portion is parked in Gift Card Clearing (2020) instead. Revenue
-      // is still credited exactly once, for the full sale.
-      const remainderAmount = totalAmount - (giftCardAmount ?? 0);
+      // Splits the debit across every source that covered part of the sale, so the real
+      // tender's account is never overstated by money that never actually arrived
+      // through it - gift card and loyalty portions are parked in their own clearing
+      // accounts instead. Revenue is still credited exactly once, for the full sale.
+      const remainderAmount = totalAmount - (giftCardAmount ?? 0) - loyaltyValueRedeemed;
       const debitLines: { accountCode: string; direction: 'DEBIT'; amount: number }[] = [];
       if (remainderAmount > 0) {
         debitLines.push({ accountCode: debitAccountCode, direction: 'DEBIT', amount: remainderAmount });
       }
       if (giftCardAmount && giftCardAmount > 0) {
         debitLines.push({ accountCode: '2020', direction: 'DEBIT', amount: giftCardAmount });
+      }
+      if (loyaltyValueRedeemed > 0) {
+        debitLines.push({ accountCode: '2030', direction: 'DEBIT', amount: loyaltyValueRedeemed });
       }
 
       await this.accountingService.createJournalEntry(

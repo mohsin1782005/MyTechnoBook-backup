@@ -17,15 +17,20 @@ import {
   Loader2,
   Store,
   FileText,
+  Users,
+  Star,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
+import { isFeatureEnabled } from "@/lib/features";
 import type {
   Branch,
   Customer,
   GiftCard,
+  LoyaltyAccount,
+  LoyaltyRates,
   Order,
   PaginatedProducts,
   Product,
@@ -45,6 +50,7 @@ interface ReceiptData {
   order: Order;
   lines: { name: string; quantity: number; unitPrice: number; subtotal: number }[];
   giftCard: { code: string; amount: number } | null;
+  loyalty: { points: number; value: number } | null;
   remainderMethod: RealPaymentMethod;
   cartTotal: number;
 }
@@ -61,6 +67,12 @@ export default function PosCheckoutPage() {
   const session = useRequireSession();
   const router = useRouter();
 
+  // Static per session - re-evaluated on each render is cheap (a plain object lookup),
+  // no need for state. The backend guard is the real enforcement; this only decides
+  // what to render.
+  const loyaltyEnabled = isFeatureEnabled("loyalty");
+  const giftCardsEnabled = isFeatureEnabled("giftCards");
+
   // --- Branch / till selection ---
   // A cashier assigned a branch on the Staff tab is pinned to it (the server enforces
   // this too); unassigned staff and admins get a picker instead.
@@ -72,9 +84,17 @@ export default function PosCheckoutPage() {
   const [isLoadingSetup, setIsLoadingSetup] = useState(true);
   const [setupError, setSetupError] = useState<string | null>(null);
 
-  // --- Customers (for credit sales) ---
+  // --- Customers (for credit sales and loyalty redemption) ---
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerId, setCustomerId] = useState("");
+
+  // --- Loyalty ---
+  const [loyaltyRates, setLoyaltyRates] = useState<LoyaltyRates | null>(null);
+  const [loyaltyAccount, setLoyaltyAccount] = useState<LoyaltyAccount | null>(null);
+  const [isLoadingLoyalty, setIsLoadingLoyalty] = useState(false);
+  const [loyaltyPointsToRedeem, setLoyaltyPointsToRedeem] = useState(0);
+  // A per-sale choice, not automatic - defaults to checked since most sales should earn.
+  const [awardLoyaltyPoints, setAwardLoyaltyPoints] = useState(true);
 
   // --- Product search ---
   const [search, setSearch] = useState("");
@@ -107,11 +127,13 @@ export default function PosCheckoutPage() {
       setIsLoadingSetup(true);
       setSetupError(null);
       try {
-        const [branchData, customerData] = await Promise.all([
+        const [branchData, customerData, rates] = await Promise.all([
           apiFetch<Branch[]>("/branches"),
           apiFetch<Customer[]>("/customers"),
+          apiFetch<LoyaltyRates>("/loyalty/rates"),
         ]);
         setBranches(branchData);
+        setLoyaltyRates(rates);
         // Prefer the cashier's assigned branch; fall back to the first branch for
         // unassigned staff (and for admins, who aren't pinned to anywhere).
         const preferred =
@@ -132,6 +154,28 @@ export default function PosCheckoutPage() {
 
     load();
   }, [session, assignedBranchId]);
+
+  // Refetch the selected customer's loyalty balance whenever they change - no account
+  // yet is a normal state (they haven't purchased before), not an error.
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      setLoyaltyPointsToRedeem(0);
+      setAwardLoyaltyPoints(true);
+      if (!customerId) {
+        setLoyaltyAccount(null);
+        return;
+      }
+      setIsLoadingLoyalty(true);
+      try {
+        setLoyaltyAccount(await apiFetch<LoyaltyAccount>(`/loyalty/accounts/${customerId}`));
+      } catch {
+        setLoyaltyAccount(null);
+      } finally {
+        setIsLoadingLoyalty(false);
+      }
+    })();
+  }, [session, customerId]);
 
   const selectedBranch = branches.find((b) => b.id === branchId);
 
@@ -213,6 +257,18 @@ export default function PosCheckoutPage() {
 
   const cartTotal = cart.reduce((sum, line) => sum + line.quantity * Number(line.product.unitPrice), 0);
 
+  // A cashier can apply both a gift card and loyalty points to the same sale - each is
+  // capped so together they can never exceed the cart total, and points are additionally
+  // capped at the account balance. The backend re-derives and re-validates all of this
+  // from the tenant's own stored rate; these are just live UI previews.
+  const redeemRate = loyaltyRates?.redeemRate ?? 0;
+  const remainingAfterGiftCard = Math.max(0, cartTotal - giftCardAmount);
+  const maxRedeemablePoints =
+    redeemRate > 0
+      ? Math.min(loyaltyAccount?.pointsBalance ?? 0, Math.floor(remainingAfterGiftCard / redeemRate))
+      : 0;
+  const loyaltyValue = loyaltyPointsToRedeem * redeemRate;
+
   async function handleLookupGiftCard() {
     setGiftCardError(null);
     setGiftCardLookup(null);
@@ -247,6 +303,9 @@ export default function PosCheckoutPage() {
     setGiftCardAmount(0);
     setGiftCardError(null);
     setCustomerId("");
+    setLoyaltyAccount(null);
+    setLoyaltyPointsToRedeem(0);
+    setAwardLoyaltyPoints(true);
     setSubmitError(null);
     setSearch("");
     setResults([]);
@@ -276,6 +335,10 @@ export default function PosCheckoutPage() {
       return;
     }
 
+    // Clamped the same way the input itself is clamped - defends against the balance
+    // or cart total having changed since the last render.
+    const pointsToRedeem = Math.max(0, Math.min(loyaltyPointsToRedeem, maxRedeemablePoints));
+
     setIsSubmitting(true);
     let giftCardRedeemed = 0;
     const giftCardCodeUsed = giftCardLookup?.code ?? null;
@@ -294,6 +357,9 @@ export default function PosCheckoutPage() {
         giftCardRedeemed = redeemAmount;
       }
 
+      // Unlike the gift card above, loyalty points are redeemed inside order creation
+      // itself (server-side, atomic with the order) - so there's no separate call here
+      // and no "already redeemed but order failed" reconciliation risk for points.
       const order = await apiFetch<Order>("/orders", {
         method: "POST",
         body: JSON.stringify({
@@ -305,8 +371,10 @@ export default function PosCheckoutPage() {
             quantity: line.quantity,
             unitPrice: Number(line.product.unitPrice),
           })),
-          ...(finalMethod === "CREDIT" && { customerId }),
+          ...(customerId && { customerId }),
           ...(giftCardRedeemed > 0 && { giftCardAmount: giftCardRedeemed }),
+          ...(loyaltyEnabled &&
+            customerId && { awardLoyaltyPoints, ...(pointsToRedeem > 0 && { loyaltyPointsRedeemed: pointsToRedeem }) }),
         }),
       });
 
@@ -319,6 +387,7 @@ export default function PosCheckoutPage() {
           subtotal: line.quantity * Number(line.product.unitPrice),
         })),
         giftCard: giftCardCodeUsed ? { code: giftCardCodeUsed, amount: giftCardRedeemed } : null,
+        loyalty: pointsToRedeem > 0 ? { points: pointsToRedeem, value: pointsToRedeem * redeemRate } : null,
         remainderMethod: finalMethod,
         cartTotal,
       });
@@ -397,6 +466,10 @@ export default function PosCheckoutPage() {
           <Link href="/quotations/new" className="btn-secondary text-base">
             <FileText className="h-4 w-4" />
             New quotation
+          </Link>
+          <Link href="/customers" className="btn-secondary text-base">
+            <Users className="h-4 w-4" />
+            Customers
           </Link>
           <button
             onClick={() => router.push(dashboardPathForRole(session.user.role))}
@@ -549,21 +622,103 @@ export default function PosCheckoutPage() {
 
             <div className="card flex flex-col gap-4 p-5">
               <label className="flex flex-col gap-1">
+                <span className="text-base font-medium text-dark-text">Customer (optional)</span>
+                <select
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
+                  className="input py-3 text-lg"
+                >
+                  <option value="">Walk-in / no customer</option>
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {customerId && loyaltyEnabled && (
+                <div className="flex flex-col gap-3 rounded-lg border border-teal/30 bg-teal/5 p-4">
+                  <div className="flex items-center gap-2 text-base font-medium text-navy">
+                    <Star className="h-5 w-5 text-teal" />
+                    Loyalty points
+                  </div>
+
+                  <label className="flex items-center gap-2 text-sm text-dark-text">
+                    <input
+                      type="checkbox"
+                      checked={awardLoyaltyPoints}
+                      onChange={(e) => setAwardLoyaltyPoints(e.target.checked)}
+                      className="h-4 w-4 accent-teal"
+                    />
+                    Award loyalty points for this sale?
+                  </label>
+
+                  {isLoadingLoyalty ? (
+                    <Spinner label="Checking points balance..." />
+                  ) : !loyaltyAccount || loyaltyAccount.pointsBalance <= 0 ? (
+                    <p className="text-sm text-muted-text">
+                      No points available to redeem for this customer yet.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-3 rounded-md bg-white p-3">
+                      <p className="text-sm text-dark-text">
+                        Balance:{" "}
+                        <span className="font-semibold text-navy">
+                          {loyaltyAccount.pointsBalance} points
+                        </span>{" "}
+                        <span className="text-muted-text">
+                          (≈ {formatCurrency(loyaltyAccount.pointsBalance * redeemRate)})
+                        </span>
+                      </p>
+                      <label className="flex flex-col gap-1">
+                        <span className="text-sm text-muted-text">Points to redeem</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={maxRedeemablePoints}
+                          step={1}
+                          value={loyaltyPointsToRedeem}
+                          onChange={(e) =>
+                            setLoyaltyPointsToRedeem(
+                              Math.max(0, Math.min(Number(e.target.value) || 0, maxRedeemablePoints)),
+                            )
+                          }
+                          className="input text-base"
+                        />
+                      </label>
+                      {loyaltyPointsToRedeem > 0 && (
+                        <p className="text-sm text-muted-text">
+                          Applying{" "}
+                          <span className="font-semibold text-dark-text">
+                            {formatCurrency(loyaltyValue)}
+                          </span>{" "}
+                          toward this sale.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <label className="flex flex-col gap-1">
                 <span className="text-base font-medium text-dark-text">Payment method</span>
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentSelection)}
                   className="input py-3 text-lg"
                 >
-                  {(Object.keys(PAYMENT_LABELS) as PaymentSelection[]).map((method) => (
-                    <option key={method} value={method}>
-                      {PAYMENT_LABELS[method]}
-                    </option>
-                  ))}
+                  {(Object.keys(PAYMENT_LABELS) as PaymentSelection[])
+                    .filter((method) => method !== "GIFT_CARD" || giftCardsEnabled)
+                    .map((method) => (
+                      <option key={method} value={method}>
+                        {PAYMENT_LABELS[method]}
+                      </option>
+                    ))}
                 </select>
               </label>
 
-              {paymentMethod === "GIFT_CARD" && (
+              {paymentMethod === "GIFT_CARD" && giftCardsEnabled && (
                 <div className="flex flex-col gap-3 rounded-lg border border-teal/30 bg-teal/5 p-4">
                   <div className="flex items-center gap-2 text-base font-medium text-navy">
                     <Gift className="h-5 w-5 text-teal" />
@@ -605,7 +760,10 @@ export default function PosCheckoutPage() {
                         <input
                           type="number"
                           min={0}
-                          max={Math.min(cartTotal, Number(giftCardLookup.currentBalance))}
+                          max={Math.min(
+                            Math.max(0, cartTotal - loyaltyValue),
+                            Number(giftCardLookup.currentBalance),
+                          )}
                           step="0.01"
                           value={giftCardAmount}
                           onChange={(e) => setGiftCardAmount(Number(e.target.value))}
@@ -615,7 +773,7 @@ export default function PosCheckoutPage() {
                       <p className="text-sm text-muted-text">
                         Remaining balance to charge:{" "}
                         <span className="font-semibold text-dark-text">
-                          {formatCurrency(Math.max(0, cartTotal - giftCardAmount))}
+                          {formatCurrency(Math.max(0, cartTotal - giftCardAmount - loyaltyValue))}
                         </span>
                       </p>
                       <label className="flex flex-col gap-1">
@@ -639,22 +797,37 @@ export default function PosCheckoutPage() {
               )}
 
               {(paymentMethod === "CREDIT" ||
-                (paymentMethod === "GIFT_CARD" && fallbackMethod === "CREDIT")) && (
-                <label className="flex flex-col gap-1">
-                  <span className="text-base font-medium text-dark-text">Customer</span>
-                  <select
-                    value={customerId}
-                    onChange={(e) => setCustomerId(e.target.value)}
-                    className="input py-3 text-lg"
-                  >
-                    <option value="">Select a customer...</option>
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                (paymentMethod === "GIFT_CARD" && fallbackMethod === "CREDIT")) &&
+                !customerId && (
+                  <p className="banner-warning text-sm">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    Select a customer above for a credit sale.
+                  </p>
+                )}
+
+              {(giftCardAmount > 0 || loyaltyPointsToRedeem > 0) && paymentMethod !== "GIFT_CARD" && (
+                <div className="flex flex-col gap-1 rounded-lg bg-light-grey p-3 text-sm">
+                  <div className="flex items-center justify-between text-muted-text">
+                    <span>Subtotal</span>
+                    <span>{formatCurrency(cartTotal)}</span>
+                  </div>
+                  {giftCardAmount > 0 && (
+                    <div className="flex items-center justify-between text-teal">
+                      <span>Gift card</span>
+                      <span>-{formatCurrency(giftCardAmount)}</span>
+                    </div>
+                  )}
+                  {loyaltyPointsToRedeem > 0 && (
+                    <div className="flex items-center justify-between text-teal">
+                      <span>Loyalty points ({loyaltyPointsToRedeem})</span>
+                      <span>-{formatCurrency(loyaltyValue)}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between border-t border-zinc-300 pt-1 font-semibold text-navy">
+                    <span>Amount due</span>
+                    <span>{formatCurrency(Math.max(0, cartTotal - giftCardAmount - loyaltyValue))}</span>
+                  </div>
+                </div>
               )}
 
               {submitError && (
@@ -733,10 +906,21 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
               <span>-{formatCurrency(receipt.giftCard.amount)}</span>
             </div>
           )}
+          {receipt.loyalty && (
+            <div className="flex items-center justify-between text-base text-teal">
+              <span>Loyalty points ({receipt.loyalty.points})</span>
+              <span>-{formatCurrency(receipt.loyalty.value)}</span>
+            </div>
+          )}
           <div className="flex items-center justify-between border-t border-zinc-300 pt-2 text-xl font-bold text-navy">
             <span>Charged via {PAYMENT_LABELS[receipt.remainderMethod]}</span>
             <span>
-              {formatCurrency(Math.max(0, receipt.cartTotal - (receipt.giftCard?.amount ?? 0)))}
+              {formatCurrency(
+                Math.max(
+                  0,
+                  receipt.cartTotal - (receipt.giftCard?.amount ?? 0) - (receipt.loyalty?.value ?? 0),
+                ),
+              )}
             </span>
           </div>
         </div>

@@ -136,6 +136,17 @@ model Tenant {
   /// data is denominated in this currency - the frontend formats with Intl.NumberFormat
   /// rather than storing a hardcoded symbol anywhere.
   currency          String       @default("USD")
+  /// Points earned per currency unit spent (default 0.1 = 1 point per $10, the
+  /// previously-hardcoded rate). Points earned = floor(orderTotal * loyaltyEarnRate).
+  loyaltyEarnRate   Decimal      @default(0.1) @db.Decimal(10, 4)
+  /// Currency value of a single point when redeemed (default 0.01 = 100 points per
+  /// currency unit). Redeemed value = pointsRedeemed * loyaltyRedeemRate.
+  loyaltyRedeemRate Decimal      @default(0.01) @db.Decimal(10, 4)
+  /// Per-tenant on/off switches for optional modules (loyalty, giftCards, cheques,
+  /// promotions). A JSON map rather than separate columns so a new toggle never needs
+  /// a migration - an absent key is treated as enabled. Off means fully dormant: no
+  /// new activity AND no redeeming/using existing balances, only viewing them.
+  enabledFeatures   Json         @default("{\"loyalty\": true, \"giftCards\": true, \"cheques\": true, \"promotions\": true}")
   approvedAt        DateTime?
   approvedBy        String?
   planName          String?

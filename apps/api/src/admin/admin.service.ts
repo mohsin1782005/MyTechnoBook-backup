@@ -112,6 +112,42 @@ export class AdminService {
     });
   }
 
+  async updateLoyaltyRates(tenantId: string, earnRate: number, redeemRate: number) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Business not found');
+
+    if (!(earnRate > 0) || !(redeemRate > 0)) {
+      throw new BadRequestException('Both rates must be greater than zero');
+    }
+
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { loyaltyEarnRate: earnRate, loyaltyRedeemRate: redeemRate },
+    });
+  }
+
+  private static readonly TOGGLEABLE_FEATURES = ['loyalty', 'giftCards', 'cheques', 'promotions'];
+
+  async updateFeatures(tenantId: string, enabledFeatures: Record<string, boolean>) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Business not found');
+
+    const current = (tenant.enabledFeatures as Record<string, boolean> | null) ?? {};
+    const next = { ...current };
+    // Only known keys are ever written - an unrecognized key in the request is
+    // silently ignored rather than polluting the JSON column with typos.
+    for (const key of AdminService.TOGGLEABLE_FEATURES) {
+      if (typeof enabledFeatures[key] === 'boolean') {
+        next[key] = enabledFeatures[key];
+      }
+    }
+
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { enabledFeatures: next },
+    });
+  }
+
   async createBranch(tenantId: string, name: string, location?: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },

@@ -19,6 +19,7 @@ const DEFAULT_CHART_OF_ACCOUNTS: { code: string; name: string; type: string }[] 
   { code: '1040', name: 'Accumulated Depreciation', type: 'ASSET' },
   { code: '5060', name: 'Depreciation Expense', type: 'EXPENSE' },
   { code: '2020', name: 'Gift Card Clearing', type: 'LIABILITY' },
+  { code: '2030', name: 'Loyalty Points Clearing', type: 'LIABILITY' },
 ];
 
 type JournalLineInput = {

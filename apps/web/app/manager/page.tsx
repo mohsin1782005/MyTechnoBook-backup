@@ -18,6 +18,7 @@ import {
   AlertCircle,
   Boxes,
   FileText,
+  Users,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
@@ -219,6 +220,10 @@ export default function ManagerDashboardPage() {
             <Link href="/quotations" className="btn-secondary">
               <FileText className="h-4 w-4" />
               Quotations
+            </Link>
+            <Link href="/customers" className="btn-secondary">
+              <Users className="h-4 w-4" />
+              Customers
             </Link>
             <button onClick={handleLogout} className="btn-secondary">
               <LogOut className="h-4 w-4" />

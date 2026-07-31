@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, Request } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Body, Param, Request } from '@nestjs/common';
 import { CustomersService } from './customers.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
@@ -36,6 +36,16 @@ export class CustomersController {
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   async getCustomerById(@Request() req: any, @Param('id') id: string) {
     return this.customersService.getCustomerById(req.user.tenantId, id);
+  }
+
+  @Patch(':id')
+  @Roles('ADMIN', 'MANAGER')
+  async updateCustomer(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { name?: string; phone?: string; idNumber?: string; creditLimit?: number },
+  ) {
+    return this.customersService.updateCustomer(req.user.tenantId, id, body);
   }
 
   @Post(':id/ledger/credit-sale')

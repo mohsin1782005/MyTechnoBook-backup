@@ -47,6 +47,33 @@ export class AdminController {
     return this.adminService.updateTenantCurrency(targetTenantId, body.currency);
   }
 
+  // Same ADMIN-acts-on-own-tenant pattern. Frontend converts the plain-English
+  // "1 point per $X" / "Y points = $1" inputs into these raw decimals before sending.
+  @Patch('tenants/:id/loyalty-rates')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  async updateLoyaltyRates(
+    @Request() req: any,
+    @Param('id') tenantId: string,
+    @Body() body: { earnRate: number; redeemRate: number },
+  ) {
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
+    const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
+    return this.adminService.updateLoyaltyRates(targetTenantId, body.earnRate, body.redeemRate);
+  }
+
+  // Same ADMIN-acts-on-own-tenant pattern once more.
+  @Patch('tenants/:id/features')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  async updateFeatures(
+    @Request() req: any,
+    @Param('id') tenantId: string,
+    @Body() body: { enabledFeatures: Record<string, boolean> },
+  ) {
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
+    const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
+    return this.adminService.updateFeatures(targetTenantId, body.enabledFeatures);
+  }
+
   // Branches and tills are a business's own setup, so an ADMIN manages them for their
   // own tenant. Method-level @Roles overrides the SUPER_ADMIN default on the class.
   // For an ADMIN the tenant is taken from their token and the path/body value is

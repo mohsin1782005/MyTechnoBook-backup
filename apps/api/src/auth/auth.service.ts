@@ -58,6 +58,10 @@ export class AuthService {
         // Null for SUPER_ADMIN (no tenant of their own); every other role gets their
         // tenant's ISO 4217 code so the frontend can format money without another call.
         currency: user.tenant?.currency ?? null,
+        // Drives which optional-feature UI (loyalty, gift cards, cheques, promotions)
+        // the frontend even renders - the backend guard is the real enforcement, this
+        // just avoids showing a cashier a button that would 403.
+        enabledFeatures: user.tenant?.enabledFeatures ?? null,
       },
     };
   }

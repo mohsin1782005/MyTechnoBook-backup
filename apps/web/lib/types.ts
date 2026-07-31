@@ -141,8 +141,45 @@ export interface Customer {
   id: string;
   name: string;
   phone: string | null;
+  idNumber: string | null;
   creditLimit: string;
   isActive: boolean;
+  createdAt: string;
+}
+
+export interface CustomerDetail extends Customer {
+  currentBalance: string | number;
+}
+
+export interface CustomerLedgerEntry {
+  id: string;
+  direction: "DEBIT" | "CREDIT";
+  amount: string;
+  runningBalance: string;
+  paymentMethod: RealPaymentMethod | null;
+  note: string | null;
+  createdAt: string;
+  order: { id: string } | null;
+}
+
+export interface LoyaltyAccount {
+  id: string;
+  customerId: string;
+  pointsBalance: number;
+}
+
+/** Shape returned by GET /loyalty/rates - plain decimals, not currency-formatted. */
+export interface LoyaltyRates {
+  earnRate: number;
+  redeemRate: number;
+}
+
+export interface LoyaltyTransaction {
+  id: string;
+  points: number;
+  reason: string;
+  createdAt: string;
+  orderId: string | null;
 }
 
 export type RealPaymentMethod = "CASH" | "CARD" | "BANK" | "CREDIT";

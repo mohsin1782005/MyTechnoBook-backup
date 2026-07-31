@@ -31,6 +31,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { clearSession, saveSession } from "@/lib/auth";
 import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
+import type { FeatureKey } from "@/lib/features";
 import type {
   Branch,
   LowStockItem,
@@ -58,6 +59,13 @@ const PRESET_LABELS: Record<Preset, string> = {
 
 const INVITABLE_ROLES: UserRoleName[] = ["ADMIN", "MANAGER", "CASHIER"];
 const LOW_STOCK_THRESHOLD = 10;
+
+const FEATURE_TOGGLES: { key: FeatureKey; label: string; description: string }[] = [
+  { key: "loyalty", label: "Loyalty Program", description: "Earning and redeeming points" },
+  { key: "giftCards", label: "Gift Cards", description: "Issuing and redeeming cards" },
+  { key: "cheques", label: "Cheques", description: "Recording and clearing cheques" },
+  { key: "promotions", label: "Promotions", description: "Discounts at checkout" },
+];
 
 /** Local YYYY-MM-DD, so <input type="date"> and the presets agree with the user's clock. */
 function toDateInput(d: Date) {
@@ -138,6 +146,52 @@ export default function AdminDashboardPage() {
     (async () => {
       if (session?.user.currency) setCurrency(session.user.currency);
       setCurrencyOptions(getAllCurrencies());
+    })();
+  }, [session]);
+
+  // Loyalty rates are stored as raw decimals (points-per-currency-unit / value-per-point)
+  // but shown here as the plain-English ratios an owner actually thinks in - "1 point
+  // per $10 spent" and "100 points = $1". Loaded once; the inputs hold the friendly
+  // numbers and get converted back to decimals only when saving.
+  const [dollarsPerPoint, setDollarsPerPoint] = useState(10);
+  const [pointsPerDollar, setPointsPerDollar] = useState(100);
+  const [loyaltyRatesLoaded, setLoyaltyRatesLoaded] = useState(false);
+  const [isSavingLoyaltyRates, setIsSavingLoyaltyRates] = useState(false);
+  const [loyaltyRatesNotice, setLoyaltyRatesNotice] = useState<string | null>(null);
+  const [loyaltyRatesError, setLoyaltyRatesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      try {
+        const rates = await apiFetch<{ earnRate: number; redeemRate: number }>("/loyalty/rates");
+        if (rates.earnRate > 0) setDollarsPerPoint(1 / rates.earnRate);
+        if (rates.redeemRate > 0) setPointsPerDollar(1 / rates.redeemRate);
+      } catch {
+        // Non-fatal: the form just keeps its defaults and saving will overwrite them.
+      } finally {
+        setLoyaltyRatesLoaded(true);
+      }
+    })();
+  }, [session]);
+
+  // Already on the session from login - no extra fetch needed. A missing key defaults
+  // to on, matching the backend guard's "absent = enabled" rule.
+  const [features, setFeatures] = useState<Record<FeatureKey, boolean>>({
+    loyalty: true,
+    giftCards: true,
+    cheques: true,
+    promotions: true,
+  });
+  const [isSavingFeatures, setIsSavingFeatures] = useState(false);
+  const [featuresNotice, setFeaturesNotice] = useState<string | null>(null);
+  const [featuresError, setFeaturesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      if (session?.user.enabledFeatures) {
+        setFeatures((prev) => ({ ...prev, ...session.user.enabledFeatures }));
+      }
     })();
   }, [session]);
 
@@ -290,6 +344,52 @@ export default function AdminDashboardPage() {
     }
   }
 
+  async function handleSaveLoyaltyRates() {
+    if (!session) return;
+    setIsSavingLoyaltyRates(true);
+    setLoyaltyRatesError(null);
+    setLoyaltyRatesNotice(null);
+    try {
+      await apiFetch(`/admin/tenants/${session.user.tenantId}/loyalty-rates`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          earnRate: dollarsPerPoint > 0 ? 1 / dollarsPerPoint : 0,
+          redeemRate: pointsPerDollar > 0 ? 1 / pointsPerDollar : 0,
+        }),
+      });
+      setLoyaltyRatesNotice("Loyalty program rates updated.");
+    } catch (e) {
+      setLoyaltyRatesError(e instanceof ApiError ? e.message : "Could not update the loyalty rates.");
+    } finally {
+      setIsSavingLoyaltyRates(false);
+    }
+  }
+
+  function toggleFeature(key: FeatureKey) {
+    setFeatures((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  async function handleSaveFeatures() {
+    if (!session) return;
+    setIsSavingFeatures(true);
+    setFeaturesError(null);
+    setFeaturesNotice(null);
+    try {
+      await apiFetch(`/admin/tenants/${session.user.tenantId}/features`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabledFeatures: features }),
+      });
+      // Same immediate-effect pattern as currency: update the stored session so every
+      // screen picks up the new toggles right away, without forcing a re-login.
+      saveSession({ ...session, user: { ...session.user, enabledFeatures: features } });
+      setFeaturesNotice("Feature settings updated.");
+    } catch (e) {
+      setFeaturesError(e instanceof ApiError ? e.message : "Could not update feature settings.");
+    } finally {
+      setIsSavingFeatures(false);
+    }
+  }
+
   if (!session) return null;
 
   const avgSale =
@@ -335,6 +435,10 @@ export default function AdminDashboardPage() {
             <Link href="/quotations" className="btn-secondary">
               <FileText className="h-4 w-4" />
               Quotations
+            </Link>
+            <Link href="/customers" className="btn-secondary">
+              <Users className="h-4 w-4" />
+              Customers
             </Link>
             <button onClick={handleLogout} className="btn-secondary">
               <LogOut className="h-4 w-4" />
@@ -596,6 +700,104 @@ export default function AdminDashboardPage() {
             <p className="banner-error">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {currencyError}
+            </p>
+          )}
+
+          <div className="card flex flex-wrap items-end justify-between gap-4 p-5">
+            <div className="flex flex-wrap gap-6">
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-medium text-dark-text">Earning points</span>
+                <span className="flex items-center gap-2 text-sm text-dark-text">
+                  1 point per $
+                  <input
+                    type="number"
+                    min={0.01}
+                    step="0.01"
+                    value={dollarsPerPoint}
+                    disabled={!loyaltyRatesLoaded}
+                    onChange={(e) => setDollarsPerPoint(Number(e.target.value) || 0)}
+                    className="input mt-0 w-24 disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  spent
+                </span>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-medium text-dark-text">Redeeming points</span>
+                <span className="flex items-center gap-2 text-sm text-dark-text">
+                  <input
+                    type="number"
+                    min={1}
+                    step="1"
+                    value={pointsPerDollar}
+                    disabled={!loyaltyRatesLoaded}
+                    onChange={(e) => setPointsPerDollar(Number(e.target.value) || 0)}
+                    className="input mt-0 w-24 disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                  points = $1
+                </span>
+              </label>
+            </div>
+            <button
+              onClick={handleSaveLoyaltyRates}
+              disabled={isSavingLoyaltyRates || !loyaltyRatesLoaded}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSavingLoyaltyRates ? "Saving..." : "Save loyalty rates"}
+            </button>
+          </div>
+
+          {loyaltyRatesNotice && (
+            <p className="banner-success">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {loyaltyRatesNotice}
+            </p>
+          )}
+          {loyaltyRatesError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {loyaltyRatesError}
+            </p>
+          )}
+
+          <div className="card flex flex-col gap-4 p-5">
+            <div>
+              <p className="text-sm font-medium text-dark-text">Feature settings</p>
+              <p className="text-xs text-muted-text">
+                Turning a feature off hides it everywhere and blocks new activity - existing
+                data (points, cards, cheques, promotions already created) stays visible but
+                dormant until you turn it back on.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-6">
+              {FEATURE_TOGGLES.map(({ key, label, description }) => (
+                <FeatureToggleRow
+                  key={key}
+                  label={label}
+                  description={description}
+                  enabled={features[key]}
+                  onToggle={() => toggleFeature(key)}
+                />
+              ))}
+            </div>
+            <button
+              onClick={handleSaveFeatures}
+              disabled={isSavingFeatures}
+              className="btn-primary self-start disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSavingFeatures ? "Saving..." : "Save feature settings"}
+            </button>
+          </div>
+
+          {featuresNotice && (
+            <p className="banner-success">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {featuresNotice}
+            </p>
+          )}
+          {featuresError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {featuresError}
             </p>
           )}
 
@@ -979,6 +1181,42 @@ function TabButton({
       {icon}
       {children}
     </button>
+  );
+}
+
+function FeatureToggleRow({
+  label,
+  description,
+  enabled,
+  onToggle,
+}: {
+  label: string;
+  description: string;
+  enabled: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-start gap-3">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        onClick={onToggle}
+        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors duration-150 ${
+          enabled ? "bg-teal" : "bg-zinc-300"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all duration-150 ${
+            enabled ? "left-[22px]" : "left-0.5"
+          }`}
+        />
+      </button>
+      <div>
+        <p className="text-sm font-medium text-dark-text">{label}</p>
+        <p className="text-xs text-muted-text">{description}</p>
+      </div>
+    </div>
   );
 }
 

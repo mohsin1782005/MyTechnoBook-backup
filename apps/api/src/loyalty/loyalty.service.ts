@@ -4,12 +4,25 @@ import { Prisma } from '@prisma/client';
 
 type PrismaTx = Prisma.TransactionClient;
 
-// 1 point earned per $10 of order total, rounded down.
-const POINTS_PER_CURRENCY_UNIT = 0.1;
+// Fallback only - schema.prisma defaults every tenant to these on creation, so this
+// path is defensive (e.g. a tenant row somehow missing the column default).
+const DEFAULT_EARN_RATE = 0.1;
+const DEFAULT_REDEEM_RATE = 0.01;
 
 @Injectable()
 export class LoyaltyService {
   constructor(private prisma: PrismaService) {}
+
+  async getRates(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { loyaltyEarnRate: true, loyaltyRedeemRate: true },
+    });
+    return {
+      earnRate: Number(tenant?.loyaltyEarnRate ?? DEFAULT_EARN_RATE),
+      redeemRate: Number(tenant?.loyaltyRedeemRate ?? DEFAULT_REDEEM_RATE),
+    };
+  }
 
   async createAccount(tenantId: string, customerId: string) {
     const customer = await this.prisma.customer.findFirst({ where: { id: customerId, tenantId } });
@@ -96,40 +109,84 @@ export class LoyaltyService {
     });
   }
 
-  async redeemPoints(tenantId: string, customerId: string, points: number, reason: string) {
+  async redeemPoints(
+    tenantId: string,
+    customerId: string,
+    points: number,
+    reason: string,
+    orderId?: string,
+    tx?: PrismaTx,
+  ) {
     if (points <= 0) {
       throw new BadRequestException('Points must be greater than zero');
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const account = await tx.loyaltyAccount.findFirst({ where: { tenantId, customerId } });
-      if (!account) {
-        throw new NotFoundException('Loyalty account not found');
-      }
-
-      if (account.pointsBalance < points) {
-        throw new BadRequestException(
-          `Insufficient points balance: has ${account.pointsBalance}, tried to redeem ${points}`,
-        );
-      }
-
-      await tx.loyaltyAccount.update({
-        where: { id: account.id },
-        data: { pointsBalance: { decrement: points } },
-      });
-
-      return tx.loyaltyTransaction.create({
-        data: {
-          tenantId,
-          loyaltyAccountId: account.id,
-          points: -points,
-          reason,
-        },
-      });
-    });
+    if (tx) {
+      return this.writeRedeem(tx, tenantId, customerId, points, reason, orderId);
+    }
+    return this.prisma.$transaction((innerTx) =>
+      this.writeRedeem(innerTx, tenantId, customerId, points, reason, orderId),
+    );
   }
 
-  static pointsForOrderTotal(totalAmount: number): number {
-    return Math.floor(totalAmount * POINTS_PER_CURRENCY_UNIT);
+  /**
+   * Returns valueRedeemed alongside the transaction so a caller (order creation) can
+   * post the correct accounting split without trusting a client-supplied currency
+   * amount - only the point count is trusted, the value is always computed here from
+   * the tenant's own stored rate.
+   */
+  private async writeRedeem(
+    tx: PrismaTx,
+    tenantId: string,
+    customerId: string,
+    points: number,
+    reason: string,
+    orderId: string | undefined,
+  ) {
+    const account = await tx.loyaltyAccount.findFirst({ where: { tenantId, customerId } });
+    if (!account) {
+      throw new NotFoundException('Loyalty account not found');
+    }
+
+    if (account.pointsBalance < points) {
+      throw new BadRequestException(
+        `Insufficient points balance: has ${account.pointsBalance}, tried to redeem ${points}`,
+      );
+    }
+
+    await tx.loyaltyAccount.update({
+      where: { id: account.id },
+      data: { pointsBalance: { decrement: points } },
+    });
+
+    const transaction = await tx.loyaltyTransaction.create({
+      data: {
+        tenantId,
+        loyaltyAccountId: account.id,
+        orderId,
+        points: -points,
+        reason,
+      },
+    });
+
+    const tenant = await tx.tenant.findUnique({
+      where: { id: tenantId },
+      select: { loyaltyRedeemRate: true },
+    });
+    const valueRedeemed = points * Number(tenant?.loyaltyRedeemRate ?? DEFAULT_REDEEM_RATE);
+
+    return { transaction, valueRedeemed };
+  }
+
+  /** Points earned = floor(orderTotal * tenant's loyaltyEarnRate). Reads the rate
+   *  inside the same transaction as order creation so it's never stale mid-write. */
+  async calculateEarnedPoints(tenantId: string, totalAmount: number, tx?: PrismaTx) {
+    const client = tx ?? this.prisma;
+    const tenant = await client.tenant.findUnique({
+      where: { id: tenantId },
+      select: { loyaltyEarnRate: true },
+    });
+    const rate = Number(tenant?.loyaltyEarnRate ?? DEFAULT_EARN_RATE);
+    return Math.floor(totalAmount * rate);
   }
 }
