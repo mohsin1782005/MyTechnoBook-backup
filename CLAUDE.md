@@ -154,7 +154,7 @@ Organized to keep the cashier/manager experience simple while giving admins full
 
 ### Agreed build order
 
-Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → Quotations List ✅ → Create/View Quotation ✅ → **cross-cutting: per-tenant currency support + live timezone-aware clock (in progress) → rest by priority (next up: Customers List, then Customer Detail).**
+Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → Quotations List ✅ → Create/View Quotation ✅ → **cross-cutting: per-tenant currency support + live timezone-aware clock** ✅ → **rest by priority (next up: Customers List, then Customer Detail).**
 
 ### Workflow convention (important)
 
@@ -224,6 +224,7 @@ Built as the frontend needed it — none of this existed at the end of Milestone
 - **`GET /orders/summary`** — `?branchId=&fromDate=&toDate=`, aggregates with `aggregate`+`groupBy` **in the database** rather than fetching rows and reducing in Node (a custom range can span far more orders than `/today`).
 - **`/staff` module** ([staff module](apps/api/src/staff)) — `ADMIN`-only. `GET /staff`, `POST /staff` (invite: creates the Supabase auth user, emails a temp password via Resend, returns it once), `PATCH /staff/:id/deactivate`, `PATCH /staff/:id/reactivate`. **No hard delete, ever** — audit history must survive. Guards: can't deactivate yourself, can't remove the last active admin, cross-tenant → 404.
 - **`POST /admin/tenants/:id/branches` and `POST /admin/branches/:id/tills` now accept `ADMIN`** as well as `SUPER_ADMIN` (method-level `@Roles` overrides the class default — `RolesGuard` uses `getAllAndOverride([handler, class])`). For an `ADMIN` the tenant is taken **from their token**, and the path/body `tenantId` is ignored, so they can only ever act on their own business; adding a till additionally requires owning the branch. `SUPER_ADMIN` behaviour is byte-identical to before (the service's new ownership check is an optional param that's simply not passed).
+- **`PATCH /admin/tenants/:id/currency`** — same ADMIN-acts-on-own-tenant pattern as branches/tills. Validates the code against `Intl.supportedValuesOf('currency')` server-side rather than a hardcoded list. `POST /auth/register` also accepts an optional `currency`, falling back to `USD` if omitted or invalid. `POST /auth/login` now returns `user.currency` (null for `SUPER_ADMIN`) so the frontend never needs an extra call for it.
 
 ### Schema changes made during Milestone 4
 
@@ -234,6 +235,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS "isActive" BOOLEAN NOT NULL DEFAULT t
 ALTER TABLE users ADD COLUMN IF NOT EXISTS "branchId" TEXT;
 ALTER TABLE users ADD CONSTRAINT users_branchId_fkey
   FOREIGN KEY ("branchId") REFERENCES branches(id) ON DELETE SET NULL ON UPDATE CASCADE;
+
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'USD';
 ```
 
 Plus recommended (not modelled in `schema.prisma`, purely a DB-side index — Prisma doesn't need to know about it to benefit):
@@ -245,6 +248,12 @@ CREATE INDEX IF NOT EXISTS idx_products_name_trgm ON products USING gin (name gi
 ```
 
 **Migration note that contradicts CRITICAL RULE 2 in practice:** raw DDL over the Supabase **session pooler** works fine from this machine (verified — `ALTER TABLE`, `CREATE INDEX`, `ANALYZE` all succeed via `$executeRawUnsafe`). It's specifically `prisma migrate` that hangs. So additive DDL can be applied directly with a small script instead of hand-pasting into the Supabase SQL Editor. Still stop the dev server and run `npx prisma generate` afterwards (rule 8 stands).
+
+### Per-tenant currency + live clock (cross-cutting, not a screen)
+
+- **`Tenant.currency`** (ISO 4217, default `USD`) drives every money display in the app. [lib/currency.ts](apps/web/lib/currency.ts) exports `formatCurrency(amount, code?)` (via `Intl.NumberFormat`, defaulting to the logged-in user's tenant currency) and `getAllCurrencies()` (the full ~162-currency list generated from the browser's own Intl data — **not a hardcoded shortlist**, so it never goes stale). **Every screen must use `formatCurrency()` for money — no raw `$` literals.**
+- Business Registration and the Owner Dashboard's Branches & Tills tab both let a currency be picked/changed; changing it on the dashboard updates the stored session immediately (no re-login needed) via `saveSession()`.
+- [components/LiveClock.tsx](apps/web/components/LiveClock.tsx) — ticks every second using the browser's local timezone (`Intl.DateTimeFormat` with no explicit `timeZone`). On POS and both dashboard headers.
 
 ### Security: branch scoping (`BranchScopeGuard`)
 
@@ -268,6 +277,7 @@ Worth knowing about, since several were latent and only became reachable as scre
 - **SUPER_ADMIN was routed to `/admin`** — but they have `tenantId: null`, so the owner dashboard rendered empty. Now → `/super-admin`. (`AuthUser.tenantId` is correspondingly `string | null`.)
 - **PENDING/SUSPENDED users could "log in".** The API issues a token regardless of tenant status, then every endpoint 403s. Login now stops them with a clear message and saves no session — reachable in practice once public registration existed.
 - **Out-of-order search responses.** Product Catalog and POS search both use an `AbortController` + request-sequence counter so a slow older response can't overwrite a newer one.
+- **Currency dropdown hydration mismatch.** `Intl.supportedValuesOf('currency')` can disagree between Node's ICU data (server render) and the browser's, so calling `getAllCurrencies()` during render produced a different list server vs. client at the same array position. Fixed by populating it inside a client-only `useEffect` on both Register and the Owner Dashboard's currency selector — same rule as `useSession`.
 
 ### Frontend gotchas worth remembering
 
