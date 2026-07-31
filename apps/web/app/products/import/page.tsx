@@ -1,0 +1,407 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  UploadCloud,
+  FileSpreadsheet,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Info,
+  ShieldAlert,
+} from "lucide-react";
+import { useRequireSession } from "@/lib/useSession";
+import { apiFetch, ApiError } from "@/lib/api";
+import { getSession, clearSession, dashboardPathForRole } from "@/lib/auth";
+import type { ImportStatus } from "@/lib/types";
+import Spinner from "@/components/Spinner";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const POLL_INTERVAL_MS = 1000;
+const SLOW_IMPORT_WARNING_MS = 30000;
+
+type Phase = "idle" | "uploading" | "processing" | "completed" | "failed";
+
+export default function CsvBulkImportPage() {
+  const session = useRequireSession();
+  const router = useRouter();
+
+  const [file, setFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [processedCount, setProcessedCount] = useState(0);
+  const [result, setResult] = useState<ImportStatus["result"]>(undefined);
+  const [failedReason, setFailedReason] = useState<string | null>(null);
+  const [isSlow, setIsSlow] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const slowTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
+      if (slowTimeoutRef.current) clearTimeout(slowTimeoutRef.current);
+    };
+  }, []);
+
+  // ADMIN self-serves their own catalog. SUPER_ADMIN has no tenant of their own to import
+  // into (their token carries tenantId: null), and this screen isn't the place to act on
+  // behalf of a specific business - same read-only stance as the Super Admin Business
+  // Detail page.
+  const canImport = session?.user.role === "ADMIN";
+
+  function validateAndSetFile(candidate: File | null) {
+    setValidationError(null);
+    if (!candidate) return;
+    if (!candidate.name.toLowerCase().endsWith(".csv")) {
+      setValidationError("Please choose a .csv file.");
+      return;
+    }
+    if (candidate.size === 0) {
+      setValidationError("This file is empty.");
+      return;
+    }
+    setFile(candidate);
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault();
+    setIsDragging(false);
+    validateAndSetFile(e.dataTransfer.files?.[0] ?? null);
+  }
+
+  function pollStatus(jobId: string) {
+    pollTimeoutRef.current = setTimeout(async () => {
+      try {
+        const status = await apiFetch<ImportStatus>(`/products/import-status/${jobId}`);
+
+        if (status.status === "completed") {
+          // Functional update, not the closed-over `processedCount`: this function
+          // recurses via setTimeout using the closure from when polling started, so a
+          // plain reference here would be stale rather than reflecting the latest poll.
+          setProcessedCount((prev) => status.result?.processedCount ?? prev);
+          setResult(status.result);
+          setPhase("completed");
+          return;
+        }
+        if (status.status === "failed") {
+          setFailedReason(status.failedReason ?? "The import job failed.");
+          setPhase("failed");
+          return;
+        }
+        if (status.status === "not found") {
+          setFailedReason("Lost track of this import job. It may have expired.");
+          setPhase("failed");
+          return;
+        }
+
+        if (typeof status.progress === "number") {
+          setProcessedCount(status.progress);
+        }
+        pollStatus(jobId);
+      } catch {
+        setFailedReason("Lost connection while checking import progress.");
+        setPhase("failed");
+      }
+    }, POLL_INTERVAL_MS);
+  }
+
+  const handleImport = useCallback(async () => {
+    if (!file) return;
+    setUploadError(null);
+    setPhase("uploading");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      // Not apiFetch: it always forces Content-Type: application/json, which breaks a
+      // multipart upload (the browser must set its own boundary-included header).
+      const session = getSession();
+      const res = await fetch(`${API_URL}/products/import`, {
+        method: "POST",
+        headers: session ? { Authorization: `Bearer ${session.accessToken}` } : undefined,
+        body: formData,
+      });
+
+      if (res.status === 401) {
+        clearSession();
+        window.location.href = "/login";
+        return;
+      }
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new ApiError(res.status, data?.message || "Upload failed.");
+      }
+
+      setPhase("processing");
+      setProcessedCount(0);
+      slowTimeoutRef.current = setTimeout(() => setIsSlow(true), SLOW_IMPORT_WARNING_MS);
+      pollStatus(data.jobId);
+    } catch (e) {
+      setUploadError(e instanceof ApiError ? e.message : "Could not upload this file.");
+      setPhase("idle");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+
+  function handleReset() {
+    if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
+    if (slowTimeoutRef.current) clearTimeout(slowTimeoutRef.current);
+    setFile(null);
+    setValidationError(null);
+    setUploadError(null);
+    setPhase("idle");
+    setProcessedCount(0);
+    setResult(undefined);
+    setFailedReason(null);
+    setIsSlow(false);
+  }
+
+  if (!session) return null;
+
+  if (!canImport) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-20">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-error-bg">
+          <ShieldAlert className="h-7 w-7 text-error" />
+        </div>
+        <h1 className="text-xl font-semibold text-navy">Restricted area</h1>
+        <p className="max-w-sm text-center text-sm text-muted-text">
+          Only a business admin can import products for their own catalog.
+        </p>
+        <button
+          onClick={() => router.push(dashboardPathForRole(session.user.role))}
+          className="btn-secondary"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to your dashboard
+        </button>
+      </div>
+    );
+  }
+
+  const isBusy = phase === "uploading" || phase === "processing";
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">
+            <UploadCloud className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-navy">CSV Bulk Import</h1>
+            <p className="text-sm text-muted-text">Add many products to your catalog at once</p>
+          </div>
+        </div>
+        <button
+          onClick={() => router.push("/products")}
+          disabled={isBusy}
+          className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Product Catalog
+        </button>
+      </div>
+
+      {phase === "idle" && (
+        <>
+          <div className="banner-warning">
+            <Info className="h-4 w-4 shrink-0" />
+            <span>
+              Expected columns: <strong>name</strong>, sku, barcode, price, category. Existing
+              SKUs are skipped, not overwritten.
+            </span>
+          </div>
+
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            className={`card flex cursor-pointer flex-col items-center gap-3 border-2 border-dashed px-6 py-14 text-center transition-colors duration-150 ${
+              isDragging ? "border-teal bg-teal/5" : "border-zinc-300 hover:border-teal hover:bg-light-grey"
+            }`}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => validateAndSetFile(e.target.files?.[0] ?? null)}
+            />
+            <UploadCloud className="h-10 w-10 text-muted-text" />
+            <div>
+              <p className="font-medium text-dark-text">
+                Drag a CSV file here, or click to browse
+              </p>
+              <p className="text-sm text-muted-text">.csv files only</p>
+            </div>
+          </div>
+
+          {validationError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {validationError}
+            </p>
+          )}
+
+          {file && !validationError && (
+            <div className="card flex items-center justify-between p-4">
+              <div className="flex items-center gap-3">
+                <FileSpreadsheet className="h-8 w-8 text-teal" />
+                <div>
+                  <p className="font-medium text-dark-text">{file.name}</p>
+                  <p className="text-sm text-muted-text">{formatBytes(file.size)}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setFile(null)}
+                aria-label="Remove file"
+                className="flex h-8 w-8 items-center justify-center rounded-md text-muted-text transition-colors duration-150 hover:bg-light-grey hover:text-error"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {uploadError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {uploadError}
+            </p>
+          )}
+
+          <button
+            onClick={handleImport}
+            disabled={!file || !!validationError}
+            className="btn-primary self-start"
+          >
+            <ArrowRight className="h-4 w-4" />
+            Start import
+          </button>
+        </>
+      )}
+
+      {isBusy && (
+        <div className="card flex flex-col items-center gap-4 px-6 py-14 text-center">
+          <Spinner
+            label={phase === "uploading" ? "Uploading file..." : "Importing products..."}
+          />
+          {phase === "processing" && (
+            <>
+              <p className="text-lg font-semibold text-navy">
+                {processedCount.toLocaleString()} row{processedCount === 1 ? "" : "s"} processed
+                so far
+              </p>
+              <p className="text-sm text-muted-text">
+                This runs in the background - the total row count isn&apos;t known until the
+                file finishes streaming.
+              </p>
+            </>
+          )}
+          {isSlow && (
+            <p className="banner-warning">
+              <Info className="h-4 w-4 shrink-0" />
+              This is taking longer than usual for a large file. Still working - no need to
+              retry.
+            </p>
+          )}
+        </div>
+      )}
+
+      {phase === "completed" && (
+        <div className="card flex flex-col items-center gap-4 px-6 py-12 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-bg">
+            <CheckCircle2 className="h-7 w-7 text-success" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold text-navy">Import complete</h2>
+            <p className="mt-1 text-sm text-muted-text">{file?.name}</p>
+          </div>
+
+          <div className="grid w-full grid-cols-2 gap-4">
+            <div className="rounded-lg bg-success-bg px-4 py-3">
+              <p className="text-2xl font-bold text-success">
+                {(result?.processedCount ?? processedCount).toLocaleString()}
+              </p>
+              <p className="text-sm text-success">Imported</p>
+            </div>
+            <div
+              className={`rounded-lg px-4 py-3 ${
+                (result?.errorCount ?? 0) > 0 ? "bg-error-bg" : "bg-light-grey"
+              }`}
+            >
+              <p
+                className={`text-2xl font-bold ${
+                  (result?.errorCount ?? 0) > 0 ? "text-error" : "text-dark-text"
+                }`}
+              >
+                {(result?.errorCount ?? 0).toLocaleString()}
+              </p>
+              <p className={(result?.errorCount ?? 0) > 0 ? "text-error" : "text-muted-text"}>
+                Failed rows
+              </p>
+            </div>
+          </div>
+
+          {(result?.errorCount ?? 0) > 0 && (
+            <p className="banner-warning text-left">
+              <Info className="h-4 w-4 shrink-0" />
+              Some rows could not be imported - typically a missing name or a duplicate SKU.
+              Fix them in the source file and re-import just those rows; existing products are
+              never overwritten.
+            </p>
+          )}
+
+          <div className="flex gap-2">
+            <button onClick={handleReset} className="btn-secondary">
+              Import another file
+            </button>
+            <button onClick={() => router.push("/products")} className="btn-primary">
+              View catalog
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === "failed" && (
+        <div className="card flex flex-col items-center gap-4 px-6 py-12 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-error-bg">
+            <AlertCircle className="h-7 w-7 text-error" />
+          </div>
+          <div>
+            <h2 className="text-xl font-semibold text-navy">Import failed</h2>
+            <p className="mt-1 text-sm text-muted-text">{file?.name}</p>
+          </div>
+          <p className="banner-error text-left">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {failedReason}
+          </p>
+          <button onClick={handleReset} className="btn-primary">
+            Try again
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

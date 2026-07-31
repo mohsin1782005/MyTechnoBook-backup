@@ -18,6 +18,29 @@ export interface PaginatedProducts {
   pageSize: number;
 }
 
+export type ImportJobStatus =
+  | "not found"
+  | "waiting"
+  | "waiting-children"
+  | "prioritized"
+  | "active"
+  | "delayed"
+  | "completed"
+  | "failed";
+
+export interface ImportJobResult {
+  processedCount: number;
+  errorCount: number;
+}
+
+export interface ImportStatus {
+  jobId?: string;
+  status: ImportJobStatus;
+  progress?: number;
+  result?: ImportJobResult;
+  failedReason?: string;
+}
+
 export interface UnitOfMeasure {
   id: string;
   name: string;

@@ -156,6 +156,16 @@ export class ProductsService {
     const state = await job.getState();
     const progress = job.progress;
 
-    return { jobId, status: state, progress };
+    // Additive fields only - existing consumers (scripts/test-products-and-promotions-e2e.ts)
+    // only check `status`, so this doesn't change anything they rely on. The worker's
+    // {processedCount, errorCount} return value was never surfaced before; without it the
+    // frontend has no way to tell "1000 rows imported cleanly" from "1000 imported, 40 failed".
+    return {
+      jobId,
+      status: state,
+      progress,
+      result: state === 'completed' ? job.returnvalue : undefined,
+      failedReason: state === 'failed' ? job.failedReason : undefined,
+    };
   }
 }

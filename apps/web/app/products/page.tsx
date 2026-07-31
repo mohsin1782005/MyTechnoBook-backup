@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Search, PackageSearch, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, Search, PackageSearch, AlertCircle, ChevronLeft, ChevronRight, UploadCloud } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
@@ -113,13 +113,21 @@ export default function ProductCatalogPage() {
             </p>
           </div>
         </div>
-        <button
-          onClick={() => router.push(dashboardPathForRole(session.user.role))}
-          className="btn-secondary"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to dashboard
-        </button>
+        <div className="flex items-center gap-2">
+          {session.user.role === "ADMIN" && (
+            <Link href="/products/import" className="btn-secondary">
+              <UploadCloud className="h-4 w-4" />
+              Import CSV
+            </Link>
+          )}
+          <button
+            onClick={() => router.push(dashboardPathForRole(session.user.role))}
+            className="btn-secondary"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to dashboard
+          </button>
+        </div>
       </div>
 
       <form onSubmit={handleSearchSubmit} className="flex gap-2">
