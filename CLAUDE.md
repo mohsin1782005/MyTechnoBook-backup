@@ -56,7 +56,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
 | 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with both automated end-to-end test scripts AND a full manual Postman verification pass. Ready for Milestone 4.** |
-| 4 | Frontend Integration (complete UI, all screens) | ⏳ **In progress — 15 of 32 screens built. See Milestone 4 section below.** |
+| 4 | Frontend Integration (complete UI, all screens) | ⏳ **In progress — 17 of 32 screens built. See Milestone 4 section below.** |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
 
@@ -136,7 +136,7 @@ Organized to keep the cashier/manager experience simple while giving admins full
 
 **Products & Inventory (6):** 12. Product Catalog ✅ built — 13. Product Detail/Edit ✅ built (includes Units of Measure and Batch/Serial info inline, not separate screens) — 14. CSV Bulk Import ✅ built (`/products/import` — drag-and-drop upload, BullMQ job polling, ADMIN-only) — 15. Inventory by Branch ✅ built (`/inventory` — search, pagination, per-row stock adjustment modal) — 16. Cross-Branch Stock Lookup ✅ built (`/inventory/lookup`) — 17. Stock Adjustment ✅ folded into Inventory by Branch's per-row modal, not a separate screen
 
-**Stock Transfers (2):** 18. Transfers List — 19. Create/Dispatch/Receive Transfer (one screen, status-based buttons)
+**Stock Transfers (2):** 18. Transfers List ✅ built (`/transfers` — branch/status filters, inline status-based Dispatch/Receive/Cancel buttons) — 19. Create/Dispatch/Receive Transfer ✅ built (`/transfers/new` — one screen: create form, then live lifecycle buttons on the just-created transfer)
 
 **Quotations (2):** 20. Quotations List — 21. Create/View Quotation (builder + convert-to-sale)
 
@@ -154,7 +154,7 @@ Organized to keep the cashier/manager experience simple while giving admins full
 
 ### Agreed build order
 
-Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → **rest by priority (next up: Transfers List, then Create/Dispatch/Receive Transfer).**
+Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → **rest by priority (next up: Quotations List, then Create/View Quotation).**
 
 ### Workflow convention (important)
 
