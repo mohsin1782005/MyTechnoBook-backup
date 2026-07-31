@@ -197,6 +197,27 @@ export interface StockTransfer {
   toBranch: { id: string; name: string } | null;
 }
 
+export type QuotationStatus = "DRAFT" | "SENT" | "CONVERTED" | "EXPIRED";
+
+export interface QuotationWithItems {
+  id: string;
+  branchId: string;
+  customerId: string | null;
+  status: QuotationStatus;
+  totalAmount: string;
+  convertedOrderId: string | null;
+  createdAt: string;
+  customer: Customer | null;
+  items: {
+    id: string;
+    productId: string;
+    quantity: number;
+    unitPrice: string;
+    subtotal: string;
+    product: Product | null;
+  }[];
+}
+
 export interface OrderWithItems extends Order {
   items: {
     id: string;

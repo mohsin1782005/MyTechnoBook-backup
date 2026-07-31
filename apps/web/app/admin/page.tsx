@@ -25,6 +25,7 @@ import {
   Plus,
   Boxes,
   ArrowLeftRight,
+  FileText,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -290,6 +291,10 @@ export default function AdminDashboardPage() {
           <Link href="/transfers" className="btn-secondary">
             <ArrowLeftRight className="h-4 w-4" />
             Transfers
+          </Link>
+          <Link href="/quotations" className="btn-secondary">
+            <FileText className="h-4 w-4" />
+            Quotations
           </Link>
           <button onClick={handleLogout} className="btn-secondary">
             <LogOut className="h-4 w-4" />

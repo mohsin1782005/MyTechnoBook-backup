@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   Loader2,
   Store,
+  FileText,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -389,6 +390,10 @@ export default function PosCheckoutPage() {
           <Link href="/orders" className="btn-secondary text-base">
             <ReceiptIcon className="h-4 w-4" />
             Order history
+          </Link>
+          <Link href="/quotations/new" className="btn-secondary text-base">
+            <FileText className="h-4 w-4" />
+            New quotation
           </Link>
           <button
             onClick={() => router.push(dashboardPathForRole(session.user.role))}
