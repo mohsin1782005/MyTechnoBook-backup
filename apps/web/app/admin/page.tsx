@@ -24,6 +24,7 @@ import {
   Monitor,
   Plus,
   Boxes,
+  ArrowLeftRight,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -285,6 +286,10 @@ export default function AdminDashboardPage() {
           <Link href="/orders" className="btn-secondary">
             <ReceiptText className="h-4 w-4" />
             Orders
+          </Link>
+          <Link href="/transfers" className="btn-secondary">
+            <ArrowLeftRight className="h-4 w-4" />
+            Transfers
           </Link>
           <button onClick={handleLogout} className="btn-secondary">
             <LogOut className="h-4 w-4" />
