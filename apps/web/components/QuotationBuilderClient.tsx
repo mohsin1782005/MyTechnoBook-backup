@@ -26,6 +26,7 @@ import type {
   QuotationWithItems,
   RealPaymentMethod,
 } from "@/lib/types";
+import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 
 interface CartLine {
@@ -382,7 +383,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
                     >
                       <span className="font-medium text-dark-text">{p.name}</span>
                       <span className="text-sm text-muted-text">
-                        ${Number(p.unitPrice).toFixed(2)}
+                        {formatCurrency(p.unitPrice)}
                       </span>
                     </button>
                   ))}
@@ -435,7 +436,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
                     className="input w-24 text-right"
                   />
                   <span className="w-20 text-right font-medium text-navy">
-                    ${(line.quantity * line.unitPrice).toFixed(2)}
+                    {formatCurrency(line.quantity * line.unitPrice)}
                   </span>
                   <button
                     type="button"
@@ -450,7 +451,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
             {cart.length > 0 && (
               <div className="flex items-center justify-between border-t border-zinc-200 bg-light-grey px-4 py-3">
                 <span className="font-medium text-dark-text">Total</span>
-                <span className="text-lg font-bold text-navy">${cartTotal.toFixed(2)}</span>
+                <span className="text-lg font-bold text-navy">{formatCurrency(cartTotal)}</span>
               </div>
             )}
           </div>
@@ -501,14 +502,14 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
                   <span className="text-muted-text">×{it.quantity}</span>
                 </span>
                 <span className="font-medium text-dark-text">
-                  ${Number(it.subtotal).toFixed(2)}
+                  {formatCurrency(it.subtotal)}
                 </span>
               </div>
             ))}
             <div className="flex items-center justify-between border-t border-zinc-200 bg-light-grey px-4 py-3">
               <span className="font-medium text-dark-text">Total</span>
               <span className="text-lg font-bold text-navy">
-                ${Number(quotation.totalAmount).toFixed(2)}
+                {formatCurrency(quotation.totalAmount)}
               </span>
             </div>
           </div>

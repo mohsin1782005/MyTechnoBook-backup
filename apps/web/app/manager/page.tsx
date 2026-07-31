@@ -22,6 +22,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { clearSession } from "@/lib/auth";
+import { formatCurrency } from "@/lib/currency";
 import type {
   Branch,
   LowStockItem,
@@ -31,6 +32,7 @@ import type {
   TransferStatus,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import LiveClock from "@/components/LiveClock";
 
 type Preset = "today" | "yesterday" | "last7" | "last30";
 
@@ -191,35 +193,38 @@ export default function ManagerDashboardPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Link href="/pos" className="btn-secondary">
-            <ShoppingCart className="h-4 w-4" />
-            POS
-          </Link>
-          <Link href="/products" className="btn-secondary">
-            <PackageSearch className="h-4 w-4" />
-            Products
-          </Link>
-          <Link href="/inventory" className="btn-secondary">
-            <Boxes className="h-4 w-4" />
-            Inventory
-          </Link>
-          <Link href="/orders" className="btn-secondary">
-            <ReceiptText className="h-4 w-4" />
-            Orders
-          </Link>
-          <Link href="/transfers" className="btn-secondary">
-            <ArrowLeftRight className="h-4 w-4" />
-            Transfers
-          </Link>
-          <Link href="/quotations" className="btn-secondary">
-            <FileText className="h-4 w-4" />
-            Quotations
-          </Link>
-          <button onClick={handleLogout} className="btn-secondary">
-            <LogOut className="h-4 w-4" />
-            Log out
-          </button>
+        <div className="flex items-center gap-3">
+          <LiveClock />
+          <div className="flex items-center gap-2">
+            <Link href="/pos" className="btn-secondary">
+              <ShoppingCart className="h-4 w-4" />
+              POS
+            </Link>
+            <Link href="/products" className="btn-secondary">
+              <PackageSearch className="h-4 w-4" />
+              Products
+            </Link>
+            <Link href="/inventory" className="btn-secondary">
+              <Boxes className="h-4 w-4" />
+              Inventory
+            </Link>
+            <Link href="/orders" className="btn-secondary">
+              <ReceiptText className="h-4 w-4" />
+              Orders
+            </Link>
+            <Link href="/transfers" className="btn-secondary">
+              <ArrowLeftRight className="h-4 w-4" />
+              Transfers
+            </Link>
+            <Link href="/quotations" className="btn-secondary">
+              <FileText className="h-4 w-4" />
+              Quotations
+            </Link>
+            <button onClick={handleLogout} className="btn-secondary">
+              <LogOut className="h-4 w-4" />
+              Log out
+            </button>
+          </div>
         </div>
       </div>
 
@@ -301,7 +306,7 @@ export default function ManagerDashboardPage() {
             <StatCard
               icon={<DollarSign className="h-5 w-5" />}
               label={`Sales · ${PRESET_LABELS[preset]}`}
-              value={`$${(summary?.totalSales ?? 0).toFixed(2)}`}
+              value={formatCurrency(summary?.totalSales ?? 0)}
             />
             <StatCard
               icon={<ReceiptText className="h-5 w-5" />}
@@ -311,7 +316,7 @@ export default function ManagerDashboardPage() {
             <StatCard
               icon={<TrendingUp className="h-5 w-5" />}
               label="Average sale"
-              value={`$${avgSale.toFixed(2)}`}
+              value={formatCurrency(avgSale)}
             />
           </div>
 
@@ -430,7 +435,7 @@ export default function ManagerDashboardPage() {
                         {new Date(o.createdAt).toLocaleString()}
                       </td>
                       <td className="px-5 py-3 text-right font-medium text-navy">
-                        ${Number(o.totalAmount).toFixed(2)}
+                        {formatCurrency(o.totalAmount)}
                       </td>
                     </tr>
                   ))}

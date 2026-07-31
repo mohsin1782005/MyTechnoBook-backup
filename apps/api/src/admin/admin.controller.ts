@@ -33,6 +33,20 @@ export class AdminController {
     return this.adminService.suspendTenant(id);
   }
 
+  // A business's own currency, same ownership pattern as branches/tills below: an
+  // ADMIN can only ever act on their own tenant regardless of the path param.
+  @Patch('tenants/:id/currency')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  async updateTenantCurrency(
+    @Request() req: any,
+    @Param('id') tenantId: string,
+    @Body() body: { currency: string },
+  ) {
+    const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
+    const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
+    return this.adminService.updateTenantCurrency(targetTenantId, body.currency);
+  }
+
   // Branches and tills are a business's own setup, so an ADMIN manages them for their
   // own tenant. Method-level @Roles overrides the SUPER_ADMIN default on the class.
   // For an ADMIN the tenant is taken from their token and the path/body value is

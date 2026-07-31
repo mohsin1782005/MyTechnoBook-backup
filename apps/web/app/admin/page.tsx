@@ -29,7 +29,8 @@ import {
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { clearSession } from "@/lib/auth";
+import { clearSession, saveSession } from "@/lib/auth";
+import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 import type {
   Branch,
   LowStockItem,
@@ -40,6 +41,7 @@ import type {
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
+import LiveClock from "@/components/LiveClock";
 
 type Tab = "overview" | "branches" | "staff";
 type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
@@ -123,6 +125,21 @@ export default function AdminDashboardPage() {
     null,
   );
   const [branchNotice, setBranchNotice] = useState<string | null>(null);
+
+  const [currency, setCurrency] = useState("USD");
+  const [isSavingCurrency, setIsSavingCurrency] = useState(false);
+  const [currencyNotice, setCurrencyNotice] = useState<string | null>(null);
+  const [currencyError, setCurrencyError] = useState<string | null>(null);
+  // Populated after mount only, same reasoning as the register page: Intl's currency
+  // list can differ between server and client ICU data and trigger a hydration error.
+  const [currencyOptions, setCurrencyOptions] = useState<CurrencyOption[]>([]);
+
+  useEffect(() => {
+    (async () => {
+      if (session?.user.currency) setCurrency(session.user.currency);
+      setCurrencyOptions(getAllCurrencies());
+    })();
+  }, [session]);
 
   function handlePresetChange(next: Preset) {
     setPreset(next);
@@ -252,6 +269,27 @@ export default function AdminDashboardPage() {
     router.push("/login");
   }
 
+  async function handleSaveCurrency() {
+    if (!session) return;
+    setIsSavingCurrency(true);
+    setCurrencyError(null);
+    setCurrencyNotice(null);
+    try {
+      await apiFetch(`/admin/tenants/${session.user.tenantId}/currency`, {
+        method: "PATCH",
+        body: JSON.stringify({ currency }),
+      });
+      // Update the stored session so every screen picks up the new currency right
+      // away, without forcing a re-login.
+      saveSession({ ...session, user: { ...session.user, currency } });
+      setCurrencyNotice(`Business currency set to ${currency}.`);
+    } catch (e) {
+      setCurrencyError(e instanceof ApiError ? e.message : "Could not update the currency.");
+    } finally {
+      setIsSavingCurrency(false);
+    }
+  }
+
   if (!session) return null;
 
   const avgSale =
@@ -271,35 +309,38 @@ export default function AdminDashboardPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Link href="/pos" className="btn-secondary">
-            <ShoppingCart className="h-4 w-4" />
-            POS
-          </Link>
-          <Link href="/products" className="btn-secondary">
-            <PackageSearch className="h-4 w-4" />
-            Products
-          </Link>
-          <Link href="/inventory" className="btn-secondary">
-            <Boxes className="h-4 w-4" />
-            Inventory
-          </Link>
-          <Link href="/orders" className="btn-secondary">
-            <ReceiptText className="h-4 w-4" />
-            Orders
-          </Link>
-          <Link href="/transfers" className="btn-secondary">
-            <ArrowLeftRight className="h-4 w-4" />
-            Transfers
-          </Link>
-          <Link href="/quotations" className="btn-secondary">
-            <FileText className="h-4 w-4" />
-            Quotations
-          </Link>
-          <button onClick={handleLogout} className="btn-secondary">
-            <LogOut className="h-4 w-4" />
-            Log out
-          </button>
+        <div className="flex items-center gap-3">
+          <LiveClock />
+          <div className="flex items-center gap-2">
+            <Link href="/pos" className="btn-secondary">
+              <ShoppingCart className="h-4 w-4" />
+              POS
+            </Link>
+            <Link href="/products" className="btn-secondary">
+              <PackageSearch className="h-4 w-4" />
+              Products
+            </Link>
+            <Link href="/inventory" className="btn-secondary">
+              <Boxes className="h-4 w-4" />
+              Inventory
+            </Link>
+            <Link href="/orders" className="btn-secondary">
+              <ReceiptText className="h-4 w-4" />
+              Orders
+            </Link>
+            <Link href="/transfers" className="btn-secondary">
+              <ArrowLeftRight className="h-4 w-4" />
+              Transfers
+            </Link>
+            <Link href="/quotations" className="btn-secondary">
+              <FileText className="h-4 w-4" />
+              Quotations
+            </Link>
+            <button onClick={handleLogout} className="btn-secondary">
+              <LogOut className="h-4 w-4" />
+              Log out
+            </button>
+          </div>
         </div>
       </div>
 
@@ -417,7 +458,7 @@ export default function AdminDashboardPage() {
                 <StatCard
                   icon={<DollarSign className="h-5 w-5" />}
                   label="Total sales"
-                  value={`$${(summary?.totalSales ?? 0).toFixed(2)}`}
+                  value={formatCurrency(summary?.totalSales ?? 0)}
                 />
                 <StatCard
                   icon={<ReceiptText className="h-5 w-5" />}
@@ -427,7 +468,7 @@ export default function AdminDashboardPage() {
                 <StatCard
                   icon={<TrendingUp className="h-5 w-5" />}
                   label="Average sale"
-                  value={`$${avgSale.toFixed(2)}`}
+                  value={formatCurrency(avgSale)}
                 />
               </div>
 
@@ -451,7 +492,7 @@ export default function AdminDashboardPage() {
                             <div className="mb-1 flex items-center justify-between text-sm">
                               <span className="font-medium text-dark-text">{method}</span>
                               <span className="text-dark-text">
-                                ${amount.toFixed(2)}{" "}
+                                {formatCurrency(amount)}{" "}
                                 <span className="text-muted-text">({pct.toFixed(0)}%)</span>
                               </span>
                             </div>
@@ -513,6 +554,51 @@ export default function AdminDashboardPage() {
 
       {tab === "branches" && (
         <div className="flex flex-col gap-4">
+          <div className="card flex flex-wrap items-end justify-between gap-4 p-5">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Business currency</span>
+              <span className="text-xs text-muted-text">
+                Every amount across the system is shown in this currency.
+              </span>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                disabled={currencyOptions.length === 0}
+                className="input mt-1 w-64 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {currencyOptions.length === 0 ? (
+                  <option value={currency}>Loading currencies...</option>
+                ) : (
+                  currencyOptions.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <button
+              onClick={handleSaveCurrency}
+              disabled={isSavingCurrency || currency === session.user.currency}
+              className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isSavingCurrency ? "Saving..." : "Save currency"}
+            </button>
+          </div>
+
+          {currencyNotice && (
+            <p className="banner-success">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {currencyNotice}
+            </p>
+          )}
+          {currencyError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {currencyError}
+            </p>
+          )}
+
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-text">
               Your branches and the tills at each one. Cashiers pick a till at checkout.

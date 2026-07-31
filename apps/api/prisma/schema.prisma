@@ -132,6 +132,10 @@ model Tenant {
   name              String
   subdomain         String       @unique
   status            TenantStatus @default(PENDING)
+  /// ISO 4217 currency code (e.g. "USD", "ZAR", "GBP"). Every amount in this tenant's
+  /// data is denominated in this currency - the frontend formats with Intl.NumberFormat
+  /// rather than storing a hardcoded symbol anywhere.
+  currency          String       @default("USD")
   approvedAt        DateTime?
   approvedBy        String?
   planName          String?

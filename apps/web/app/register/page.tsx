@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Store,
@@ -13,7 +13,9 @@ import {
   CheckCircle2,
   Loader2,
   ArrowLeft,
+  Coins,
 } from "lucide-react";
+import { getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -38,6 +40,17 @@ export default function RegisterPage() {
   });
   // The subdomain auto-follows the business name until the user edits it themselves.
   const [subdomainTouched, setSubdomainTouched] = useState(false);
+  const [currency, setCurrency] = useState("USD");
+  // Populated after mount only - Intl.supportedValuesOf('currency') can differ between
+  // Node's ICU data (server render) and the browser's, so calling it during render
+  // risks a hydration mismatch. Same reasoning as useSession's client-only state.
+  const [currencies, setCurrencies] = useState<CurrencyOption[]>([]);
+
+  useEffect(() => {
+    (async () => {
+      setCurrencies(getAllCurrencies());
+    })();
+  }, []);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -96,6 +109,7 @@ export default function RegisterPage() {
           ownerName: form.ownerName.trim(),
           email: form.email.trim(),
           password: form.password,
+          currency,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -198,6 +212,35 @@ export default function RegisterPage() {
                 Lowercase letters, numbers and hyphens. Auto-filled from your business name.
               </p>
             )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor="currency" className="text-sm font-medium text-dark-text">
+              Currency
+            </label>
+            <div className="relative">
+              <Coins className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
+              <select
+                id="currency"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                disabled={currencies.length === 0}
+                className="input w-full pl-9 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {currencies.length === 0 ? (
+                  <option value="USD">Loading currencies...</option>
+                ) : (
+                  currencies.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <p className="text-xs text-muted-text">
+              Every amount in your business will be shown in this currency.
+            </p>
           </div>
 
           <Field

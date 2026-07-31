@@ -11,6 +11,10 @@ export interface AuthUser {
   /** The staff member's assigned branch, if any. Optional because sessions stored
    *  before branch assignment existed won't have it - callers must handle undefined. */
   branchId?: string | null;
+  /** ISO 4217 code, e.g. "USD"/"ZAR"/"GBP". Null for SUPER_ADMIN (no tenant of their
+   *  own). Optional because sessions stored before this feature existed won't have it -
+   *  lib/currency.ts falls back to USD when missing. */
+  currency?: string | null;
 }
 
 export interface StoredSession {

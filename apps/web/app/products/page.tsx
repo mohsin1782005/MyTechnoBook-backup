@@ -8,6 +8,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { PaginatedProducts, Product } from "@/lib/types";
+import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 
 export default function ProductCatalogPage() {
@@ -199,7 +200,7 @@ export default function ProductCatalogPage() {
                   <td className="px-4 py-3 text-muted-text">{product.sku || "—"}</td>
                   <td className="px-4 py-3 text-muted-text">{product.barcode || "—"}</td>
                   <td className="px-4 py-3 text-dark-text">
-                    ${Number(product.unitPrice).toFixed(2)}
+                    {formatCurrency(product.unitPrice)}
                   </td>
                   <td className="px-4 py-3 text-muted-text">{product.category || "—"}</td>
                   <td className="px-4 py-3">

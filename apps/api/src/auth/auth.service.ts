@@ -55,6 +55,9 @@ export class AuthService {
         tenantId: user.tenantId,
         tenantStatus: user.tenant?.status,
         branchId: user.branchId,
+        // Null for SUPER_ADMIN (no tenant of their own); every other role gets their
+        // tenant's ISO 4217 code so the frontend can format money without another call.
+        currency: user.tenant?.currency ?? null,
       },
     };
   }
@@ -65,6 +68,7 @@ export class AuthService {
     ownerName: string,
     email: string,
     password: string,
+    currency?: string,
   ) {
     const existingTenant = await this.prisma.tenant.findUnique({
       where: { subdomain },
@@ -84,11 +88,16 @@ export class AuthService {
       throw new ConflictException('Email already registered');
     }
 
+    const code = currency?.trim().toUpperCase();
+    const known = (Intl as any).supportedValuesOf?.('currency') as string[] | undefined;
+    const validCurrency = code && (!known || known.includes(code)) ? code : 'USD';
+
     const tenant = await this.prisma.tenant.create({
       data: {
         name: businessName,
         subdomain,
         status: 'PENDING',
+        currency: validCurrency,
       },
     });
 

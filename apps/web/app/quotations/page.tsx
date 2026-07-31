@@ -8,6 +8,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, QuotationStatus, QuotationWithItems } from "@/lib/types";
+import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 
 const STATUS_LABELS: Record<"" | QuotationStatus, string> = {
@@ -218,7 +219,7 @@ export default function QuotationsListPage() {
                     </td>
                     <td className="px-4 py-3 text-muted-text">{itemCount}</td>
                     <td className="px-4 py-3 text-right font-medium text-navy">
-                      ${Number(q.totalAmount).toFixed(2)}
+                      {formatCurrency(q.totalAmount)}
                     </td>
                     <td className="px-4 py-3">
                       <span className={STATUS_BADGE[q.status]}>{STATUS_LABELS[q.status]}</span>

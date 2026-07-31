@@ -15,6 +15,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, OrderWithItems } from "@/lib/types";
+import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 
 type Preset = "today" | "yesterday" | "last7" | "last30" | "custom";
@@ -301,7 +302,7 @@ export default function OrderHistoryPage() {
                       </td>
                       <td className="px-4 py-3 text-muted-text">{itemCount}</td>
                       <td className="px-4 py-3 text-right font-medium text-navy">
-                        ${Number(o.totalAmount).toFixed(2)}
+                        {formatCurrency(o.totalAmount)}
                       </td>
                     </tr>
                     {isOpen && (
@@ -322,7 +323,7 @@ export default function OrderHistoryPage() {
                                   <span className="text-muted-text">×{it.quantity}</span>
                                 </span>
                                 <span className="text-dark-text">
-                                  ${Number(it.subtotal).toFixed(2)}
+                                  {formatCurrency(it.subtotal)}
                                 </span>
                               </div>
                             ))}
@@ -341,7 +342,7 @@ export default function OrderHistoryPage() {
             <span className="text-muted-text">
               {orders.length} order{orders.length === 1 ? "" : "s"}
             </span>
-            <span className="font-semibold text-navy">Total ${total.toFixed(2)}</span>
+            <span className="font-semibold text-navy">Total {formatCurrency(total)}</span>
           </div>
         )}
       </div>

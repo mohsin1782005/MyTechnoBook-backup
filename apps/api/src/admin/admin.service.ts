@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { Resend } from 'resend';
@@ -21,6 +26,7 @@ export class AdminService {
         subdomain: true,
         status: true,
         planName: true,
+        currency: true,
         createdAt: true,
         approvedAt: true,
       },
@@ -86,6 +92,23 @@ export class AdminService {
     return this.prisma.tenant.update({
       where: { id },
       data: { status: 'SUSPENDED' },
+    });
+  }
+
+  async updateTenantCurrency(tenantId: string, currency: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Business not found');
+
+    const code = currency?.trim().toUpperCase();
+    // Node's Intl already knows every ISO 4217 code - no hardcoded list to keep in sync.
+    const known = (Intl as any).supportedValuesOf?.('currency') as string[] | undefined;
+    if (!code || (known && !known.includes(code))) {
+      throw new BadRequestException(`"${currency}" is not a recognized currency code`);
+    }
+
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { currency: code },
     });
   }
 

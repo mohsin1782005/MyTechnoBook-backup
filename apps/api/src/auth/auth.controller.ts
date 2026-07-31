@@ -13,6 +13,7 @@ class RegisterDto {
   ownerName!: string;
   email!: string;
   password!: string;
+  currency?: string;
 }
 
 @Controller('auth')
@@ -34,6 +35,7 @@ export class AuthController {
       dto.ownerName,
       dto.email,
       dto.password,
+      dto.currency,
     );
   }
 }

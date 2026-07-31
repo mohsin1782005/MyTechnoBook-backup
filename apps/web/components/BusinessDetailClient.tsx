@@ -181,8 +181,9 @@ export default function BusinessDetailClient({ tenantId }: { tenantId: string })
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <SummaryCard label="Status" value={tenant.status} />
+        <SummaryCard label="Currency" value={tenant.currency} />
         <SummaryCard label="Branches" value={String(tenant.branches.length)} />
         <SummaryCard label="Tills" value={String(tillCount)} />
       </div>

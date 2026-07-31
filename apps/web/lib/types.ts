@@ -108,6 +108,7 @@ export interface TenantSummary {
   subdomain: string;
   status: TenantStatus;
   planName: string | null;
+  currency: string;
   createdAt: string;
   approvedAt: string | null;
 }
@@ -119,6 +120,7 @@ export interface TenantDetail {
   subdomain: string;
   status: TenantStatus;
   planName: string | null;
+  currency: string;
   approvedAt: string | null;
   approvedBy: string | null;
   subscriptionStart: string | null;

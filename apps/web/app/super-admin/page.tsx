@@ -197,6 +197,7 @@ export default function AllBusinessesPage() {
               <th className="px-4 py-3">Subdomain</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Plan</th>
+              <th className="px-4 py-3">Currency</th>
               <th className="px-4 py-3">Registered</th>
               <th className="px-4 py-3" />
             </tr>
@@ -204,14 +205,14 @@ export default function AllBusinessesPage() {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={6} className="px-4 py-8">
+                <td colSpan={7} className="px-4 py-8">
                   <Spinner label="Loading businesses..." />
                 </td>
               </tr>
             )}
             {!isLoading && !error && visible.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-muted-text">
+                <td colSpan={7} className="px-4 py-6 text-center text-muted-text">
                   {tenants.length === 0
                     ? "No businesses registered yet."
                     : "No businesses match these filters."}
@@ -240,6 +241,7 @@ export default function AllBusinessesPage() {
                     <span className={statusBadgeClass(t.status)}>{t.status}</span>
                   </td>
                   <td className="px-4 py-3 text-muted-text">{t.planName ?? "—"}</td>
+                  <td className="px-4 py-3 text-muted-text">{t.currency}</td>
                   <td className="px-4 py-3 text-muted-text">
                     {new Date(t.createdAt).toLocaleDateString()}
                   </td>

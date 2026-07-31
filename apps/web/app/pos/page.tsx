@@ -21,6 +21,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
+import { formatCurrency } from "@/lib/currency";
 import type {
   Branch,
   Customer,
@@ -31,6 +32,7 @@ import type {
   RealPaymentMethod,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import LiveClock from "@/components/LiveClock";
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -324,7 +326,7 @@ export default function PosCheckoutPage() {
     } catch (e) {
       if (giftCardRedeemed > 0) {
         setSubmitError(
-          `Gift card ${giftCardCodeUsed} was already redeemed for $${giftCardRedeemed.toFixed(2)}, but creating the order failed (${
+          `Gift card ${giftCardCodeUsed} was already redeemed for ${formatCurrency(giftCardRedeemed)}, but creating the order failed (${
             e instanceof ApiError ? e.message : "unknown error"
           }). Do not redeem it again - have an admin reconcile this sale.`,
         );
@@ -355,7 +357,8 @@ export default function PosCheckoutPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <LiveClock className="text-base" />
           {isPinnedToBranch ? (
             <span className="inline-flex items-center gap-2 rounded-md bg-light-grey px-4 py-2 text-base font-medium text-navy">
               <Store className="h-5 w-5 text-teal" />
@@ -465,7 +468,7 @@ export default function PosCheckoutPage() {
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="text-xl font-semibold text-navy">
-                        ${Number(product.unitPrice).toFixed(2)}
+                        {formatCurrency(product.unitPrice)}
                       </span>
                       <span className="flex h-10 w-10 items-center justify-center rounded-full bg-teal text-white transition-transform duration-150 group-hover:scale-105">
                         <Plus className="h-5 w-5" />
@@ -507,7 +510,7 @@ export default function PosCheckoutPage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-base font-medium text-dark-text">{line.product.name}</p>
                         <p className="text-sm text-muted-text">
-                          ${Number(line.product.unitPrice).toFixed(2)} each
+                          {formatCurrency(line.product.unitPrice)} each
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -540,7 +543,7 @@ export default function PosCheckoutPage() {
 
               <div className="flex items-center justify-between border-t border-zinc-200 bg-light-grey px-5 py-4">
                 <span className="text-lg font-medium text-dark-text">Total</span>
-                <span className="text-3xl font-bold text-navy">${cartTotal.toFixed(2)}</span>
+                <span className="text-3xl font-bold text-navy">{formatCurrency(cartTotal)}</span>
               </div>
             </div>
 
@@ -594,7 +597,7 @@ export default function PosCheckoutPage() {
                       <p className="text-sm text-dark-text">
                         Balance:{" "}
                         <span className="font-semibold text-navy">
-                          ${Number(giftCardLookup.currentBalance).toFixed(2)}
+                          {formatCurrency(giftCardLookup.currentBalance)}
                         </span>
                       </p>
                       <label className="flex flex-col gap-1">
@@ -612,7 +615,7 @@ export default function PosCheckoutPage() {
                       <p className="text-sm text-muted-text">
                         Remaining balance to charge:{" "}
                         <span className="font-semibold text-dark-text">
-                          ${Math.max(0, cartTotal - giftCardAmount).toFixed(2)}
+                          {formatCurrency(Math.max(0, cartTotal - giftCardAmount))}
                         </span>
                       </p>
                       <label className="flex flex-col gap-1">
@@ -715,24 +718,26 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
               <span className="text-dark-text">
                 {line.name} <span className="text-muted-text">×{line.quantity}</span>
               </span>
-              <span className="font-medium text-dark-text">${line.subtotal.toFixed(2)}</span>
+              <span className="font-medium text-dark-text">{formatCurrency(line.subtotal)}</span>
             </div>
           ))}
         </div>
         <div className="flex flex-col gap-2 border-t border-zinc-200 bg-light-grey px-5 py-4">
           <div className="flex items-center justify-between text-base text-dark-text">
             <span>Subtotal</span>
-            <span>${receipt.cartTotal.toFixed(2)}</span>
+            <span>{formatCurrency(receipt.cartTotal)}</span>
           </div>
           {receipt.giftCard && (
             <div className="flex items-center justify-between text-base text-teal">
               <span>Gift card ({receipt.giftCard.code})</span>
-              <span>-${receipt.giftCard.amount.toFixed(2)}</span>
+              <span>-{formatCurrency(receipt.giftCard.amount)}</span>
             </div>
           )}
           <div className="flex items-center justify-between border-t border-zinc-300 pt-2 text-xl font-bold text-navy">
             <span>Charged via {PAYMENT_LABELS[receipt.remainderMethod]}</span>
-            <span>${Math.max(0, receipt.cartTotal - (receipt.giftCard?.amount ?? 0)).toFixed(2)}</span>
+            <span>
+              {formatCurrency(Math.max(0, receipt.cartTotal - (receipt.giftCard?.amount ?? 0)))}
+            </span>
           </div>
         </div>
       </div>
