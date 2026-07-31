@@ -56,7 +56,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
 | 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with both automated end-to-end test scripts AND a full manual Postman verification pass. Ready for Milestone 4.** |
-| 4 | Frontend Integration (complete UI, all screens) | ⏳ **In progress — 17 of 32 screens built. See Milestone 4 section below.** |
+| 4 | Frontend Integration (complete UI, all screens) | ⏳ **In progress — 19 of 32 screens built. See Milestone 4 section below.** |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
 
@@ -138,7 +138,7 @@ Organized to keep the cashier/manager experience simple while giving admins full
 
 **Stock Transfers (2):** 18. Transfers List ✅ built (`/transfers` — branch/status filters, inline status-based Dispatch/Receive/Cancel buttons) — 19. Create/Dispatch/Receive Transfer ✅ built (`/transfers/new` — one screen: create form, then live lifecycle buttons on the just-created transfer)
 
-**Quotations (2):** 20. Quotations List — 21. Create/View Quotation (builder + convert-to-sale)
+**Quotations (2):** 20. Quotations List ✅ built (`/quotations`, ADMIN/MANAGER-only, branch/status filters) — 21. Create/View Quotation ✅ built (`/quotations/new` and `/quotations/[id]`, shared `QuotationBuilderClient` — builder + convert-to-sale, CASHIER-accessible for create/view/convert)
 
 **Customers & Credit (2):** 22. Customers List — 23. Customer Detail (ledger, credit sales, payments, loyalty points, gift cards — one tabbed screen)
 
@@ -154,7 +154,7 @@ Organized to keep the cashier/manager experience simple while giving admins full
 
 ### Agreed build order
 
-Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → **rest by priority (next up: Quotations List, then Create/View Quotation).**
+Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → Quotations List ✅ → Create/View Quotation ✅ → **cross-cutting: per-tenant currency support + live timezone-aware clock (in progress) → rest by priority (next up: Customers List, then Customer Detail).**
 
 ### Workflow convention (important)
 
