@@ -19,6 +19,7 @@ import {
   FileText,
   Users,
   Star,
+  X,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -85,9 +86,16 @@ export default function PosCheckoutPage() {
   const [isLoadingSetup, setIsLoadingSetup] = useState(true);
   const [setupError, setSetupError] = useState<string | null>(null);
 
-  // --- Customers (for credit sales and loyalty redemption) ---
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [customerId, setCustomerId] = useState("");
+  // --- Customers (for credit sales and loyalty redemption) - debounced live search,
+  // same pattern as product search, rather than a dropdown loading every customer up
+  // front (doesn't scale to a business with thousands of them). ---
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerResults, setCustomerResults] = useState<Customer[]>([]);
+  const [isSearchingCustomers, setIsSearchingCustomers] = useState(false);
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const customerId = selectedCustomer?.id ?? "";
+  const customerRequestIdRef = useRef(0);
+  const customerAbortControllerRef = useRef<AbortController | null>(null);
 
   // --- Loyalty ---
   const [loyaltyRates, setLoyaltyRates] = useState<LoyaltyRates | null>(null);
@@ -128,9 +136,8 @@ export default function PosCheckoutPage() {
       setIsLoadingSetup(true);
       setSetupError(null);
       try {
-        const [branchData, customerData, rates] = await Promise.all([
+        const [branchData, rates] = await Promise.all([
           apiFetch<Branch[]>("/branches"),
-          apiFetch<Customer[]>("/customers"),
           apiFetch<LoyaltyRates>("/loyalty/rates"),
         ]);
         setBranches(branchData);
@@ -145,7 +152,6 @@ export default function PosCheckoutPage() {
           setBranchId(preferred.id);
           setTillId(preferred.tills[0]?.id ?? "");
         }
-        setCustomers(customerData);
       } catch {
         setSetupError("Could not load branches. Refresh to try again.");
       } finally {
@@ -225,8 +231,61 @@ export default function PosCheckoutPage() {
       fetchResults(search);
     }, 300);
     return () => clearTimeout(timeoutId);
-     
+
   }, [search, session]);
+
+  async function fetchCustomerResults(query: string) {
+    if (!query.trim()) {
+      setCustomerResults([]);
+      return;
+    }
+    const requestId = ++customerRequestIdRef.current;
+    customerAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    customerAbortControllerRef.current = controller;
+
+    setIsSearchingCustomers(true);
+    try {
+      const result = await apiFetch<Customer[]>(
+        `/customers?search=${encodeURIComponent(query)}`,
+        { signal: controller.signal },
+      );
+      if (requestId !== customerRequestIdRef.current) return;
+      setCustomerResults(result.slice(0, 8));
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (requestId !== customerRequestIdRef.current) return;
+    } finally {
+      if (requestId === customerRequestIdRef.current) setIsSearchingCustomers(false);
+    }
+  }
+
+  // Same debounce + sequence-guard pattern as product search above.
+  const skipNextCustomerDebounce = useRef(true);
+  useEffect(() => {
+    if (!session) return;
+    if (skipNextCustomerDebounce.current) {
+      skipNextCustomerDebounce.current = false;
+      return;
+    }
+    const timeoutId = setTimeout(() => {
+      fetchCustomerResults(customerSearch);
+    }, 300);
+    return () => clearTimeout(timeoutId);
+
+  }, [customerSearch, session]);
+
+  function handleSelectCustomer(customer: Customer) {
+    setSelectedCustomer(customer);
+    setCustomerSearch("");
+    setCustomerResults([]);
+  }
+
+  function handleClearCustomer() {
+    setSelectedCustomer(null);
+    setCustomerSearch("");
+    setCustomerResults([]);
+  }
 
   function addToCart(product: Product) {
     setCart((prev) => {
@@ -303,7 +362,9 @@ export default function PosCheckoutPage() {
     setGiftCardLookup(null);
     setGiftCardAmount(0);
     setGiftCardError(null);
-    setCustomerId("");
+    setSelectedCustomer(null);
+    setCustomerSearch("");
+    setCustomerResults([]);
     setLoyaltyAccount(null);
     setLoyaltyPointsToRedeem(0);
     setAwardLoyaltyPoints(true);
@@ -626,21 +687,67 @@ export default function PosCheckoutPage() {
             {/* Payment configuration - compact, scrolls on its own only if it grows past
                 45% of the column so the checkout footer below it is never pushed out. */}
             <div className="card flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3">
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <span className="text-sm font-medium text-dark-text">Customer (optional)</span>
-                <select
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  className="input py-2 text-base"
-                >
-                  <option value="">Walk-in / no customer</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                {selectedCustomer ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-300 bg-light-grey px-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-dark-text">
+                        {selectedCustomer.name}
+                      </p>
+                      {selectedCustomer.phone && (
+                        <p className="truncate text-xs text-muted-text">{selectedCustomer.phone}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleClearCustomer}
+                      aria-label="Clear customer"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-text transition-colors duration-150 hover:bg-white hover:text-error"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
+                    <input
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="Search a customer by name or phone..."
+                      className="input w-full py-2 pl-9 text-base"
+                    />
+                  </div>
+                )}
+
+                {!selectedCustomer && customerSearch.trim() && (
+                  <div className="card mt-1 overflow-hidden">
+                    {isSearchingCustomers ? (
+                      <div className="px-3 py-3">
+                        <Spinner label="Searching..." />
+                      </div>
+                    ) : customerResults.length === 0 ? (
+                      <div className="px-3 py-3 text-center text-sm text-muted-text">
+                        No customers found for &ldquo;{customerSearch}&rdquo;.
+                      </div>
+                    ) : (
+                      customerResults.map((c, i) => (
+                        <button
+                          type="button"
+                          key={c.id}
+                          onClick={() => handleSelectCustomer(c)}
+                          className={`flex w-full items-center justify-between border-t border-zinc-100 px-3 py-2 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
+                            i % 2 === 1 ? "bg-light-grey/40" : "bg-white"
+                          }`}
+                        >
+                          <span className="text-sm font-medium text-dark-text">{c.name}</span>
+                          <span className="text-xs text-muted-text">{c.phone || "No phone"}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
 
               {customerId && loyaltyEnabled && (
                 <div className="flex flex-col gap-2 rounded-lg border border-teal/30 bg-teal/5 p-3">

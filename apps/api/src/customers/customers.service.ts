@@ -31,11 +31,21 @@ export class CustomersService {
     });
   }
 
-  async getCustomers(tenantId: string) {
+  async getCustomers(tenantId: string, search?: string) {
     // Safety cap, not real pagination - this endpoint has no page/pageSize contract yet.
     // Revisit with proper pagination if any tenant's customer list approaches this size.
+    // A search term narrows the 500-row window rather than being applied client-side,
+    // so it still finds a match even in a business with thousands of customers.
     return this.prisma.customer.findMany({
-      where: { tenantId },
+      where: {
+        tenantId,
+        ...(search && {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' as const } },
+            { phone: { contains: search, mode: 'insensitive' as const } },
+          ],
+        }),
+      },
       orderBy: { name: 'asc' },
       take: 500,
     });
