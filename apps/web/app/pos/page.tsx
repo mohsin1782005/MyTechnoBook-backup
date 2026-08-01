@@ -414,23 +414,24 @@ export default function PosCheckoutPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-navy">
-            <ShoppingCart className="h-6 w-6 text-white" />
+    <div className="mx-auto flex h-screen w-full max-w-7xl flex-col overflow-hidden px-4 py-3">
+      {/* Slim header - fixed height, never competes with the checkout area for space */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-navy">
+            <ShoppingCart className="h-5 w-5 text-white" />
           </div>
           <div>
-            <h1 className="text-3xl font-semibold text-navy">Point of Sale</h1>
-            <p className="text-base text-muted-text">{session.user.name}</p>
+            <h1 className="text-xl font-semibold leading-tight text-navy">Point of Sale</h1>
+            <p className="text-sm leading-tight text-muted-text">{session.user.name}</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <LiveClock className="text-base" />
+        <div className="flex flex-wrap items-center gap-2">
+          <LiveClock className="text-sm" />
           {isPinnedToBranch ? (
-            <span className="inline-flex items-center gap-2 rounded-md bg-light-grey px-4 py-2 text-base font-medium text-navy">
-              <Store className="h-5 w-5 text-teal" />
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-light-grey px-3 py-1.5 text-sm font-medium text-navy">
+              <Store className="h-4 w-4 text-teal" />
               {selectedBranch?.name ?? "Your branch"}
             </span>
           ) : (
@@ -438,7 +439,7 @@ export default function PosCheckoutPage() {
               value={branchId}
               onChange={(e) => handleBranchChange(e.target.value)}
               disabled={isLoadingSetup || branches.length === 0}
-              className="input text-base"
+              className="input py-1.5 text-sm"
             >
               {branches.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -451,7 +452,7 @@ export default function PosCheckoutPage() {
             value={tillId}
             onChange={(e) => setTillId(e.target.value)}
             disabled={isLoadingSetup || !selectedBranch || selectedBranch.tills.length === 0}
-            className="input text-base"
+            className="input py-1.5 text-sm"
           >
             {selectedBranch?.tills.map((t) => (
               <option key={t.id} value={t.id}>
@@ -459,21 +460,21 @@ export default function PosCheckoutPage() {
               </option>
             ))}
           </select>
-          <Link href="/orders" className="btn-secondary text-base">
+          <Link href="/orders" className="btn-secondary py-1.5 text-sm">
             <ReceiptIcon className="h-4 w-4" />
             Order history
           </Link>
-          <Link href="/quotations/new" className="btn-secondary text-base">
+          <Link href="/quotations/new" className="btn-secondary py-1.5 text-sm">
             <FileText className="h-4 w-4" />
             New quotation
           </Link>
-          <Link href="/customers" className="btn-secondary text-base">
+          <Link href="/customers" className="btn-secondary py-1.5 text-sm">
             <Users className="h-4 w-4" />
             Customers
           </Link>
           <button
             onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary text-base"
+            className="btn-secondary py-1.5 text-sm"
           >
             <ArrowLeft className="h-4 w-4" />
             Dashboard
@@ -482,45 +483,45 @@ export default function PosCheckoutPage() {
       </div>
 
       {setupError && (
-        <p className="banner-error text-base">
-          <AlertCircle className="h-5 w-5 shrink-0" />
+        <p className="banner-error mb-3 shrink-0 text-sm">
+          <AlertCircle className="h-4 w-4 shrink-0" />
           {setupError}
         </p>
       )}
 
       {isLoadingSetup ? (
-        <div className="flex flex-1 items-center justify-center py-20">
+        <div className="flex flex-1 items-center justify-center">
           <Spinner label="Loading till setup..." />
         </div>
       ) : (
-        <div className="grid flex-1 grid-cols-1 gap-6 lg:grid-cols-5">
-          {/* Product search + results */}
-          <div className="flex flex-col gap-4 lg:col-span-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-text" />
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-5">
+          {/* Product search + results - its own scroll region */}
+          <div className="flex min-h-0 flex-col gap-3 lg:col-span-3">
+            <div className="relative shrink-0">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
               <input
                 autoFocus
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search products by name..."
-                className="input w-full py-4 pl-12 text-lg"
+                className="input w-full py-2.5 pl-10 text-base"
               />
             </div>
 
-            <div className="card flex-1 overflow-hidden">
+            <div className="card min-h-0 flex-1 overflow-y-auto">
               {isSearching && (
                 <div className="px-4 py-6">
                   <Spinner label="Searching..." />
                 </div>
               )}
               {!isSearching && search.trim() && results.length === 0 && (
-                <div className="px-4 py-8 text-center text-lg text-muted-text">
+                <div className="px-4 py-8 text-center text-base text-muted-text">
                   No products found for &ldquo;{search}&rdquo;.
                 </div>
               )}
               {!isSearching && !search.trim() && (
-                <div className="px-4 py-8 text-center text-lg text-muted-text">
+                <div className="px-4 py-8 text-center text-base text-muted-text">
                   Start typing to search the catalog.
                 </div>
               )}
@@ -529,21 +530,21 @@ export default function PosCheckoutPage() {
                   <button
                     key={product.id}
                     onClick={() => addToCart(product)}
-                    className={`flex w-full items-center justify-between border-t border-zinc-100 px-5 py-4 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
+                    className={`flex w-full items-center justify-between border-t border-zinc-100 px-4 py-3 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
                       index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
                     } ${flashProductId === product.id ? "bg-success-bg" : ""}`}
                   >
                     <div>
-                      <p className="text-lg font-medium text-dark-text">{product.name}</p>
+                      <p className="text-base font-medium text-dark-text">{product.name}</p>
                       <p className="text-sm text-muted-text">
                         {product.sku || "No SKU"} {product.category && `· ${product.category}`}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="text-xl font-semibold text-navy">
+                      <span className="text-lg font-semibold text-navy">
                         {formatCurrency(product.unitPrice)}
                       </span>
-                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-teal text-white transition-transform duration-150 group-hover:scale-105">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-teal text-white transition-transform duration-150 group-hover:scale-105">
                         <Plus className="h-5 w-5" />
                       </span>
                     </div>
@@ -552,11 +553,11 @@ export default function PosCheckoutPage() {
             </div>
           </div>
 
-          {/* Cart + payment */}
-          <div className="flex flex-col gap-4 lg:col-span-2">
-            <div className="card flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between border-b border-zinc-100 bg-light-grey px-5 py-3">
-                <h2 className="text-lg font-semibold text-navy">Cart ({cart.length})</h2>
+          {/* Cart + payment - cart list scrolls internally; checkout footer stays pinned */}
+          <div className="flex min-h-0 flex-col gap-3 lg:col-span-2">
+            <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="flex shrink-0 items-center justify-between border-b border-zinc-100 bg-light-grey px-4 py-2">
+                <h2 className="text-base font-semibold text-navy">Cart ({cart.length})</h2>
                 {cart.length > 0 && (
                   <button
                     onClick={() => setCart([])}
@@ -568,43 +569,43 @@ export default function PosCheckoutPage() {
               </div>
 
               {cart.length === 0 ? (
-                <div className="px-5 py-10 text-center text-lg text-muted-text">
+                <div className="px-4 py-8 text-center text-base text-muted-text">
                   Cart is empty. Search and tap a product to add it.
                 </div>
               ) : (
-                <div className="max-h-96 overflow-y-auto">
+                <div className="min-h-0 flex-1 overflow-y-auto">
                   {cart.map((line, index) => (
                     <div
                       key={line.product.id}
-                      className={`flex items-center justify-between gap-3 border-t border-zinc-100 px-5 py-3 transition-colors duration-300 first:border-t-0 ${
+                      className={`flex items-center justify-between gap-2 border-t border-zinc-100 px-4 py-2 transition-colors duration-300 first:border-t-0 ${
                         flashProductId === line.product.id ? "bg-success-bg" : index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-base font-medium text-dark-text">{line.product.name}</p>
-                        <p className="text-sm text-muted-text">
+                        <p className="truncate text-sm font-medium text-dark-text">{line.product.name}</p>
+                        <p className="text-xs text-muted-text">
                           {formatCurrency(line.product.unitPrice)} each
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => updateQuantity(line.product.id, -1)}
-                          className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
                         >
                           <Minus className="h-4 w-4" />
                         </button>
-                        <span className="w-6 text-center text-base font-semibold text-navy">
+                        <span className="w-6 text-center text-sm font-semibold text-navy">
                           {line.quantity}
                         </span>
                         <button
                           onClick={() => updateQuantity(line.product.id, 1)}
-                          className="flex h-9 w-9 items-center justify-center rounded-md border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
+                          className="flex h-8 w-8 items-center justify-center rounded-md border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-teal hover:text-teal"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => removeLine(line.product.id)}
-                          className="flex h-9 w-9 items-center justify-center rounded-md text-error transition-colors duration-150 hover:bg-error-bg"
+                          className="flex h-8 w-8 items-center justify-center rounded-md text-error transition-colors duration-150 hover:bg-error-bg"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -614,19 +615,21 @@ export default function PosCheckoutPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between border-t border-zinc-200 bg-light-grey px-5 py-4">
-                <span className="text-lg font-medium text-dark-text">Total</span>
-                <span className="text-3xl font-bold text-navy">{formatCurrency(cartTotal)}</span>
+              <div className="flex shrink-0 items-center justify-between border-t border-zinc-200 bg-light-grey px-4 py-2.5">
+                <span className="text-base font-medium text-dark-text">Total</span>
+                <span className="text-2xl font-bold text-navy">{formatCurrency(cartTotal)}</span>
               </div>
             </div>
 
-            <div className="card flex flex-col gap-4 p-5">
+            {/* Payment configuration - compact, scrolls on its own only if it grows past
+                45% of the column so the checkout footer below it is never pushed out. */}
+            <div className="card flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3">
               <label className="flex flex-col gap-1">
-                <span className="text-base font-medium text-dark-text">Customer (optional)</span>
+                <span className="text-sm font-medium text-dark-text">Customer (optional)</span>
                 <select
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
-                  className="input py-3 text-lg"
+                  className="input py-2 text-base"
                 >
                   <option value="">Walk-in / no customer</option>
                   {customers.map((c) => (
@@ -638,9 +641,9 @@ export default function PosCheckoutPage() {
               </label>
 
               {customerId && loyaltyEnabled && (
-                <div className="flex flex-col gap-3 rounded-lg border border-teal/30 bg-teal/5 p-4">
-                  <div className="flex items-center gap-2 text-base font-medium text-navy">
-                    <Star className="h-5 w-5 text-teal" />
+                <div className="flex flex-col gap-2 rounded-lg border border-teal/30 bg-teal/5 p-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-navy">
+                    <Star className="h-4 w-4 text-teal" />
                     Loyalty points
                   </div>
 
@@ -661,7 +664,7 @@ export default function PosCheckoutPage() {
                       No points available to redeem for this customer yet.
                     </p>
                   ) : (
-                    <div className="flex flex-col gap-3 rounded-md bg-white p-3">
+                    <div className="flex flex-col gap-2 rounded-md bg-white p-2.5">
                       <p className="text-sm text-dark-text">
                         Balance:{" "}
                         <span className="font-semibold text-navy">
@@ -684,7 +687,7 @@ export default function PosCheckoutPage() {
                               Math.max(0, Math.min(Number(e.target.value) || 0, maxRedeemablePoints)),
                             )
                           }
-                          className="input text-base"
+                          className="input py-2 text-base"
                         />
                       </label>
                       {loyaltyPointsToRedeem > 0 && (
@@ -702,11 +705,11 @@ export default function PosCheckoutPage() {
               )}
 
               <label className="flex flex-col gap-1">
-                <span className="text-base font-medium text-dark-text">Payment method</span>
+                <span className="text-sm font-medium text-dark-text">Payment method</span>
                 <select
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentSelection)}
-                  className="input py-3 text-lg"
+                  className="input py-2 text-base"
                 >
                   {(Object.keys(PAYMENT_LABELS) as PaymentSelection[])
                     .filter((method) => method !== "GIFT_CARD" || giftCardsEnabled)
@@ -719,9 +722,9 @@ export default function PosCheckoutPage() {
               </label>
 
               {paymentMethod === "GIFT_CARD" && giftCardsEnabled && (
-                <div className="flex flex-col gap-3 rounded-lg border border-teal/30 bg-teal/5 p-4">
-                  <div className="flex items-center gap-2 text-base font-medium text-navy">
-                    <Gift className="h-5 w-5 text-teal" />
+                <div className="flex flex-col gap-2 rounded-lg border border-teal/30 bg-teal/5 p-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-navy">
+                    <Gift className="h-4 w-4 text-teal" />
                     Gift card
                   </div>
                   <div className="flex gap-2">
@@ -729,12 +732,12 @@ export default function PosCheckoutPage() {
                       value={giftCardCodeInput}
                       onChange={(e) => setGiftCardCodeInput(e.target.value)}
                       placeholder="Gift card code"
-                      className="input flex-1 text-base"
+                      className="input flex-1 text-sm"
                     />
                     <button
                       onClick={handleLookupGiftCard}
                       disabled={isLookingUpGiftCard || !giftCardCodeInput.trim()}
-                      className="btn-secondary text-base"
+                      className="btn-secondary text-sm"
                     >
                       {isLookingUpGiftCard ? <Loader2 className="h-4 w-4 animate-spin" /> : "Look up"}
                     </button>
@@ -748,7 +751,7 @@ export default function PosCheckoutPage() {
                   )}
 
                   {giftCardLookup && (
-                    <div className="flex flex-col gap-3 rounded-md bg-white p-3">
+                    <div className="flex flex-col gap-2 rounded-md bg-white p-2.5">
                       <p className="text-sm text-dark-text">
                         Balance:{" "}
                         <span className="font-semibold text-navy">
@@ -767,7 +770,7 @@ export default function PosCheckoutPage() {
                           step="0.01"
                           value={giftCardAmount}
                           onChange={(e) => setGiftCardAmount(Number(e.target.value))}
-                          className="input text-base"
+                          className="input py-2 text-base"
                         />
                       </label>
                       <p className="text-sm text-muted-text">
@@ -783,7 +786,7 @@ export default function PosCheckoutPage() {
                         <select
                           value={fallbackMethod}
                           onChange={(e) => setFallbackMethod(e.target.value as RealPaymentMethod)}
-                          className="input text-base"
+                          className="input py-2 text-base"
                         >
                           <option value="CASH">Cash</option>
                           <option value="CARD">Card</option>
@@ -804,9 +807,12 @@ export default function PosCheckoutPage() {
                     Select a customer above for a credit sale.
                   </p>
                 )}
+            </div>
 
+            {/* Checkout footer - always visible, never part of any scroll region */}
+            <div className="flex shrink-0 flex-col gap-2">
               {(giftCardAmount > 0 || loyaltyPointsToRedeem > 0) && paymentMethod !== "GIFT_CARD" && (
-                <div className="flex flex-col gap-1 rounded-lg bg-light-grey p-3 text-sm">
+                <div className="flex flex-col gap-1 rounded-lg bg-light-grey p-2.5 text-sm">
                   <div className="flex items-center justify-between text-muted-text">
                     <span>Subtotal</span>
                     <span>{formatCurrency(cartTotal)}</span>
@@ -831,8 +837,8 @@ export default function PosCheckoutPage() {
               )}
 
               {submitError && (
-                <p className="banner-error text-base">
-                  <AlertCircle className="h-5 w-5 shrink-0" />
+                <p className="banner-error text-sm">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
                   {submitError}
                 </p>
               )}
@@ -840,7 +846,7 @@ export default function PosCheckoutPage() {
               <button
                 onClick={handleCompleteSale}
                 disabled={isSubmitting || cart.length === 0}
-                className="btn-primary py-4 text-xl font-semibold shadow-md hover:shadow-lg"
+                className="btn-primary py-3.5 text-lg font-semibold shadow-md hover:shadow-lg"
               >
                 {isSubmitting ? (
                   <>
