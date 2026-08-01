@@ -10,6 +10,7 @@ import { dashboardPathForRole } from "@/lib/auth";
 import type { PaginatedProducts, Product } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 export default function ProductCatalogPage() {
   const session = useRequireSession();
@@ -128,6 +129,7 @@ export default function ProductCatalogPage() {
             <ArrowLeft className="h-4 w-4" />
             Back to dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

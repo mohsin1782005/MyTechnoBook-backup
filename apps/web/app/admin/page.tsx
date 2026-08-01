@@ -43,6 +43,7 @@ import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
 import LiveClock from "@/components/LiveClock";
+import AppBrand from "@/components/AppBrand";
 
 type Tab = "overview" | "branches" | "staff";
 type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
@@ -444,6 +445,7 @@ export default function AdminDashboardPage() {
               <LogOut className="h-4 w-4" />
               Log out
             </button>
+            <AppBrand />
           </div>
         </div>
       </div>

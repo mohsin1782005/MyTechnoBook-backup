@@ -26,6 +26,7 @@ import type {
   RealPaymentMethod,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 type Tab = "ledger" | "loyalty" | "giftcards";
 
@@ -158,10 +159,13 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
             </p>
           </div>
         </div>
-        <button onClick={() => router.push("/customers")} className="btn-secondary">
-          <ArrowLeft className="h-4 w-4" />
-          Customers
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => router.push("/customers")} className="btn-secondary">
+            <ArrowLeft className="h-4 w-4" />
+            Customers
+          </button>
+          <AppBrand />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

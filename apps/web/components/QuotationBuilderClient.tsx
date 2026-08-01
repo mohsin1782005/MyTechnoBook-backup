@@ -28,6 +28,7 @@ import type {
 } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 interface CartLine {
   product: Product;
@@ -290,6 +291,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
             <ArrowLeft className="h-4 w-4" />
             Dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

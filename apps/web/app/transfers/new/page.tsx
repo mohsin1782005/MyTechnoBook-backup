@@ -25,6 +25,7 @@ import type {
   StockTransfer,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 export default function CreateTransferPage() {
   const session = useRequireSession();
@@ -225,14 +226,17 @@ export default function CreateTransferPage() {
             <p className="text-sm text-muted-text">Move stock from one branch to another</p>
           </div>
         </div>
-        <button
-          onClick={() => router.push("/transfers")}
-          disabled={isSubmitting}
-          className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Transfers
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => router.push("/transfers")}
+            disabled={isSubmitting}
+            className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Transfers
+          </button>
+          <AppBrand />
+        </div>
       </div>
 
       {!created && (

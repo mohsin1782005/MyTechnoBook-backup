@@ -19,6 +19,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { TenantDetail, TenantStatus } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 function statusBadgeClass(status: TenantStatus) {
   switch (status) {
@@ -162,10 +163,13 @@ export default function BusinessDetailClient({ tenantId }: { tenantId: string })
             </p>
           </div>
         </div>
-        <button onClick={() => router.push("/super-admin")} className="btn-secondary">
-          <ArrowLeft className="h-4 w-4" />
-          All businesses
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => router.push("/super-admin")} className="btn-secondary">
+            <ArrowLeft className="h-4 w-4" />
+            All businesses
+          </button>
+          <AppBrand />
+        </div>
       </div>
 
       {error && (

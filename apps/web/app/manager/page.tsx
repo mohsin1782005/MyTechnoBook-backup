@@ -34,6 +34,7 @@ import type {
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import LiveClock from "@/components/LiveClock";
+import AppBrand from "@/components/AppBrand";
 
 type Preset = "today" | "yesterday" | "last7" | "last30";
 
@@ -229,6 +230,7 @@ export default function ManagerDashboardPage() {
               <LogOut className="h-4 w-4" />
               Log out
             </button>
+            <AppBrand />
           </div>
         </div>
       </div>

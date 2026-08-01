@@ -26,6 +26,7 @@ import type {
   PaginatedInventory,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 import Modal from "@/components/Modal";
 
 const LOW_STOCK_THRESHOLD = 10;
@@ -176,6 +177,7 @@ export default function InventoryByBranchPage() {
             <ArrowLeft className="h-4 w-4" />
             Dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

@@ -17,6 +17,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { clearSession, dashboardPathForRole } from "@/lib/auth";
 import type { TenantStatus, TenantSummary } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 type StatusFilter = "ALL" | TenantStatus;
 
@@ -140,10 +141,13 @@ export default function AllBusinessesPage() {
             </p>
           </div>
         </div>
-        <button onClick={handleLogout} className="btn-secondary">
-          <LogOut className="h-4 w-4" />
-          Log out
-        </button>
+        <div className="flex items-center gap-2">
+          <button onClick={handleLogout} className="btn-secondary">
+            <LogOut className="h-4 w-4" />
+            Log out
+          </button>
+          <AppBrand />
+        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">

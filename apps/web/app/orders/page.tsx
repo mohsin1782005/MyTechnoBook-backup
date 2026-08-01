@@ -17,6 +17,7 @@ import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, OrderWithItems } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 type Preset = "today" | "yesterday" | "last7" | "last30" | "custom";
 
@@ -148,13 +149,16 @@ export default function OrderHistoryPage() {
             </p>
           </div>
         </div>
-        <button
-          onClick={() => router.push(dashboardPathForRole(session.user.role))}
-          className="btn-secondary"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to dashboard
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => router.push(dashboardPathForRole(session.user.role))}
+            className="btn-secondary"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to dashboard
+          </button>
+          <AppBrand />
+        </div>
       </div>
 
       <div className="card flex flex-wrap items-end gap-4 p-5">

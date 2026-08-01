@@ -16,6 +16,7 @@ import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { CrossBranchStock, PaginatedProducts, Product } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 const LOW_STOCK_THRESHOLD = 10;
 
@@ -121,6 +122,7 @@ export default function CrossBranchLookupPage() {
             <ArrowLeft className="h-4 w-4" />
             Dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

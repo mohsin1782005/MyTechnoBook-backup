@@ -10,6 +10,7 @@ import { formatCurrency } from "@/lib/currency";
 import type { Customer } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
+import AppBrand from "@/components/AppBrand";
 
 export default function CustomersListPage() {
   const session = useRequireSession();
@@ -79,6 +80,7 @@ export default function CustomersListPage() {
             <ArrowLeft className="h-4 w-4" />
             Back to dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

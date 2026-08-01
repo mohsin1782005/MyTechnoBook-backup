@@ -10,6 +10,7 @@ import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, QuotationStatus, QuotationWithItems } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 const STATUS_LABELS: Record<"" | QuotationStatus, string> = {
   "": "All statuses",
@@ -127,6 +128,7 @@ export default function QuotationsListPage() {
             <ArrowLeft className="h-4 w-4" />
             Back to dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

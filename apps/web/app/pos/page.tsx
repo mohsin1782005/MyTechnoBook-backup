@@ -38,6 +38,7 @@ import type {
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import LiveClock from "@/components/LiveClock";
+import AppBrand from "@/components/AppBrand";
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -479,6 +480,7 @@ export default function PosCheckoutPage() {
             <ArrowLeft className="h-4 w-4" />
             Dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 

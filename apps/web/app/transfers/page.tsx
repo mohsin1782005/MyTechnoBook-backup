@@ -18,6 +18,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, StockTransfer, TransferStatus } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import AppBrand from "@/components/AppBrand";
 
 const STATUS_LABELS: Record<"" | TransferStatus, string> = {
   "": "All statuses",
@@ -165,6 +166,7 @@ export default function TransfersListPage() {
             <ArrowLeft className="h-4 w-4" />
             Back to dashboard
           </button>
+          <AppBrand />
         </div>
       </div>
 
