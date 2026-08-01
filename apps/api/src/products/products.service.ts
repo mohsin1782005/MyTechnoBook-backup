@@ -24,6 +24,7 @@ export class ProductsService {
     barcode?: string,
     page = 1,
     pageSize = DEFAULT_PAGE_SIZE,
+    branchId?: string,
   ) {
     if (barcode) {
       return this.prisma.product.findFirst({
@@ -51,6 +52,22 @@ export class ProductsService {
       }),
       this.prisma.product.count({ where }),
     ]);
+
+    // Only attached when a caller (POS checkout) asks for a specific branch's stock -
+    // other callers (Product Catalog, Cross-Branch Lookup) are untouched and don't
+    // pay for the extra query.
+    if (branchId && data.length > 0) {
+      const stockRows = await this.prisma.branchInventory.findMany({
+        where: { branchId, productId: { in: data.map((p) => p.id) } },
+      });
+      const stockByProduct = new Map(stockRows.map((r) => [r.productId, r.quantity]));
+      return {
+        data: data.map((p) => ({ ...p, stockQuantity: stockByProduct.get(p.id) ?? 0 })),
+        total,
+        page: safePage,
+        pageSize: safePageSize,
+      };
+    }
 
     return { data, total, page: safePage, pageSize: safePageSize };
   }

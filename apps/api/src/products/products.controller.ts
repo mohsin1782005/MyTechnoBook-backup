@@ -26,6 +26,7 @@ export class ProductsController {
     @Query('barcode') barcode?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Query('branchId') branchId?: string,
   ) {
     return this.productsService.searchProducts(
       req.user.tenantId,
@@ -33,6 +34,7 @@ export class ProductsController {
       barcode,
       page ? parseInt(page, 10) : undefined,
       pageSize ? parseInt(pageSize, 10) : undefined,
+      branchId,
     );
   }
 

@@ -102,30 +102,32 @@ export class InventoryService {
     movementType: string,
     createdBy: string,
   ) {
-    const existing = await this.prisma.branchInventory.findUnique({
-      where: { branchId_productId: { branchId, productId } },
-    });
-
-    if (existing) {
-      await this.prisma.branchInventory.update({
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.branchInventory.findUnique({
         where: { branchId_productId: { branchId, productId } },
-        data: { quantity: { increment: quantity } },
       });
-    } else {
-      await this.prisma.branchInventory.create({
-        data: { tenantId, branchId, productId, quantity },
-      });
-    }
 
-    await this.prisma.inventoryMovement.create({
-      data: {
-        tenantId,
-        branchId,
-        productId,
-        movementType: movementType as any,
-        quantity,
-        createdBy,
-      },
+      if (existing) {
+        await tx.branchInventory.update({
+          where: { branchId_productId: { branchId, productId } },
+          data: { quantity: { increment: quantity } },
+        });
+      } else {
+        await tx.branchInventory.create({
+          data: { tenantId, branchId, productId, quantity },
+        });
+      }
+
+      await tx.inventoryMovement.create({
+        data: {
+          tenantId,
+          branchId,
+          productId,
+          movementType: movementType as any,
+          quantity,
+          createdBy,
+        },
+      });
     });
 
     return { success: true, message: 'Stock adjusted successfully' };

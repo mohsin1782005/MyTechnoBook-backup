@@ -9,6 +9,8 @@ export interface Product {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  // Only present when `GET /products` is called with a `branchId` (POS checkout search).
+  stockQuantity?: number;
 }
 
 export interface PaginatedProducts {

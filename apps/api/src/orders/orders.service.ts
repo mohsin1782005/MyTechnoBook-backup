@@ -72,6 +72,40 @@ export class OrdersService {
     }
 
     const order = await this.prisma.$transaction(async (tx) => {
+      // Validate stock BEFORE creating the order or any order items, so an
+      // insufficient line item rejects the whole sale with nothing written -
+      // Prisma rolls back every write already made in this callback when it throws.
+      // Quantities are aggregated per product first so two line items for the same
+      // product in one cart are checked against their combined total, not separately.
+      const requestedByProduct = new Map<string, number>();
+      for (const item of items) {
+        requestedByProduct.set(
+          item.productId,
+          (requestedByProduct.get(item.productId) ?? 0) + item.quantity,
+        );
+      }
+      for (const [productId, requestedQuantity] of requestedByProduct) {
+        const existingStock = await tx.branchInventory.findUnique({
+          where: { branchId_productId: { branchId, productId } },
+        });
+        // A missing row means this branch has never received/adjusted this product -
+        // that's genuinely zero units here, not "untracked", so it's treated the same
+        // as insufficient stock rather than silently allowed through.
+        const availableQuantity = existingStock?.quantity ?? 0;
+        if (availableQuantity < requestedQuantity) {
+          const product = await tx.product.findUnique({
+            where: { id: productId },
+            select: { name: true },
+          });
+          // Display-only clamp: the underlying quantity can be negative (stale/adjusted
+          // data), but a cashier should never see a negative "available" count.
+          const displayQuantity = Math.max(0, availableQuantity);
+          throw new BadRequestException(
+            `${product?.name ?? 'This product'}: only ${displayQuantity} unit${displayQuantity === 1 ? '' : 's'} available at this branch`,
+          );
+        }
+      }
+
       const newOrder = await tx.order.create({
         data: {
           tenantId,

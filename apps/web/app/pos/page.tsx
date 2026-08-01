@@ -57,6 +57,14 @@ interface ReceiptData {
   cartTotal: number;
 }
 
+// Same threshold/coloring convention as Inventory by Branch and Cross-Branch Lookup.
+const LOW_STOCK_THRESHOLD = 10;
+function stockBadgeClass(quantity: number) {
+  if (quantity <= 0) return "badge-error";
+  if (quantity <= LOW_STOCK_THRESHOLD) return "badge-warning";
+  return "badge-success";
+}
+
 const PAYMENT_LABELS: Record<PaymentSelection, string> = {
   CASH: "Cash",
   CARD: "Card",
@@ -204,8 +212,9 @@ export default function PosCheckoutPage() {
 
     setIsSearching(true);
     try {
+      const branchParam = branchId ? `&branchId=${encodeURIComponent(branchId)}` : "";
       const result = await apiFetch<PaginatedProducts>(
-        `/products?search=${encodeURIComponent(query)}&pageSize=8`,
+        `/products?search=${encodeURIComponent(query)}&pageSize=8${branchParam}`,
         { signal: controller.signal },
       );
       if (requestId !== requestIdRef.current) return;
@@ -602,6 +611,11 @@ export default function PosCheckoutPage() {
                       <p className="text-sm text-muted-text">
                         {product.sku || "No SKU"} {product.category && `· ${product.category}`}
                       </p>
+                      {typeof product.stockQuantity === "number" && (
+                        <span className={stockBadgeClass(product.stockQuantity)}>
+                          {Math.max(0, product.stockQuantity)} in stock
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="text-lg font-semibold text-navy">
