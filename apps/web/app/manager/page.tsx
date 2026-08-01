@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Store,
   DollarSign,
@@ -12,17 +10,10 @@ import {
   ArrowLeftRight,
   ArrowDownLeft,
   ArrowUpRight,
-  PackageSearch,
-  ShoppingCart,
-  LogOut,
   AlertCircle,
-  Boxes,
-  FileText,
-  Users,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
-import { clearSession } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
 import type {
   Branch,
@@ -34,7 +25,7 @@ import type {
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import LiveClock from "@/components/LiveClock";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 type Preset = "today" | "yesterday" | "last7" | "last30";
 
@@ -72,7 +63,6 @@ function rangeForPreset(preset: Preset): { from: string; to: string } {
 
 export default function ManagerDashboardPage() {
   const session = useRequireSession();
-  const router = useRouter();
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchesLoaded, setBranchesLoaded] = useState(false);
@@ -167,11 +157,6 @@ export default function ManagerDashboardPage() {
     })();
   }, [session, branchesLoaded, loadData]);
 
-  function handleLogout() {
-    clearSession();
-    router.push("/login");
-  }
-
   if (!session) return null;
 
   const branchName = branches.find((b) => b.id === branchId)?.name ?? "—";
@@ -182,6 +167,7 @@ export default function ManagerDashboardPage() {
   );
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -195,44 +181,7 @@ export default function ManagerDashboardPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <LiveClock />
-          <div className="flex items-center gap-2">
-            <Link href="/pos" className="btn-secondary">
-              <ShoppingCart className="h-4 w-4" />
-              POS
-            </Link>
-            <Link href="/products" className="btn-secondary">
-              <PackageSearch className="h-4 w-4" />
-              Products
-            </Link>
-            <Link href="/inventory" className="btn-secondary">
-              <Boxes className="h-4 w-4" />
-              Inventory
-            </Link>
-            <Link href="/orders" className="btn-secondary">
-              <ReceiptText className="h-4 w-4" />
-              Orders
-            </Link>
-            <Link href="/transfers" className="btn-secondary">
-              <ArrowLeftRight className="h-4 w-4" />
-              Transfers
-            </Link>
-            <Link href="/quotations" className="btn-secondary">
-              <FileText className="h-4 w-4" />
-              Quotations
-            </Link>
-            <Link href="/customers" className="btn-secondary">
-              <Users className="h-4 w-4" />
-              Customers
-            </Link>
-            <button onClick={handleLogout} className="btn-secondary">
-              <LogOut className="h-4 w-4" />
-              Log out
-            </button>
-            <AppBrand />
-          </div>
-        </div>
+        <LiveClock />
       </div>
 
       <div className="card flex flex-wrap items-end gap-4 p-5">
@@ -453,6 +402,7 @@ export default function ManagerDashboardPage() {
         </>
       )}
     </div>
+    </DashboardLayout>
   );
 }
 

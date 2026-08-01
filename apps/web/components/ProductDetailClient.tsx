@@ -14,7 +14,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Product, UnitOfMeasure, ProductBatch, ProductSerial } from "@/lib/types";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 export default function ProductDetailClient({ productId }: { productId: string }) {
   const session = useRequireSession();
@@ -123,16 +123,10 @@ export default function ProductDetailClient({ productId }: { productId: string }
   }
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-navy">{product?.name}</h1>
-        <div className="flex items-center gap-2">
-          <button onClick={() => router.push("/products")} className="btn-secondary">
-            <ArrowLeft className="h-4 w-4" />
-            Back to catalog
-          </button>
-          <AppBrand />
-        </div>
       </div>
 
       <form onSubmit={handleSave} className="card flex flex-col gap-4 p-6">
@@ -265,6 +259,7 @@ export default function ProductDetailClient({ productId }: { productId: string }
         )}
       </InfoPanel>
     </div>
+    </DashboardLayout>
   );
 }
 

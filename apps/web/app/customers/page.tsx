@@ -2,15 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Users, ArrowLeft, PlusCircle, AlertCircle, Search, CheckCircle2 } from "lucide-react";
+import { Users, PlusCircle, AlertCircle, Search, CheckCircle2 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
 import type { Customer } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 export default function CustomersListPage() {
   const session = useRequireSession();
@@ -55,6 +54,7 @@ export default function CustomersListPage() {
     : customers;
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -73,14 +73,6 @@ export default function CustomersListPage() {
               Add customer
             </button>
           )}
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -167,6 +159,7 @@ export default function CustomersListPage() {
         />
       )}
     </div>
+    </DashboardLayout>
   );
 }
 

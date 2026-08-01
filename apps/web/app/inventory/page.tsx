@@ -1,24 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   Boxes,
   Search,
   SlidersHorizontal,
-  ArrowLeft,
   AlertCircle,
   CheckCircle2,
   Loader2,
   ChevronLeft,
   ChevronRight,
   Store,
-  ArrowLeftRight,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
 import type {
   Branch,
   InventoryRow,
@@ -26,7 +21,7 @@ import type {
   PaginatedInventory,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 import Modal from "@/components/Modal";
 
 const LOW_STOCK_THRESHOLD = 10;
@@ -41,7 +36,6 @@ const ADJUSTMENT_TYPES: { value: MovementType; label: string }[] = [
 
 export default function InventoryByBranchPage() {
   const session = useRequireSession();
-  const router = useRouter();
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchesLoaded, setBranchesLoaded] = useState(false);
@@ -154,6 +148,7 @@ export default function InventoryByBranchPage() {
   const branchName = branches.find((b) => b.id === branchId)?.name ?? "—";
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -164,20 +159,6 @@ export default function InventoryByBranchPage() {
             <h1 className="text-2xl font-semibold text-navy">Inventory by Branch</h1>
             <p className="text-sm text-muted-text">Stock on hand at {branchName}</p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href="/inventory/lookup" className="btn-secondary">
-            <ArrowLeftRight className="h-4 w-4" />
-            Cross-branch lookup
-          </Link>
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -358,6 +339,7 @@ export default function InventoryByBranchPage() {
         />
       )}
     </div>
+    </DashboardLayout>
   );
 }
 

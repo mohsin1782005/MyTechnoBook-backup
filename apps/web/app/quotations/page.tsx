@@ -10,7 +10,7 @@ import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, QuotationStatus, QuotationWithItems } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 const STATUS_LABELS: Record<"" | QuotationStatus, string> = {
   "": "All statuses",
@@ -105,6 +105,7 @@ export default function QuotationsListPage() {
   }
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -121,14 +122,6 @@ export default function QuotationsListPage() {
             <PlusCircle className="h-4 w-4" />
             New Quotation
           </Link>
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -237,5 +230,6 @@ export default function QuotationsListPage() {
         </table>
       </div>
     </div>
+    </DashboardLayout>
   );
 }

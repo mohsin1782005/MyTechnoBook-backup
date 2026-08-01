@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Users,
@@ -11,9 +9,6 @@ import {
   ReceiptText,
   TrendingUp,
   AlertTriangle,
-  PackageSearch,
-  ShoppingCart,
-  LogOut,
   AlertCircle,
   CheckCircle2,
   Loader2,
@@ -23,13 +18,10 @@ import {
   Store,
   Monitor,
   Plus,
-  Boxes,
-  ArrowLeftRight,
-  FileText,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { clearSession, saveSession } from "@/lib/auth";
+import { saveSession } from "@/lib/auth";
 import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 import type { FeatureKey } from "@/lib/features";
 import type {
@@ -43,7 +35,7 @@ import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
 import LiveClock from "@/components/LiveClock";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 type Tab = "overview" | "branches" | "staff";
 type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
@@ -104,7 +96,6 @@ function rangeForPreset(preset: Preset): { from: string; to: string } | null {
 
 export default function AdminDashboardPage() {
   const session = useRequireSession();
-  const router = useRouter();
 
   const [tab, setTab] = useState<Tab>("overview");
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -319,11 +310,6 @@ export default function AdminDashboardPage() {
     }
   }
 
-  function handleLogout() {
-    clearSession();
-    router.push("/login");
-  }
-
   async function handleSaveCurrency() {
     if (!session) return;
     setIsSavingCurrency(true);
@@ -397,6 +383,7 @@ export default function AdminDashboardPage() {
     summary && summary.transactionCount > 0 ? summary.totalSales / summary.transactionCount : 0;
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -410,44 +397,7 @@ export default function AdminDashboardPage() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <LiveClock />
-          <div className="flex items-center gap-2">
-            <Link href="/pos" className="btn-secondary">
-              <ShoppingCart className="h-4 w-4" />
-              POS
-            </Link>
-            <Link href="/products" className="btn-secondary">
-              <PackageSearch className="h-4 w-4" />
-              Products
-            </Link>
-            <Link href="/inventory" className="btn-secondary">
-              <Boxes className="h-4 w-4" />
-              Inventory
-            </Link>
-            <Link href="/orders" className="btn-secondary">
-              <ReceiptText className="h-4 w-4" />
-              Orders
-            </Link>
-            <Link href="/transfers" className="btn-secondary">
-              <ArrowLeftRight className="h-4 w-4" />
-              Transfers
-            </Link>
-            <Link href="/quotations" className="btn-secondary">
-              <FileText className="h-4 w-4" />
-              Quotations
-            </Link>
-            <Link href="/customers" className="btn-secondary">
-              <Users className="h-4 w-4" />
-              Customers
-            </Link>
-            <button onClick={handleLogout} className="btn-secondary">
-              <LogOut className="h-4 w-4" />
-              Log out
-            </button>
-            <AppBrand />
-          </div>
-        </div>
+        <LiveClock />
       </div>
 
       <div className="flex gap-1 border-b border-zinc-200">
@@ -1023,6 +973,7 @@ export default function AdminDashboardPage() {
         />
       )}
     </div>
+    </DashboardLayout>
   );
 }
 

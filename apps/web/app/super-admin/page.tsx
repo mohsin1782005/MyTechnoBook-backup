@@ -8,16 +8,15 @@ import {
   Search,
   Building2,
   AlertCircle,
-  LogOut,
   ChevronRight,
   ArrowLeft,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { clearSession, dashboardPathForRole } from "@/lib/auth";
+import { dashboardPathForRole } from "@/lib/auth";
 import type { TenantStatus, TenantSummary } from "@/lib/types";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 type StatusFilter = "ALL" | TenantStatus;
 
@@ -95,11 +94,6 @@ export default function AllBusinessesPage() {
     [tenants],
   );
 
-  function handleLogout() {
-    clearSession();
-    router.push("/login");
-  }
-
   if (!session) return null;
 
   // Non-platform admins get a clear refusal rather than the dashboard chrome with an
@@ -128,6 +122,7 @@ export default function AllBusinessesPage() {
   }
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -140,13 +135,6 @@ export default function AllBusinessesPage() {
               {session.user.name} · Platform administrator
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={handleLogout} className="btn-secondary">
-            <LogOut className="h-4 w-4" />
-            Log out
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -264,6 +252,7 @@ export default function AllBusinessesPage() {
         </table>
       </div>
     </div>
+    </DashboardLayout>
   );
 }
 

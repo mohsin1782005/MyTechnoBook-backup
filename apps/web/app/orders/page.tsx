@@ -1,23 +1,20 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   ReceiptText,
   CalendarDays,
   AlertCircle,
-  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Info,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
 import type { Branch, OrderWithItems } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 type Preset = "today" | "yesterday" | "last7" | "last30" | "custom";
 
@@ -59,7 +56,6 @@ function rangeForPreset(preset: Preset): { from: string; to: string } | null {
 
 export default function OrderHistoryPage() {
   const session = useRequireSession();
-  const router = useRouter();
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchesLoaded, setBranchesLoaded] = useState(false);
@@ -136,6 +132,7 @@ export default function OrderHistoryPage() {
   const total = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -148,16 +145,6 @@ export default function OrderHistoryPage() {
               {session.user.name} · {isPinned ? "Your branch" : "All branches"}
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -351,5 +338,6 @@ export default function OrderHistoryPage() {
         )}
       </div>
     </div>
+    </DashboardLayout>
   );
 }

@@ -1,28 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
   Search,
-  ArrowLeft,
   AlertCircle,
-  Boxes,
   PackageSearch,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
 import type { CrossBranchStock, PaginatedProducts, Product } from "@/lib/types";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 const LOW_STOCK_THRESHOLD = 10;
 
 export default function CrossBranchLookupPage() {
   const session = useRequireSession();
-  const router = useRouter();
 
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Product[]>([]);
@@ -97,6 +91,7 @@ export default function CrossBranchLookupPage() {
   if (!session) return null;
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -109,20 +104,6 @@ export default function CrossBranchLookupPage() {
               Check whether another branch has a product in stock
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href="/inventory" className="btn-secondary">
-            <Boxes className="h-4 w-4" />
-            Inventory
-          </Link>
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -236,5 +217,6 @@ export default function CrossBranchLookupPage() {
         </div>
       )}
     </div>
+    </DashboardLayout>
   );
 }

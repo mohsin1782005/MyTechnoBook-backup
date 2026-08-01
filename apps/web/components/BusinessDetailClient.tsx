@@ -19,7 +19,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import type { TenantDetail, TenantStatus } from "@/lib/types";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 function statusBadgeClass(status: TenantStatus) {
   switch (status) {
@@ -140,6 +140,7 @@ export default function BusinessDetailClient({ tenantId }: { tenantId: string })
   const tillCount = tenant.branches.reduce((sum, b) => sum + (b.tills?.length ?? 0), 0);
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -162,13 +163,6 @@ export default function BusinessDetailClient({ tenantId }: { tenantId: string })
               </span>
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => router.push("/super-admin")} className="btn-secondary">
-            <ArrowLeft className="h-4 w-4" />
-            All businesses
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -291,6 +285,7 @@ export default function BusinessDetailClient({ tenantId }: { tenantId: string })
       </div>
 
     </div>
+    </DashboardLayout>
   );
 }
 

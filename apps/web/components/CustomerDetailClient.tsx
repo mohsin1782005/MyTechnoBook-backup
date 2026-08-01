@@ -26,7 +26,7 @@ import type {
   RealPaymentMethod,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 type Tab = "ledger" | "loyalty" | "giftcards";
 
@@ -145,6 +145,7 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
   const availableCredit = Math.max(0, creditLimit - Math.max(0, balance));
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -158,13 +159,6 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
               {customer.idNumber && ` · ${customer.idNumber}`}
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => router.push("/customers")} className="btn-secondary">
-            <ArrowLeft className="h-4 w-4" />
-            Customers
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -224,6 +218,7 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
       )}
       {tab === "giftcards" && <GiftCardsTab giftCards={giftCards} isLoaded={giftCardsLoaded} />}
     </div>
+    </DashboardLayout>
   );
 }
 

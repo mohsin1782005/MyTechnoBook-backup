@@ -2,19 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, Search, PackageSearch, AlertCircle, ChevronLeft, ChevronRight, UploadCloud } from "lucide-react";
+import { Search, PackageSearch, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
 import type { PaginatedProducts, Product } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 export default function ProductCatalogPage() {
   const session = useRequireSession();
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [total, setTotal] = useState(0);
@@ -102,6 +99,7 @@ export default function ProductCatalogPage() {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -114,22 +112,6 @@ export default function ProductCatalogPage() {
               {session.user.tenantId ? "Products for your business" : ""}
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {session.user.role === "ADMIN" && (
-            <Link href="/products/import" className="btn-secondary">
-              <UploadCloud className="h-4 w-4" />
-              Import CSV
-            </Link>
-          )}
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -254,5 +236,6 @@ export default function ProductCatalogPage() {
         </div>
       )}
     </div>
+    </DashboardLayout>
   );
 }

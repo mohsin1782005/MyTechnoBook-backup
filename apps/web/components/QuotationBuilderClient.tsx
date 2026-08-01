@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -10,14 +9,12 @@ import {
   Minus,
   Trash2,
   AlertCircle,
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   ShoppingCart,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
 import type {
   Branch,
   Customer,
@@ -28,7 +25,7 @@ import type {
 } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
-import AppBrand from "@/components/AppBrand";
+import DashboardLayout from "@/components/DashboardLayout";
 
 interface CartLine {
   product: Product;
@@ -262,6 +259,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
   const canConvert = quotation && (quotation.status === "DRAFT" || quotation.status === "SENT");
 
   return (
+    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -276,22 +274,6 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
               {isViewMode ? "Review or convert this quotation to a sale" : "Build a quote for a customer"}
             </p>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {(session.user.role === "ADMIN" || session.user.role === "MANAGER") && (
-            <Link href="/quotations" className="btn-secondary">
-              <ArrowLeft className="h-4 w-4" />
-              Quotations
-            </Link>
-          )}
-          <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
-          </button>
-          <AppBrand />
         </div>
       </div>
 
@@ -608,5 +590,6 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
         </div>
       )}
     </div>
+    </DashboardLayout>
   );
 }
