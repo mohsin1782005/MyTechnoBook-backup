@@ -12,6 +12,7 @@ import {
   ReceiptText,
   FileText,
   ClipboardList,
+  Undo2,
   PackageSearch,
   Boxes,
   UploadCloud,
@@ -77,6 +78,10 @@ export default function Sidebar({ session }: { session: StoredSession }) {
             links: [
               { href: "/orders", label: "Order History", icon: ReceiptText },
               { href: "/quotations", label: "Quotations", icon: FileText },
+              // Returns is ADMIN/MANAGER-only on the backend - a cashier would just 403.
+              ...(role === "ADMIN" || role === "MANAGER"
+                ? [{ href: "/returns", label: "Returns", icon: Undo2 }]
+                : []),
             ],
           },
           {

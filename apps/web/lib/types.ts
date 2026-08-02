@@ -201,6 +201,31 @@ export interface PurchaseOrderWithItems {
   }[];
 }
 
+export type ReturnStatus = "PENDING" | "APPROVED" | "REJECTED" | "COMPLETED";
+
+export interface ReturnWithItems {
+  id: string;
+  tenantId: string;
+  orderId: string;
+  branchId: string;
+  reason: string;
+  status: ReturnStatus;
+  totalAmount: string;
+  processedBy: string;
+  createdAt: string;
+  order: Order | null;
+  branch: Branch | null;
+  items: {
+    id: string;
+    productId: string;
+    quantity: number;
+    unitPrice: string;
+    subtotal: string;
+    restocked: boolean;
+    product: Product | null;
+  }[];
+}
+
 export interface SupplierLedgerEntry {
   id: string;
   direction: "DEBIT" | "CREDIT";
