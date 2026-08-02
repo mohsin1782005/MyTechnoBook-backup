@@ -280,4 +280,7 @@ export interface Order {
   paymentMethod: RealPaymentMethod;
   totalAmount: string;
   createdAt: string;
+  voidedAt?: string | null;
+  voidedBy?: string | null;
+  voidReason?: string | null;
 }

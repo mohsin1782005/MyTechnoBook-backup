@@ -1,6 +1,14 @@
-import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
+
+type PrismaTx = Prisma.TransactionClient;
 
 @Injectable()
 export class GiftCardsService {
@@ -22,7 +30,9 @@ export class GiftCardsService {
       where: { tenantId_code: { tenantId, code } },
     });
     if (existing) {
-      throw new ConflictException('A gift card with this code already exists for this tenant');
+      throw new ConflictException(
+        'A gift card with this code already exists for this tenant',
+      );
     }
 
     return this.prisma.giftCard.create({
@@ -55,7 +65,9 @@ export class GiftCardsService {
   }
 
   async getGiftCardByCode(tenantId: string, code: string) {
-    const card = await this.prisma.giftCard.findUnique({ where: { tenantId_code: { tenantId, code } } });
+    const card = await this.prisma.giftCard.findUnique({
+      where: { tenantId_code: { tenantId, code } },
+    });
     if (!card) {
       throw new NotFoundException('Gift card not found');
     }
@@ -70,7 +82,13 @@ export class GiftCardsService {
     });
   }
 
-  async redeem(tenantId: string, id: string, amount: number, createdBy: string, orderId?: string) {
+  async redeem(
+    tenantId: string,
+    id: string,
+    amount: number,
+    createdBy: string,
+    orderId?: string,
+  ) {
     if (amount <= 0) {
       throw new BadRequestException('Amount must be greater than zero');
     }
@@ -78,7 +96,9 @@ export class GiftCardsService {
     const card = await this.getCardOrThrow(tenantId, id);
 
     if (card.status !== 'ACTIVE') {
-      throw new BadRequestException(`Gift card is ${card.status.toLowerCase()}, cannot redeem`);
+      throw new BadRequestException(
+        `Gift card is ${card.status.toLowerCase()}, cannot redeem`,
+      );
     }
 
     if (card.expiryDate && card.expiryDate < new Date()) {
@@ -118,11 +138,59 @@ export class GiftCardsService {
     }, TRANSACTION_OPTIONS);
   }
 
+  // Reverses every gift-card redemption tied to a voided order - append-only, same as
+  // redeem(): a new transaction crediting the amount back, never editing the original.
+  // Runs inside the caller's void transaction so it can never partially apply.
+  async reverseRedemptionsForOrder(
+    tenantId: string,
+    orderId: string,
+    createdBy: string,
+    tx: PrismaTx,
+  ) {
+    const redemptions = await tx.giftCardTransaction.findMany({
+      where: { tenantId, orderId },
+    });
+
+    for (const redemption of redemptions) {
+      const card = await tx.giftCard.findFirst({
+        where: { id: redemption.giftCardId, tenantId },
+      });
+      if (!card) continue;
+
+      const amount = Number(redemption.amount);
+      const balanceAfter = Number(card.currentBalance) + amount;
+
+      await tx.giftCardTransaction.create({
+        data: {
+          tenantId,
+          giftCardId: card.id,
+          orderId,
+          amount: -amount,
+          balanceAfter,
+          createdBy,
+        },
+      });
+
+      await tx.giftCard.update({
+        where: { id: card.id },
+        data: {
+          currentBalance: balanceAfter,
+          // A card that fully redeemed out (REDEEMED) is reactivated once its balance
+          // is restored; a manually CANCELLED card is left alone - voiding the sale
+          // doesn't un-cancel a card someone deliberately cancelled.
+          ...(card.status === 'REDEEMED' && { status: 'ACTIVE' }),
+        },
+      });
+    }
+  }
+
   async cancelGiftCard(tenantId: string, id: string) {
     const card = await this.getCardOrThrow(tenantId, id);
 
     if (card.status !== 'ACTIVE') {
-      throw new BadRequestException(`Gift card is already ${card.status.toLowerCase()}, cannot cancel`);
+      throw new BadRequestException(
+        `Gift card is already ${card.status.toLowerCase()}, cannot cancel`,
+      );
     }
 
     return this.prisma.giftCard.update({
@@ -132,7 +200,9 @@ export class GiftCardsService {
   }
 
   private async getCardOrThrow(tenantId: string, id: string) {
-    const card = await this.prisma.giftCard.findFirst({ where: { id, tenantId } });
+    const card = await this.prisma.giftCard.findFirst({
+      where: { id, tenantId },
+    });
     if (!card) {
       throw new NotFoundException('Gift card not found');
     }

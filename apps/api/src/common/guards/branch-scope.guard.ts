@@ -87,6 +87,12 @@ const OWNED_WRITE_ROUTES: {
     fields: ['branchId'],
     label: 'fixed asset',
   },
+  {
+    pattern: /^\/orders\/([^/]+)\/void$/,
+    model: 'order',
+    fields: ['branchId'],
+    label: 'order',
+  },
 ];
 
 function collectBranchIds(source: unknown): FoundBranch[] {
@@ -138,13 +144,17 @@ export class BranchScopeGuard implements CanActivate {
       }
       const plain = all.filter((f) => f.key === 'branchId');
       if (plain.some((f) => f.value !== assigned)) {
-        throw new ForbiddenException('You can only access data for your own branch');
+        throw new ForbiddenException(
+          'You can only access data for your own branch',
+        );
       }
       return true;
     }
 
     if (all.some((f) => f.value !== assigned)) {
-      throw new ForbiddenException('You can only access data for your own branch');
+      throw new ForbiddenException(
+        'You can only access data for your own branch',
+      );
     }
 
     if (request.method !== 'GET') {

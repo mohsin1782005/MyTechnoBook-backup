@@ -1,8 +1,14 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { CustomersService } from '../customers/customers.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
+import { GiftCardsService } from '../gift-cards/gift-cards.service';
+import { AuthService } from '../auth/auth.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
@@ -19,6 +25,8 @@ export class OrdersService {
     private accountingService: AccountingService,
     private customersService: CustomersService,
     private loyaltyService: LoyaltyService,
+    private giftCardsService: GiftCardsService,
+    private authService: AuthService,
   ) {}
 
   async createOrder(
@@ -37,11 +45,19 @@ export class OrdersService {
     awardLoyaltyPoints?: boolean,
   ) {
     if (paymentMethod === 'CREDIT' && !customerId) {
-      throw new BadRequestException('A customerId is required for credit sales');
+      throw new BadRequestException(
+        'A customerId is required for credit sales',
+      );
     }
 
-    if (loyaltyPointsRedeemed !== undefined && loyaltyPointsRedeemed > 0 && !customerId) {
-      throw new BadRequestException('A customerId is required to redeem loyalty points');
+    if (
+      loyaltyPointsRedeemed !== undefined &&
+      loyaltyPointsRedeemed > 0 &&
+      !customerId
+    ) {
+      throw new BadRequestException(
+        'A customerId is required to redeem loyalty points',
+      );
     }
 
     const totalAmount = items.reduce(
@@ -49,8 +65,13 @@ export class OrdersService {
       0,
     );
 
-    if (giftCardAmount !== undefined && (giftCardAmount < 0 || giftCardAmount > totalAmount)) {
-      throw new BadRequestException('giftCardAmount must be between 0 and the order total');
+    if (
+      giftCardAmount !== undefined &&
+      (giftCardAmount < 0 || giftCardAmount > totalAmount)
+    ) {
+      throw new BadRequestException(
+        'giftCardAmount must be between 0 and the order total',
+      );
     }
 
     // Off means fully dormant - redemption/discount sources that change what's owed
@@ -60,15 +81,20 @@ export class OrdersService {
       where: { id: tenantId },
       select: { enabledFeatures: true },
     });
-    const features = (tenant?.enabledFeatures as Record<string, boolean> | null) ?? {};
+    const features =
+      (tenant?.enabledFeatures as Record<string, boolean> | null) ?? {};
     const loyaltyEnabled = features.loyalty !== false;
     const giftCardsEnabled = features.giftCards !== false;
 
     if (giftCardAmount && giftCardAmount > 0 && !giftCardsEnabled) {
-      throw new BadRequestException('Gift cards are turned off for this business');
+      throw new BadRequestException(
+        'Gift cards are turned off for this business',
+      );
     }
     if (loyaltyPointsRedeemed && loyaltyPointsRedeemed > 0 && !loyaltyEnabled) {
-      throw new BadRequestException('Loyalty points are turned off for this business');
+      throw new BadRequestException(
+        'Loyalty points are turned off for this business',
+      );
     }
 
     const order = await this.prisma.$transaction(async (tx) => {
@@ -195,7 +221,10 @@ export class OrdersService {
         );
         // Rounds to cents so a redemption whose computed value is a hair over the
         // remaining total (floating point) isn't rejected for fractions of a cent.
-        if (Math.round(valueRedeemed * 100) > Math.round(remainingAfterGiftCard * 100)) {
+        if (
+          Math.round(valueRedeemed * 100) >
+          Math.round(remainingAfterGiftCard * 100)
+        ) {
           throw new BadRequestException(
             `Redeeming ${loyaltyPointsRedeemed} points is worth more than the amount still owed on this sale`,
           );
@@ -204,7 +233,11 @@ export class OrdersService {
       }
 
       if (customerId && loyaltyEnabled && awardLoyaltyPoints !== false) {
-        const earnedPoints = await this.loyaltyService.calculateEarnedPoints(tenantId, totalAmount, tx);
+        const earnedPoints = await this.loyaltyService.calculateEarnedPoints(
+          tenantId,
+          totalAmount,
+          tx,
+        );
         if (earnedPoints > 0) {
           await this.loyaltyService.earnPoints(
             tenantId,
@@ -223,16 +256,33 @@ export class OrdersService {
       // tender's account is never overstated by money that never actually arrived
       // through it - gift card and loyalty portions are parked in their own clearing
       // accounts instead. Revenue is still credited exactly once, for the full sale.
-      const remainderAmount = totalAmount - (giftCardAmount ?? 0) - loyaltyValueRedeemed;
-      const debitLines: { accountCode: string; direction: 'DEBIT'; amount: number }[] = [];
+      const remainderAmount =
+        totalAmount - (giftCardAmount ?? 0) - loyaltyValueRedeemed;
+      const debitLines: {
+        accountCode: string;
+        direction: 'DEBIT';
+        amount: number;
+      }[] = [];
       if (remainderAmount > 0) {
-        debitLines.push({ accountCode: debitAccountCode, direction: 'DEBIT', amount: remainderAmount });
+        debitLines.push({
+          accountCode: debitAccountCode,
+          direction: 'DEBIT',
+          amount: remainderAmount,
+        });
       }
       if (giftCardAmount && giftCardAmount > 0) {
-        debitLines.push({ accountCode: '2020', direction: 'DEBIT', amount: giftCardAmount });
+        debitLines.push({
+          accountCode: '2020',
+          direction: 'DEBIT',
+          amount: giftCardAmount,
+        });
       }
       if (loyaltyValueRedeemed > 0) {
-        debitLines.push({ accountCode: '2030', direction: 'DEBIT', amount: loyaltyValueRedeemed });
+        debitLines.push({
+          accountCode: '2030',
+          direction: 'DEBIT',
+          amount: loyaltyValueRedeemed,
+        });
       }
 
       await this.accountingService.createJournalEntry(
@@ -254,6 +304,187 @@ export class OrdersService {
     return order;
   }
 
+  // Voids a completed sale: restocks inventory, posts a reversing journal entry,
+  // and unwinds every ledger side-effect the original sale created (customer credit,
+  // loyalty earn/redeem, gift-card redemption) - all append-only, mirroring the same
+  // pattern Returns already uses, rather than editing or deleting the original rows.
+  // Requires step-up password re-verification, enforced here (not trusted from the
+  // frontend), before any of it runs.
+  async voidOrder(
+    tenantId: string,
+    orderId: string,
+    performedBy: string,
+    performedByEmail: string,
+    password: string,
+    reason?: string,
+  ) {
+    // BadRequestException (400), not Unauthorized (401): the caller's JWT session is
+    // still perfectly valid here - only the re-typed password was wrong. The frontend's
+    // apiFetch treats every 401 as "session expired" and force-logs the user out, which
+    // would be exactly the wrong reaction to a mistyped confirmation password.
+    const passwordValid = await this.authService.verifyPassword(
+      performedByEmail,
+      password,
+    );
+    if (!passwordValid) {
+      throw new BadRequestException('Password is incorrect');
+    }
+
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, tenantId },
+      include: { items: true, returns: true },
+    });
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+    if (order.status === 'VOIDED') {
+      throw new BadRequestException('This order has already been voided');
+    }
+    // A return already restocks and reverses its own portion of the sale - voiding on
+    // top of that would double-reverse the same items/ledger entries. Blocked rather
+    // than partially handled; a fully rejected-only return history is harmless.
+    if (order.returns.some((r) => r.status !== 'REJECTED')) {
+      throw new BadRequestException(
+        'This order has an associated return and cannot be voided directly',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      for (const item of order.items) {
+        const existing = await tx.branchInventory.findUnique({
+          where: {
+            branchId_productId: {
+              branchId: order.branchId,
+              productId: item.productId,
+            },
+          },
+        });
+
+        if (existing) {
+          await tx.branchInventory.update({
+            where: {
+              branchId_productId: {
+                branchId: order.branchId,
+                productId: item.productId,
+              },
+            },
+            data: { quantity: { increment: item.quantity } },
+          });
+        } else {
+          await tx.branchInventory.create({
+            data: {
+              tenantId,
+              branchId: order.branchId,
+              productId: item.productId,
+              quantity: item.quantity,
+            },
+          });
+        }
+
+        await tx.inventoryMovement.create({
+          data: {
+            tenantId,
+            branchId: order.branchId,
+            productId: item.productId,
+            movementType: 'VOID',
+            quantity: item.quantity,
+            referenceId: order.id,
+            createdBy: performedBy,
+          },
+        });
+      }
+
+      // Reversing entry: same accounts as the original sale, direction flipped -
+      // standard bookkeeping practice, and it keeps the original entry untouched.
+      const originalEntry = await tx.journalEntry.findFirst({
+        where: { tenantId, referenceType: 'ORDER', referenceId: order.id },
+        include: { lines: { include: { account: true } } },
+      });
+      if (originalEntry) {
+        const flippedLines = originalEntry.lines.map((line) => ({
+          accountCode: line.account.code,
+          direction:
+            line.direction === 'DEBIT'
+              ? ('CREDIT' as const)
+              : ('DEBIT' as const),
+          amount: Number(line.amount),
+        }));
+        await this.accountingService.createJournalEntry(
+          tenantId,
+          'ORDER_VOID',
+          order.id,
+          `Void of order ${order.id}`,
+          performedBy,
+          flippedLines,
+          tx,
+        );
+      }
+
+      if (order.paymentMethod === 'CREDIT' && order.customerId) {
+        await this.customersService.recordCreditRefund(
+          tenantId,
+          order.customerId,
+          Number(order.totalAmount),
+          performedBy,
+          order.id,
+          'Order voided',
+          tx,
+        );
+      }
+
+      const loyaltyTxns = await tx.loyaltyTransaction.findMany({
+        where: { tenantId, orderId: order.id },
+      });
+      for (const loyaltyTxn of loyaltyTxns) {
+        const account = await tx.loyaltyAccount.findUnique({
+          where: { id: loyaltyTxn.loyaltyAccountId },
+        });
+        if (!account) continue;
+
+        if (loyaltyTxn.points > 0) {
+          // Was an earn - reverse it by redeeming the same points back out. Fails
+          // (and rolls back the whole void) if the customer already spent them
+          // elsewhere, since there'd be nothing left to take back.
+          await this.loyaltyService.redeemPoints(
+            tenantId,
+            account.customerId,
+            loyaltyTxn.points,
+            `Reversed - order ${order.id} voided`,
+            order.id,
+            tx,
+          );
+        } else if (loyaltyTxn.points < 0) {
+          // Was a redemption - give the points back.
+          await this.loyaltyService.earnPoints(
+            tenantId,
+            account.customerId,
+            -loyaltyTxn.points,
+            `Reversed - order ${order.id} voided`,
+            order.id,
+            tx,
+          );
+        }
+      }
+
+      await this.giftCardsService.reverseRedemptionsForOrder(
+        tenantId,
+        order.id,
+        performedBy,
+        tx,
+      );
+
+      return tx.order.update({
+        where: { id: order.id },
+        data: {
+          status: 'VOIDED',
+          voidedAt: new Date(),
+          voidedBy: performedBy,
+          voidReason: reason,
+        },
+      });
+    }, TRANSACTION_OPTIONS);
+  }
+
   async getOrders(
     tenantId: string,
     branchId?: string,
@@ -264,12 +495,13 @@ export class OrdersService {
       where: {
         tenantId,
         ...(branchId && { branchId }),
-        ...(fromDate && toDate && {
-          createdAt: {
-            gte: new Date(fromDate),
-            lte: new Date(toDate),
-          },
-        }),
+        ...(fromDate &&
+          toDate && {
+            createdAt: {
+              gte: new Date(fromDate),
+              lte: new Date(toDate),
+            },
+          }),
       },
       include: { items: { include: { product: true } } },
       orderBy: { createdAt: 'desc' },
@@ -292,15 +524,16 @@ export class OrdersService {
       },
     });
 
-    const total = orders.reduce(
-      (sum, o) => sum + Number(o.totalAmount),
-      0,
-    );
+    const total = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
 
-    const byPaymentMethod = orders.reduce((acc, o) => {
-      acc[o.paymentMethod] = (acc[o.paymentMethod] || 0) + Number(o.totalAmount);
-      return acc;
-    }, {} as Record<string, number>);
+    const byPaymentMethod = orders.reduce(
+      (acc, o) => {
+        acc[o.paymentMethod] =
+          (acc[o.paymentMethod] || 0) + Number(o.totalAmount);
+        return acc;
+      },
+      {} as Record<string, number>,
+    );
 
     return {
       totalSales: total,
@@ -313,7 +546,12 @@ export class OrdersService {
   // this aggregates in the database (aggregate + groupBy) rather than fetching every
   // matching row and reducing in Node - a custom range could span far more orders than
   // "today" ever would, so this stays cheap regardless of how wide the range is.
-  async getSalesSummary(tenantId: string, branchId?: string, fromDate?: string, toDate?: string) {
+  async getSalesSummary(
+    tenantId: string,
+    branchId?: string,
+    fromDate?: string,
+    toDate?: string,
+  ) {
     const where = {
       tenantId,
       status: 'COMPLETED' as const,
@@ -328,8 +566,16 @@ export class OrdersService {
     };
 
     const [aggregate, byMethod] = await Promise.all([
-      this.prisma.order.aggregate({ where, _sum: { totalAmount: true }, _count: true }),
-      this.prisma.order.groupBy({ by: ['paymentMethod'], where, _sum: { totalAmount: true } }),
+      this.prisma.order.aggregate({
+        where,
+        _sum: { totalAmount: true },
+        _count: true,
+      }),
+      this.prisma.order.groupBy({
+        by: ['paymentMethod'],
+        where,
+        _sum: { totalAmount: true },
+      }),
     ]);
 
     return {

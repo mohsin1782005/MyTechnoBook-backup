@@ -1,4 +1,8 @@
-import { Injectable, UnauthorizedException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  ConflictException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { createClient } from '@supabase/supabase-js';
@@ -66,6 +70,19 @@ export class AuthService {
     };
   }
 
+  // Step-up re-verification for a privileged action already authenticated by the
+  // caller's JWT (e.g. voiding an order) - proves the person acting right now still
+  // knows the password, rather than trusting a token that could be left open at an
+  // unattended till. Backend-enforced: it re-checks with Supabase directly, so a
+  // caller can't just skip a frontend prompt and post the void anyway.
+  async verifyPassword(email: string, password: string): Promise<boolean> {
+    const { error, data } = await this.supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    return !error && !!data.user;
+  }
+
   async register(
     businessName: string,
     subdomain: string,
@@ -93,8 +110,10 @@ export class AuthService {
     }
 
     const code = currency?.trim().toUpperCase();
-    const known = (Intl as any).supportedValuesOf?.('currency') as string[] | undefined;
-    const validCurrency = code && (!known || known.includes(code)) ? code : 'USD';
+    const known = (Intl as any).supportedValuesOf?.('currency') as
+      string[] | undefined;
+    const validCurrency =
+      code && (!known || known.includes(code)) ? code : 'USD';
 
     const tenant = await this.prisma.tenant.create({
       data: {

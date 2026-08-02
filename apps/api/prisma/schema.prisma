@@ -40,6 +40,7 @@ enum MovementType {
   RETURN
   TRANSFER_IN
   TRANSFER_OUT
+  VOID
 }
 
 enum LedgerDirection {
@@ -116,6 +117,7 @@ enum JournalReferenceType {
   RETURN
   DEPRECIATION
   RECURRING_TRANSACTION
+  ORDER_VOID
 }
 enum AccountType {
   ASSET
@@ -179,6 +181,7 @@ model User {
   tenant Tenant? @relation(fields: [tenantId], references: [id])
   branch Branch? @relation(fields: [branchId], references: [id])
   orders Order[]
+  ordersVoided Order[] @relation("OrderVoidedBy")
 
   ledgerEntriesCreated         CustomerLedgerEntry[]
   transfersInitiated           StockTransfer[] @relation("TransferInitiator")
@@ -312,14 +315,18 @@ model Order {
   paymentMethod PaymentMethod
   totalAmount   Decimal       @db.Decimal(12, 2)
   createdAt     DateTime      @default(now())
+  voidedAt      DateTime?
+  voidedBy      String?
+  voidReason    String?
 
-  tenant   Tenant      @relation(fields: [tenantId], references: [id])
-  branch   Branch      @relation(fields: [branchId], references: [id])
-  till     Till        @relation(fields: [tillId], references: [id])
-  cashier  User        @relation(fields: [cashierId], references: [id])
-  customer Customer?   @relation(fields: [customerId], references: [id])
-  items    OrderItem[]
-  returns  Return[]
+  tenant     Tenant      @relation(fields: [tenantId], references: [id])
+  branch     Branch      @relation(fields: [branchId], references: [id])
+  till       Till        @relation(fields: [tillId], references: [id])
+  cashier    User        @relation(fields: [cashierId], references: [id])
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  voidedByUser User?     @relation("OrderVoidedBy", fields: [voidedBy], references: [id])
+  items      OrderItem[]
+  returns    Return[]
 
   ledgerEntries      CustomerLedgerEntry[]
   giftCardTxns       GiftCardTransaction[]

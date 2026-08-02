@@ -5,5 +5,6 @@ import { GiftCardsService } from './gift-cards.service';
 @Module({
   controllers: [GiftCardsController],
   providers: [GiftCardsService],
+  exports: [GiftCardsService],
 })
 export class GiftCardsModule {}

@@ -8,13 +8,15 @@ import {
   ChevronDown,
   ChevronRight,
   Info,
+  Ban,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import type { Branch, OrderWithItems } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
+import Modal from "@/components/Modal";
 
 type Preset = "today" | "yesterday" | "last7" | "last30" | "custom";
 
@@ -71,6 +73,15 @@ export default function OrderHistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
+  // "Void/reversal authority" - the backend rejects this from anyone else too, this
+  // just avoids showing a cashier a button that would 403.
+  const canVoid = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  const [voidTarget, setVoidTarget] = useState<OrderWithItems | null>(null);
+  const [voidPassword, setVoidPassword] = useState("");
+  const [voidReason, setVoidReason] = useState("");
+  const [isVoiding, setIsVoiding] = useState(false);
+  const [voidError, setVoidError] = useState<string | null>(null);
+
   // Managers and cashiers are pinned to their branch by the API, so they get no picker.
   const isPinned = Boolean(session?.user.branchId);
   const canChooseBranch = !isPinned;
@@ -116,6 +127,35 @@ export default function OrderHistoryPage() {
       await load();
     })();
   }, [session, branchesLoaded, load]);
+
+  function openVoidModal(order: OrderWithItems) {
+    setVoidTarget(order);
+    setVoidPassword("");
+    setVoidReason("");
+    setVoidError(null);
+  }
+
+  function closeVoidModal() {
+    setVoidTarget(null);
+  }
+
+  async function handleConfirmVoid() {
+    if (!voidTarget) return;
+    setIsVoiding(true);
+    setVoidError(null);
+    try {
+      await apiFetch(`/orders/${voidTarget.id}/void`, {
+        method: "POST",
+        body: JSON.stringify({ password: voidPassword, reason: voidReason || undefined }),
+      });
+      setVoidTarget(null);
+      await load();
+    } catch (e) {
+      setVoidError(e instanceof ApiError ? e.message : "This order could not be voided.");
+    } finally {
+      setIsVoiding(false);
+    }
+  }
 
   function handlePresetChange(next: Preset) {
     setPreset(next);
@@ -289,7 +329,8 @@ export default function OrderHistoryPage() {
                         {new Date(o.createdAt).toLocaleString()}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="badge-neutral">{o.paymentMethod}</span>
+                        <span className="badge-neutral">{o.paymentMethod}</span>{" "}
+                        {o.status === "VOIDED" && <span className="badge-error">Voided</span>}
                       </td>
                       <td className="px-4 py-3 text-muted-text">{itemCount}</td>
                       <td className="px-4 py-3 text-right font-medium text-navy">
@@ -319,6 +360,25 @@ export default function OrderHistoryPage() {
                               </div>
                             ))}
                           </div>
+                          {o.status === "VOIDED" && o.voidReason && (
+                            <p className="mt-3 text-xs text-muted-text">
+                              Void reason: {o.voidReason}
+                            </p>
+                          )}
+                          {canVoid && o.status !== "VOIDED" && (
+                            <div className="mt-3 flex justify-end">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openVoidModal(o);
+                                }}
+                                className="btn-danger !px-3 !py-1.5 text-xs"
+                              >
+                                <Ban className="h-3.5 w-3.5" />
+                                Void this sale
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}
@@ -338,6 +398,64 @@ export default function OrderHistoryPage() {
         )}
       </div>
     </div>
+
+    {voidTarget && (
+      <Modal title="Void this sale" onClose={closeVoidModal}>
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-dark-text">
+            This reverses order <span className="font-medium">#{voidTarget.id.slice(0, 8)}</span>{" "}
+            ({formatCurrency(voidTarget.totalAmount)}) - restocking its items, reversing its
+            accounting entries, and undoing any credit, loyalty, or gift-card effects. This
+            cannot be undone.
+          </p>
+
+          {voidError && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {voidError}
+            </p>
+          )}
+
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">
+              Confirm your password to continue
+            </span>
+            <input
+              type="password"
+              autoFocus
+              value={voidPassword}
+              onChange={(e) => setVoidPassword(e.target.value)}
+              className="input"
+              placeholder="Your account password"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">Reason (optional)</span>
+            <input
+              type="text"
+              value={voidReason}
+              onChange={(e) => setVoidReason(e.target.value)}
+              className="input"
+              placeholder="e.g. Customer changed their mind"
+            />
+          </label>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button onClick={closeVoidModal} className="btn-secondary">
+              Cancel
+            </button>
+            <button
+              onClick={handleConfirmVoid}
+              disabled={isVoiding || !voidPassword}
+              className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isVoiding ? "Voiding..." : "Void sale"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    )}
     </DashboardLayout>
   );
 }

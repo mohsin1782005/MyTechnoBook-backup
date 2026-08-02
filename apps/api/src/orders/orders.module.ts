@@ -4,9 +4,17 @@ import { OrdersService } from './orders.service';
 import { AccountingModule } from '../accounting/accounting.module';
 import { CustomersModule } from '../customers/customers.module';
 import { LoyaltyModule } from '../loyalty/loyalty.module';
+import { GiftCardsModule } from '../gift-cards/gift-cards.module';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
-  imports: [AccountingModule, CustomersModule, LoyaltyModule],
+  imports: [
+    AccountingModule,
+    CustomersModule,
+    LoyaltyModule,
+    GiftCardsModule,
+    AuthModule,
+  ],
   controllers: [OrdersController],
   providers: [OrdersService],
 })

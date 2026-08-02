@@ -1,4 +1,12 @@
-import { Controller, Post, Get, Body, Query, Request } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  Query,
+  Param,
+  Request,
+} from '@nestjs/common';
 import { OrdersService } from './orders.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
@@ -10,7 +18,8 @@ export class OrdersController {
   @Roles('CASHIER', 'ADMIN', 'MANAGER')
   async createOrder(
     @Request() req: any,
-    @Body() body: {
+    @Body()
+    body: {
       branchId: string;
       tillId: string;
       paymentMethod: string;
@@ -32,6 +41,25 @@ export class OrdersController {
       body.giftCardAmount,
       body.loyaltyPointsRedeemed,
       body.awardLoyaltyPoints,
+    );
+  }
+
+  // "Void/reversal authority" - deliberately not CASHIER. BranchScopeGuard still pins
+  // a MANAGER to voiding only their own branch's orders via the owned-write-route table.
+  @Post(':id/void')
+  @Roles('ADMIN', 'MANAGER')
+  async voidOrder(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { password: string; reason?: string },
+  ) {
+    return this.ordersService.voidOrder(
+      req.user.tenantId,
+      id,
+      req.user.id,
+      req.user.email,
+      body.password,
+      body.reason,
     );
   }
 
@@ -71,6 +99,11 @@ export class OrdersController {
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ) {
-    return this.ordersService.getSalesSummary(req.user.tenantId, branchId, fromDate, toDate);
+    return this.ordersService.getSalesSummary(
+      req.user.tenantId,
+      branchId,
+      fromDate,
+      toDate,
+    );
   }
 }
