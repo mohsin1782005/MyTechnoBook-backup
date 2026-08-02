@@ -13,6 +13,7 @@ import {
   FileText,
   ClipboardList,
   Undo2,
+  Gift,
   PackageSearch,
   Boxes,
   UploadCloud,
@@ -22,6 +23,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { clearSession, dashboardPathForRole, type StoredSession } from "@/lib/auth";
+import { isFeatureEnabled } from "@/lib/features";
 
 interface NavLink {
   href: string;
@@ -81,6 +83,11 @@ export default function Sidebar({ session }: { session: StoredSession }) {
               // Returns is ADMIN/MANAGER-only on the backend - a cashier would just 403.
               ...(role === "ADMIN" || role === "MANAGER"
                 ? [{ href: "/returns", label: "Returns", icon: Undo2 }]
+                : []),
+              // Gift Cards is CASHIER-accessible (view/redeem) unlike Returns above -
+              // only hidden when the tenant has turned the feature off entirely.
+              ...(isFeatureEnabled("giftCards")
+                ? [{ href: "/gift-cards", label: "Gift Cards", icon: Gift }]
                 : []),
             ],
           },

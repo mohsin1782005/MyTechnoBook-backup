@@ -259,12 +259,27 @@ export interface LoyaltyTransaction {
 
 export type RealPaymentMethod = "CASH" | "CARD" | "BANK" | "CREDIT";
 
+export type GiftCardStatus = "ACTIVE" | "REDEEMED" | "EXPIRED" | "CANCELLED";
+
 export interface GiftCard {
   id: string;
   code: string;
+  customerId?: string | null;
+  initialValue?: string;
   currentBalance: string;
-  status: "ACTIVE" | "REDEEMED" | "EXPIRED" | "CANCELLED";
+  status: GiftCardStatus;
   expiryDate: string | null;
+  createdAt?: string;
+}
+
+export interface GiftCardTransaction {
+  id: string;
+  giftCardId: string;
+  orderId: string | null;
+  amount: string;
+  balanceAfter: string;
+  createdBy: string;
+  createdAt: string;
 }
 
 export interface StaffMember {
