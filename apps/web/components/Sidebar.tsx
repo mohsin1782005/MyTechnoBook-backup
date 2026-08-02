@@ -11,6 +11,7 @@ import {
   ArrowLeftRight,
   ReceiptText,
   FileText,
+  ClipboardList,
   PackageSearch,
   Boxes,
   UploadCloud,
@@ -98,9 +99,13 @@ export default function Sidebar({ session }: { session: StoredSession }) {
       : [
           { href: "/transfers", label: "Stock Transfers", icon: ArrowLeftRight },
           { href: "/customers", label: "Customers", icon: Users },
-          // Suppliers is ADMIN/MANAGER-only on the backend - a cashier would just 403.
+          // Suppliers/Purchase Orders are ADMIN/MANAGER-only on the backend - a cashier
+          // would just 403.
           ...(role === "ADMIN" || role === "MANAGER"
-            ? [{ href: "/suppliers", label: "Suppliers", icon: Truck }]
+            ? [
+                { href: "/suppliers", label: "Suppliers", icon: Truck },
+                { href: "/purchase-orders", label: "Purchase Orders", icon: ClipboardList },
+              ]
             : []),
         ];
 

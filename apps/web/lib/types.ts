@@ -178,6 +178,29 @@ export interface SupplierDetail extends Supplier {
   currentBalance: string | number;
 }
 
+export type PurchaseOrderStatus = "DRAFT" | "SENT" | "RECEIVED" | "CANCELLED";
+
+export interface PurchaseOrderWithItems {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  supplierId: string;
+  status: PurchaseOrderStatus;
+  totalAmount: string;
+  createdBy: string;
+  createdAt: string;
+  branch: Branch | null;
+  supplier: Supplier | null;
+  items: {
+    id: string;
+    productId: string;
+    quantity: number;
+    unitCost: string;
+    subtotal: string;
+    product: Product | null;
+  }[];
+}
+
 export interface SupplierLedgerEntry {
   id: string;
   direction: "DEBIT" | "CREDIT";
