@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   ShoppingCart,
   Users,
+  Truck,
   ArrowLeftRight,
   ReceiptText,
   FileText,
@@ -97,6 +98,10 @@ export default function Sidebar({ session }: { session: StoredSession }) {
       : [
           { href: "/transfers", label: "Stock Transfers", icon: ArrowLeftRight },
           { href: "/customers", label: "Customers", icon: Users },
+          // Suppliers is ADMIN/MANAGER-only on the backend - a cashier would just 403.
+          ...(role === "ADMIN" || role === "MANAGER"
+            ? [{ href: "/suppliers", label: "Suppliers", icon: Truck }]
+            : []),
         ];
 
   return (

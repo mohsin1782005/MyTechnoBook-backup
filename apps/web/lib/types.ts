@@ -164,6 +164,31 @@ export interface CustomerLedgerEntry {
   order: { id: string } | null;
 }
 
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface SupplierDetail extends Supplier {
+  currentBalance: string | number;
+}
+
+export interface SupplierLedgerEntry {
+  id: string;
+  direction: "DEBIT" | "CREDIT";
+  amount: string;
+  runningBalance: string;
+  paymentMethod: RealPaymentMethod | null;
+  note: string | null;
+  createdAt: string;
+  purchaseOrderId: string | null;
+}
+
 export interface LoyaltyAccount {
   id: string;
   customerId: string;

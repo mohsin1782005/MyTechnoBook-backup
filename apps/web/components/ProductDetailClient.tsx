@@ -125,6 +125,14 @@ export default function ProductDetailClient({ productId }: { productId: string }
   return (
     <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8">
+      <button
+        onClick={() => router.push("/products")}
+        className="flex items-center gap-1.5 self-start text-sm text-muted-text transition-colors duration-150 hover:text-teal"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Back to Product Catalog
+      </button>
+
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold text-navy">{product?.name}</h1>
       </div>
