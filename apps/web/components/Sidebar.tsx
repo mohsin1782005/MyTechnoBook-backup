@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Undo2,
   Gift,
+  Banknote,
   PackageSearch,
   Boxes,
   UploadCloud,
@@ -88,6 +89,10 @@ export default function Sidebar({ session }: { session: StoredSession }) {
               // only hidden when the tenant has turned the feature off entirely.
               ...(isFeatureEnabled("giftCards")
                 ? [{ href: "/gift-cards", label: "Gift Cards", icon: Gift }]
+                : []),
+              // Cheques is ADMIN/MANAGER-only on the backend, same as Returns.
+              ...(isFeatureEnabled("cheques") && (role === "ADMIN" || role === "MANAGER")
+                ? [{ href: "/cheques", label: "Cheques", icon: Banknote }]
                 : []),
             ],
           },

@@ -20,10 +20,11 @@ import {
   Users,
   Star,
   X,
+  LogOut,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { dashboardPathForRole } from "@/lib/auth";
+import { clearSession, dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
 import { isFeatureEnabled } from "@/lib/features";
 import type {
@@ -543,12 +544,24 @@ export default function PosCheckoutPage() {
             <Users className="h-4 w-4" />
             Customers
           </Link>
+          {(session.user.role === "ADMIN" || session.user.role === "MANAGER") && (
+            <button
+              onClick={() => router.push(dashboardPathForRole(session.user.role))}
+              className="btn-secondary py-1.5 text-sm"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Dashboard
+            </button>
+          )}
           <button
-            onClick={() => router.push(dashboardPathForRole(session.user.role))}
-            className="btn-secondary py-1.5 text-sm"
+            onClick={() => {
+              clearSession();
+              router.push("/login");
+            }}
+            className="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted-text transition-colors duration-150 hover:bg-error-bg hover:text-error"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
+            <LogOut className="h-4 w-4" />
+            Log out
           </button>
           <AppBrand />
         </div>

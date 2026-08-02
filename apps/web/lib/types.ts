@@ -282,6 +282,24 @@ export interface GiftCardTransaction {
   createdAt: string;
 }
 
+export type ChequeStatus = "PENDING" | "CLEARED" | "BOUNCED";
+export type ChequeRelatedType = "CUSTOMER_PAYMENT" | "SUPPLIER_PAYMENT";
+
+export interface Cheque {
+  id: string;
+  chequeNumber: string;
+  bankName: string;
+  amount: string;
+  status: ChequeStatus;
+  relatedType: ChequeRelatedType;
+  customerId: string | null;
+  supplierId: string | null;
+  issuedDate: string;
+  clearedDate: string | null;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface StaffMember {
   id: string;
   name: string;
