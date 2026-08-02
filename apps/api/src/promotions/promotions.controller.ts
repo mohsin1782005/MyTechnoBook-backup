@@ -49,14 +49,16 @@ export class PromotionsController {
     );
   }
 
+  // ADMIN/MANAGER only - a cashier doesn't manage pricing rules, and calculate-discount
+  // below (which they do need) doesn't expose the promotion list itself.
   @Get()
-  @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  @Roles('ADMIN', 'MANAGER')
   async getPromotions(@Request() req: any, @Query('activeOnly') activeOnly?: string) {
     return this.promotionsService.getPromotions(req.user.tenantId, activeOnly === 'true');
   }
 
   @Get(':id')
-  @Roles('ADMIN', 'MANAGER', 'CASHIER')
+  @Roles('ADMIN', 'MANAGER')
   async getPromotionById(@Request() req: any, @Param('id') id: string) {
     return this.promotionsService.getPromotionById(req.user.tenantId, id);
   }

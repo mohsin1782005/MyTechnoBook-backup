@@ -300,6 +300,22 @@ export interface Cheque {
   createdAt: string;
 }
 
+export type PromotionType = "BOGO" | "PERCENTAGE_DISCOUNT" | "FIXED_DISCOUNT" | "TIERED";
+
+export interface Promotion {
+  id: string;
+  name: string;
+  type: PromotionType;
+  productId: string | null;
+  minQuantity: number | null;
+  discountValue: string;
+  startsAt: string;
+  endsAt: string;
+  isActive: boolean;
+  createdAt: string;
+  product: Product | null;
+}
+
 export interface StaffMember {
   id: string;
   name: string;

@@ -15,6 +15,7 @@ import {
   Undo2,
   Gift,
   Banknote,
+  Percent,
   PackageSearch,
   Boxes,
   UploadCloud,
@@ -105,6 +106,11 @@ export default function Sidebar({ session }: { session: StoredSession }) {
               { href: "/inventory/lookup", label: "Cross-Branch Lookup", icon: ArrowLeftRight },
               ...(role === "ADMIN"
                 ? [{ href: "/products/import", label: "CSV Import", icon: UploadCloud }]
+                : []),
+              // ADMIN/MANAGER-only, same as Suppliers/Purchase Orders/Returns/Cheques -
+              // a cashier doesn't manage pricing rules, only the till applies them.
+              ...(isFeatureEnabled("promotions") && (role === "ADMIN" || role === "MANAGER")
+                ? [{ href: "/promotions", label: "Promotions", icon: Percent }]
                 : []),
             ],
           },
