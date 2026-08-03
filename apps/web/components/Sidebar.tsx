@@ -24,6 +24,7 @@ import {
   Store,
   ChevronDown,
   Calculator,
+  Landmark,
 } from "lucide-react";
 import { clearSession, dashboardPathForRole, type StoredSession } from "@/lib/auth";
 import { isFeatureEnabled } from "@/lib/features";
@@ -135,6 +136,12 @@ export default function Sidebar({ session }: { session: StoredSession }) {
                 { href: "/purchase-orders", label: "Purchase Orders", icon: ClipboardList },
                 { href: "/accounting", label: "Accounting", icon: Calculator },
               ]
+            : []),
+          // Financial Tools is admin-only - low-frequency housekeeping (fixed assets,
+          // fiscal periods, bank reconciliation, budgets, recurring transactions), not a
+          // daily workflow even managers need.
+          ...(role === "ADMIN"
+            ? [{ href: "/financial-tools", label: "Financial Tools", icon: Landmark }]
             : []),
         ];
 

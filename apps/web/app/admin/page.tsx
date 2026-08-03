@@ -404,8 +404,12 @@ export default function AdminDashboardPage() {
 
   return (
     <DashboardLayout session={session}>
-    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div
+      className={`mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 ${
+        tab === "overview" ? "h-full min-h-0 overflow-hidden" : "flex-1"
+      }`}
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">
             <LayoutDashboard className="h-6 w-6 text-white" />
@@ -420,7 +424,7 @@ export default function AdminDashboardPage() {
         <LiveClock />
       </div>
 
-      <div className="flex gap-1 border-b border-zinc-200">
+      <div className="flex shrink-0 gap-1 border-b border-zinc-200">
         <TabButton
           active={tab === "overview"}
           onClick={() => setTab("overview")}
@@ -445,8 +449,8 @@ export default function AdminDashboardPage() {
       </div>
 
       {tab === "overview" && (
-        <div className="flex flex-col gap-6">
-          <div className="card flex flex-wrap items-end gap-4 p-5">
+        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-hidden">
+          <div className="card flex shrink-0 flex-wrap items-end gap-4 p-5">
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium text-dark-text">Branch</span>
               <select
@@ -527,19 +531,19 @@ export default function AdminDashboardPage() {
           </div>
 
           {overviewError && (
-            <p className="banner-error">
+            <p className="banner-error shrink-0">
               <AlertCircle className="h-4 w-4 shrink-0" />
               {overviewError}
             </p>
           )}
 
           {isLoadingOverview ? (
-            <div className="flex items-center justify-center py-16">
+            <div className="flex flex-1 items-center justify-center">
               <Spinner label="Loading sales data..." />
             </div>
           ) : (
-            <>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-6">
+              <div className="grid shrink-0 grid-cols-1 gap-4 sm:grid-cols-3">
                 <StatCard
                   icon={<DollarSign className="h-5 w-5" />}
                   label="Total sales"
@@ -557,7 +561,7 @@ export default function AdminDashboardPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2">
                 <Panel title="Sales by payment method">
                   {!summary || Object.keys(summary.byPaymentMethod).length === 0 ? (
                     <EmptyRow>No sales in this range.</EmptyRow>
@@ -606,33 +610,31 @@ export default function AdminDashboardPage() {
                   ) : null}
                   {lowStock.length === 0 && !lowStockFailed ? (
                     <EmptyRow>Nothing running low.</EmptyRow>
-                  ) : lowStock.length === 0 ? null : (
-                    <div className="max-h-72 overflow-y-auto">
-                      {lowStock.slice(0, 25).map((item, i) => (
-                        <div
-                          key={item.id}
-                          className={`flex items-center justify-between px-5 py-3 text-sm transition-colors duration-150 hover:bg-light-grey ${
-                            i % 2 === 1 ? "bg-light-grey/40" : ""
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-dark-text">
-                              {item.product?.name ?? "Unknown product"}
-                            </p>
-                            {!branchId && (
-                              <p className="text-xs text-muted-text">{item.branchName}</p>
-                            )}
-                          </div>
-                          <span className={item.quantity <= 0 ? "badge-error" : "badge-warning"}>
-                            {item.quantity} left
-                          </span>
+                  ) : (
+                    lowStock.map((item, i) => (
+                      <div
+                        key={item.id}
+                        className={`flex items-center justify-between px-5 py-3 text-sm transition-colors duration-150 hover:bg-light-grey ${
+                          i % 2 === 1 ? "bg-light-grey/40" : ""
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium text-dark-text">
+                            {item.product?.name ?? "Unknown product"}
+                          </p>
+                          {!branchId && (
+                            <p className="text-xs text-muted-text">{item.branchName}</p>
+                          )}
                         </div>
-                      ))}
-                    </div>
+                        <span className={item.quantity <= 0 ? "badge-error" : "badge-warning"}>
+                          {item.quantity} left
+                        </span>
+                      </div>
+                    ))
                   )}
                 </Panel>
               </div>
-            </>
+            </div>
           )}
         </div>
       )}
@@ -1234,12 +1236,12 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <div className="card overflow-hidden">
-      <div className="flex items-center gap-2 border-b border-zinc-100 bg-light-grey px-5 py-3 text-sm font-medium text-navy">
+    <div className="card flex min-h-0 flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-2 border-b border-zinc-100 bg-light-grey px-5 py-3 text-sm font-medium text-navy">
         {icon}
         {title}
       </div>
-      {children}
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
     </div>
   );
 }

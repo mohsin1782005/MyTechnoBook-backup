@@ -443,3 +443,70 @@ export interface TrialBalanceRow {
   totalCredits: number;
   balance: number;
 }
+
+export type DepreciationMethod = "STRAIGHT_LINE" | "NONE";
+
+export interface FixedAsset {
+  id: string;
+  branchId: string;
+  name: string;
+  purchasePrice: string;
+  purchaseDate: string;
+  depreciationMethod: DepreciationMethod;
+  usefulLifeMonths: number | null;
+  currentValue: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface FiscalPeriod {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  isClosed: boolean;
+  closedAt: string | null;
+  closedBy: string | null;
+  createdAt: string;
+}
+
+export interface BankStatementEntry {
+  id: string;
+  accountId: string;
+  date: string;
+  description: string;
+  amount: string;
+  isReconciled: boolean;
+  matchedEntryId: string | null;
+  account: ChartOfAccount;
+}
+
+export interface Budget {
+  id: string;
+  accountId: string;
+  periodName: string;
+  amount: string;
+  createdAt: string;
+  account: ChartOfAccount;
+}
+
+export interface BudgetVariance {
+  accountId: string;
+  periodName: string;
+  budgeted: number;
+  actual: number;
+  variance: number;
+}
+
+export type RecurringFrequency = "WEEKLY" | "MONTHLY" | "YEARLY";
+
+export interface RecurringTransaction {
+  id: string;
+  accountId: string;
+  description: string;
+  amount: string;
+  frequency: RecurringFrequency;
+  nextRunDate: string;
+  isActive: boolean;
+  account: ChartOfAccount;
+}
