@@ -406,3 +406,40 @@ export interface Order {
   voidedBy?: string | null;
   voidReason?: string | null;
 }
+
+export type AccountType = "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
+export type LedgerDirection = "DEBIT" | "CREDIT";
+
+export interface ChartOfAccount {
+  id: string;
+  code: string;
+  name: string;
+  type: AccountType;
+  createdAt: string;
+}
+
+export interface JournalEntryLine {
+  id: string;
+  direction: LedgerDirection;
+  amount: string;
+  account: ChartOfAccount;
+}
+
+export interface JournalEntryWithLines {
+  id: string;
+  referenceType: string;
+  referenceId: string;
+  description: string;
+  createdBy: string;
+  createdAt: string;
+  lines: JournalEntryLine[];
+}
+
+export interface TrialBalanceRow {
+  accountCode: string;
+  accountName: string;
+  accountType: AccountType;
+  totalDebits: number;
+  totalCredits: number;
+  balance: number;
+}

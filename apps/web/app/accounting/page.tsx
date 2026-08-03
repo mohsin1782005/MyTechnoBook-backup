@@ -1,0 +1,597 @@
+"use client";
+
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Calculator,
+  BookOpen,
+  ScrollText,
+  Scale,
+  AlertCircle,
+  ChevronDown,
+  ChevronRight,
+  ShieldAlert,
+  ArrowLeft,
+  Download,
+  RefreshCw,
+} from "lucide-react";
+import { useRequireSession } from "@/lib/useSession";
+import { apiFetch, ApiError } from "@/lib/api";
+import { dashboardPathForRole } from "@/lib/auth";
+import { formatCurrency } from "@/lib/currency";
+import { exportToCsv } from "@/lib/csvExport";
+import type { ChartOfAccount, JournalEntryWithLines, TrialBalanceRow } from "@/lib/types";
+import Spinner from "@/components/Spinner";
+import DashboardLayout from "@/components/DashboardLayout";
+
+type Tab = "chart" | "journal" | "trial";
+
+const REFERENCE_TYPE_LABELS: Record<"" | string, string> = {
+  "": "All reference types",
+  ORDER: "Order",
+  ORDER_VOID: "Order Void",
+  CREDIT_PAYMENT: "Credit Payment",
+  STOCK_TRANSFER: "Stock Transfer",
+  MANUAL: "Manual",
+  PURCHASE_ORDER: "Purchase Order",
+  SUPPLIER_PAYMENT: "Supplier Payment",
+  RETURN: "Return",
+  DEPRECIATION: "Depreciation",
+  RECURRING_TRANSACTION: "Recurring Transaction",
+};
+
+export default function AccountingDashboardPage() {
+  const session = useRequireSession();
+  const router = useRouter();
+
+  const [tab, setTab] = useState<Tab>("chart");
+
+  const [chartOfAccounts, setChartOfAccounts] = useState<ChartOfAccount[]>([]);
+  const [chartLoaded, setChartLoaded] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+  const [isSeeding, setIsSeeding] = useState(false);
+  const [seedMessage, setSeedMessage] = useState<string | null>(null);
+
+  const [journalEntries, setJournalEntries] = useState<JournalEntryWithLines[]>([]);
+  const [journalLoaded, setJournalLoaded] = useState(false);
+  const [journalError, setJournalError] = useState<string | null>(null);
+  const [referenceType, setReferenceType] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
+  const [trialLoaded, setTrialLoaded] = useState(false);
+  const [trialError, setTrialError] = useState<string | null>(null);
+
+  const loadChart = useCallback(async () => {
+    try {
+      setChartOfAccounts(await apiFetch<ChartOfAccount[]>("/accounting/chart-of-accounts"));
+      setChartError(null);
+    } catch {
+      setChartError("Could not load the chart of accounts.");
+    } finally {
+      setChartLoaded(true);
+    }
+  }, []);
+
+  const loadJournal = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (referenceType) params.set("referenceType", referenceType);
+      const qs = params.toString();
+      setJournalEntries(
+        await apiFetch<JournalEntryWithLines[]>(`/accounting/journal-entries${qs ? `?${qs}` : ""}`),
+      );
+      setJournalError(null);
+    } catch {
+      setJournalError("Could not load journal entries.");
+    } finally {
+      setJournalLoaded(true);
+    }
+  }, [referenceType]);
+
+  const loadTrialBalance = useCallback(async () => {
+    try {
+      setTrialBalance(await apiFetch<TrialBalanceRow[]>("/accounting/trial-balance"));
+      setTrialError(null);
+    } catch {
+      setTrialError("Could not load the trial balance.");
+    } finally {
+      setTrialLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      if (tab === "chart" && !chartLoaded) await loadChart();
+      if (tab === "journal" && !journalLoaded) await loadJournal();
+      if (tab === "trial" && !trialLoaded) await loadTrialBalance();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, tab]);
+
+  useEffect(() => {
+    if (!session || !journalLoaded) return;
+    (async () => {
+      setJournalLoaded(false);
+      await loadJournal();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [referenceType]);
+
+  async function handleSeed() {
+    setIsSeeding(true);
+    setSeedMessage(null);
+    try {
+      const result = await apiFetch<{ message: string; created: number }>(
+        "/accounting/chart-of-accounts/seed",
+        { method: "POST" },
+      );
+      setSeedMessage(result.message);
+      await loadChart();
+    } catch (e) {
+      setSeedMessage(e instanceof ApiError ? e.message : "Could not seed the chart of accounts.");
+    } finally {
+      setIsSeeding(false);
+    }
+  }
+
+  // The trial balance's totals are summed server-side from floating-point decimals and
+  // can come back as e.g. 2369.2000000000003 - formatCurrency() already rounds this for
+  // on-screen display, so the CSV should too rather than exporting the raw artifact.
+  function roundToCents(value: number) {
+    return Math.round(value * 100) / 100;
+  }
+
+  function exportChart() {
+    exportToCsv(
+      "chart-of-accounts",
+      ["Code", "Name", "Type"],
+      chartOfAccounts.map((a) => [a.code, a.name, a.type]),
+    );
+  }
+
+  function exportJournal() {
+    const rows: (string | number)[][] = [];
+    for (const entry of journalEntries) {
+      for (const line of entry.lines) {
+        rows.push([
+          new Date(entry.createdAt).toISOString(),
+          entry.referenceType,
+          entry.referenceId,
+          entry.description,
+          line.account.code,
+          line.account.name,
+          line.direction,
+          Number(line.amount),
+        ]);
+      }
+    }
+    exportToCsv(
+      "journal-entries",
+      [
+        "Date",
+        "Reference Type",
+        "Reference ID",
+        "Description",
+        "Account Code",
+        "Account Name",
+        "Direction",
+        "Amount",
+      ],
+      rows,
+    );
+  }
+
+  function exportTrialBalance() {
+    exportToCsv(
+      "trial-balance",
+      ["Code", "Name", "Type", "Total Debits", "Total Credits", "Balance"],
+      trialBalance.map((r) => [
+        r.accountCode,
+        r.accountName,
+        r.accountType,
+        roundToCents(r.totalDebits),
+        roundToCents(r.totalCredits),
+        roundToCents(r.balance),
+      ]),
+    );
+  }
+
+  if (!session) return null;
+
+  if (session.user.role !== "ADMIN" && session.user.role !== "MANAGER") {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-20">
+        <div className="flex h-14 w-14 items-center justify-center rounded-full bg-error-bg">
+          <ShieldAlert className="h-7 w-7 text-error" />
+        </div>
+        <h1 className="text-xl font-semibold text-navy">Restricted area</h1>
+        <p className="max-w-sm text-center text-sm text-muted-text">
+          Only an admin or branch manager can view the accounting dashboard.
+        </p>
+        <button
+          onClick={() => router.push(dashboardPathForRole(session.user.role))}
+          className="btn-secondary"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to your dashboard
+        </button>
+      </div>
+    );
+  }
+
+  const trialTotals = trialBalance.reduce(
+    (acc, r) => ({ debits: acc.debits + r.totalDebits, credits: acc.credits + r.totalCredits }),
+    { debits: 0, credits: 0 },
+  );
+
+  return (
+    <DashboardLayout session={session}>
+      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">
+            <Calculator className="h-6 w-6 text-white" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-semibold text-navy">Accounting</h1>
+            <p className="text-sm text-muted-text">
+              Chart of accounts, journal entries, and trial balance
+            </p>
+          </div>
+        </div>
+
+        <div className="flex gap-1 border-b border-zinc-200">
+          <TabButton
+            active={tab === "chart"}
+            onClick={() => setTab("chart")}
+            icon={<BookOpen className="h-4 w-4" />}
+          >
+            Chart of Accounts
+          </TabButton>
+          <TabButton
+            active={tab === "journal"}
+            onClick={() => setTab("journal")}
+            icon={<ScrollText className="h-4 w-4" />}
+          >
+            Journal Entries
+          </TabButton>
+          <TabButton
+            active={tab === "trial"}
+            onClick={() => setTab("trial")}
+            icon={<Scale className="h-4 w-4" />}
+          >
+            Trial Balance
+          </TabButton>
+        </div>
+
+        {tab === "chart" && (
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {session.user.role === "ADMIN" && (
+                  <button
+                    onClick={handleSeed}
+                    disabled={isSeeding}
+                    className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    {isSeeding ? "Seeding..." : "Seed defaults"}
+                  </button>
+                )}
+              </div>
+              <button
+                onClick={exportChart}
+                disabled={chartOfAccounts.length === 0}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" />
+                Export CSV
+              </button>
+            </div>
+
+            {seedMessage && (
+              <p className="banner-success">
+                <RefreshCw className="h-4 w-4 shrink-0" />
+                {seedMessage}
+              </p>
+            )}
+            {chartError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {chartError}
+              </p>
+            )}
+
+            <div className="card overflow-hidden">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-navy text-xs uppercase tracking-wide text-white">
+                  <tr>
+                    <th className="px-4 py-3">Code</th>
+                    <th className="px-4 py-3">Name</th>
+                    <th className="px-4 py-3">Type</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!chartLoaded && (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-8">
+                        <Spinner label="Loading chart of accounts..." />
+                      </td>
+                    </tr>
+                  )}
+                  {chartLoaded && !chartError && chartOfAccounts.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="px-4 py-8 text-center text-muted-text">
+                        No chart of accounts yet.
+                        {session.user.role === "ADMIN" && ' Click "Seed defaults" to create one.'}
+                      </td>
+                    </tr>
+                  )}
+                  {chartLoaded &&
+                    chartOfAccounts.map((a, i) => (
+                      <tr
+                        key={a.id}
+                        className={`border-t border-zinc-100 ${i % 2 === 1 ? "bg-light-grey/60" : "bg-white"}`}
+                      >
+                        <td className="px-4 py-3 font-medium text-dark-text">{a.code}</td>
+                        <td className="px-4 py-3 text-dark-text">{a.name}</td>
+                        <td className="px-4 py-3 text-muted-text">{a.type}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === "journal" && (
+          <div className="flex flex-col gap-4">
+            <div className="card flex flex-wrap items-end justify-between gap-4 p-5">
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-medium text-dark-text">Reference type</span>
+                <select
+                  value={referenceType}
+                  onChange={(e) => setReferenceType(e.target.value)}
+                  className="input"
+                >
+                  {Object.keys(REFERENCE_TYPE_LABELS).map((rt) => (
+                    <option key={rt || "all"} value={rt}>
+                      {REFERENCE_TYPE_LABELS[rt]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={exportJournal}
+                disabled={journalEntries.length === 0}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" />
+                Export CSV
+              </button>
+            </div>
+
+            {journalError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {journalError}
+              </p>
+            )}
+
+            <div className="card overflow-hidden">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-navy text-xs uppercase tracking-wide text-white">
+                  <tr>
+                    <th className="w-8 px-4 py-3" />
+                    <th className="px-4 py-3">Date</th>
+                    <th className="px-4 py-3">Description</th>
+                    <th className="px-4 py-3">Reference</th>
+                    <th className="px-4 py-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!journalLoaded && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8">
+                        <Spinner label="Loading journal entries..." />
+                      </td>
+                    </tr>
+                  )}
+                  {journalLoaded && !journalError && journalEntries.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-muted-text">
+                        No journal entries found.
+                      </td>
+                    </tr>
+                  )}
+                  {journalLoaded &&
+                    journalEntries.map((entry, i) => {
+                      const isOpen = expanded === entry.id;
+                      const total = entry.lines
+                        .filter((l) => l.direction === "DEBIT")
+                        .reduce((sum, l) => sum + Number(l.amount), 0);
+                      return (
+                        <Fragment key={entry.id}>
+                          <tr
+                            onClick={() => setExpanded(isOpen ? null : entry.id)}
+                            className={`cursor-pointer border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
+                              i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
+                            }`}
+                          >
+                            <td className="px-4 py-3 text-muted-text">
+                              {isOpen ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-muted-text">
+                              {new Date(entry.createdAt).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3 text-dark-text">{entry.description}</td>
+                            <td className="px-4 py-3">
+                              <span className="badge-neutral">{entry.referenceType}</span>
+                            </td>
+                            <td className="px-4 py-3 text-right font-medium text-navy">
+                              {formatCurrency(total)}
+                            </td>
+                          </tr>
+                          {isOpen && (
+                            <tr className="border-t border-zinc-100 bg-light-grey/40">
+                              <td />
+                              <td colSpan={4} className="px-4 py-3">
+                                <div className="flex flex-col gap-1">
+                                  {entry.lines.map((line) => (
+                                    <div
+                                      key={line.id}
+                                      className="flex items-center justify-between text-sm"
+                                    >
+                                      <span className="text-dark-text">
+                                        {line.account.code} · {line.account.name}
+                                      </span>
+                                      <span
+                                        className={
+                                          line.direction === "DEBIT"
+                                            ? "text-dark-text"
+                                            : "text-muted-text"
+                                        }
+                                      >
+                                        {line.direction === "DEBIT" ? "Dr" : "Cr"}{" "}
+                                        {formatCurrency(line.amount)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {tab === "trial" && (
+          <div className="flex flex-col gap-4">
+            <div className="flex justify-end">
+              <button
+                onClick={exportTrialBalance}
+                disabled={trialBalance.length === 0}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" />
+                Export CSV
+              </button>
+            </div>
+
+            {trialError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {trialError}
+              </p>
+            )}
+
+            <div className="card overflow-hidden">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-navy text-xs uppercase tracking-wide text-white">
+                  <tr>
+                    <th className="px-4 py-3">Code</th>
+                    <th className="px-4 py-3">Name</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3 text-right">Debits</th>
+                    <th className="px-4 py-3 text-right">Credits</th>
+                    <th className="px-4 py-3 text-right">Balance</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!trialLoaded && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8">
+                        <Spinner label="Loading trial balance..." />
+                      </td>
+                    </tr>
+                  )}
+                  {trialLoaded && !trialError && trialBalance.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-8 text-center text-muted-text">
+                        No accounts with activity yet.
+                      </td>
+                    </tr>
+                  )}
+                  {trialLoaded &&
+                    trialBalance.map((r, i) => (
+                      <tr
+                        key={r.accountCode}
+                        className={`border-t border-zinc-100 ${i % 2 === 1 ? "bg-light-grey/60" : "bg-white"}`}
+                      >
+                        <td className="px-4 py-3 font-medium text-dark-text">{r.accountCode}</td>
+                        <td className="px-4 py-3 text-dark-text">{r.accountName}</td>
+                        <td className="px-4 py-3 text-muted-text">{r.accountType}</td>
+                        <td className="px-4 py-3 text-right text-dark-text">
+                          {formatCurrency(r.totalDebits)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-dark-text">
+                          {formatCurrency(r.totalCredits)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-medium text-navy">
+                          {formatCurrency(r.balance)}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+                {trialLoaded && trialBalance.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-zinc-300 bg-light-grey font-semibold">
+                      <td colSpan={3} className="px-4 py-3 text-dark-text">
+                        Total
+                      </td>
+                      <td className="px-4 py-3 text-right text-navy">
+                        {formatCurrency(trialTotals.debits)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-navy">
+                        {formatCurrency(trialTotals.credits)}
+                      </td>
+                      <td className="px-4 py-3 text-right text-navy">
+                        {formatCurrency(trialTotals.debits - trialTotals.credits)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+    </DashboardLayout>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`-mb-px flex items-center gap-2 border-b-2 px-4 py-2 text-sm font-medium transition-colors duration-150 ${
+        active
+          ? "border-teal text-teal"
+          : "border-transparent text-muted-text hover:border-zinc-300 hover:text-dark-text"
+      }`}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}

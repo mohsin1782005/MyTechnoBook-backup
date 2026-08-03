@@ -23,6 +23,7 @@ import {
   LogOut,
   Store,
   ChevronDown,
+  Calculator,
 } from "lucide-react";
 import { clearSession, dashboardPathForRole, type StoredSession } from "@/lib/auth";
 import { isFeatureEnabled } from "@/lib/features";
@@ -68,7 +69,11 @@ export default function Sidebar({ session }: { session: StoredSession }) {
     role === "SUPER_ADMIN"
       ? []
       : [
-          { href: dashboardPathForRole(role), label: "Dashboard", icon: LayoutDashboard },
+          // CASHIER's own dashboard IS /pos, so the two links would otherwise collide
+          // (same href, same React key, and a redundant duplicate entry in the nav).
+          ...(role === "CASHIER"
+            ? []
+            : [{ href: dashboardPathForRole(role), label: "Dashboard", icon: LayoutDashboard }]),
           { href: "/pos", label: "POS", icon: ShoppingCart },
         ];
 
@@ -128,6 +133,7 @@ export default function Sidebar({ session }: { session: StoredSession }) {
             ? [
                 { href: "/suppliers", label: "Suppliers", icon: Truck },
                 { href: "/purchase-orders", label: "Purchase Orders", icon: ClipboardList },
+                { href: "/accounting", label: "Accounting", icon: Calculator },
               ]
             : []),
         ];

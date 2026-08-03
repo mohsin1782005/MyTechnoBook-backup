@@ -18,11 +18,13 @@ import {
   Store,
   Monitor,
   Plus,
+  Download,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { saveSession } from "@/lib/auth";
 import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
+import { exportToCsv } from "@/lib/csvExport";
 import type { FeatureKey } from "@/lib/features";
 import type {
   Branch,
@@ -382,6 +384,24 @@ export default function AdminDashboardPage() {
   const avgSale =
     summary && summary.transactionCount > 0 ? summary.totalSales / summary.transactionCount : 0;
 
+  function exportOverview() {
+    const branchLabel = branches.find((b) => b.id === branchId)?.name ?? "All branches";
+    const rows: (string | number)[][] = [
+      ["Date range", fromDate === toDate ? fromDate : `${fromDate} to ${toDate}`],
+      ["Branch", branchLabel],
+      ["Total sales", summary?.totalSales ?? 0],
+      ["Transactions", summary?.transactionCount ?? 0],
+      ["Average sale", avgSale],
+      [],
+      ["Payment method", "Amount"],
+      ...Object.entries(summary?.byPaymentMethod ?? {}).map(([method, amount]) => [
+        method,
+        amount,
+      ]),
+    ];
+    exportToCsv(`sales-overview-${fromDate}-to-${toDate}`, [], rows);
+  }
+
   return (
     <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8">
@@ -495,6 +515,15 @@ export default function AdminDashboardPage() {
               <CalendarDays className="h-4 w-4 text-teal" />
               {fromDate === toDate ? fromDate : `${fromDate} → ${toDate}`}
             </div>
+
+            <button
+              onClick={exportOverview}
+              disabled={!summary}
+              className="btn-secondary ml-auto disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" />
+              Export CSV
+            </button>
           </div>
 
           {overviewError && (
