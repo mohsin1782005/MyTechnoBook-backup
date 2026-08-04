@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Queue } from 'bullmq';
 import { boundedRedisRetryStrategy } from '../common/redis-connection.constants';
@@ -35,6 +36,11 @@ export class ProductsService {
     const safePageSize = Math.min(Math.max(pageSize, 1), MAX_PAGE_SIZE);
     const safePage = Math.max(page, 1);
 
+    // isActive:true only - a product that couldn't be hard-deleted (see deleteProduct)
+    // because past orders reference it falls back to isActive:false and simply drops out
+    // of every list here, same as a real delete would from the user's point of view. No
+    // "show inactive" toggle exists deliberately - deactivation is never a manual action
+    // in this UI anymore, only an automatic fallback when a real delete is blocked.
     const where = {
       tenantId,
       isActive: true,
@@ -70,6 +76,94 @@ export class ProductsService {
     }
 
     return { data, total, page: safePage, pageSize: safePageSize };
+  }
+
+  // Single-product creation - CSV import handles bulk onboarding, this covers the
+  // common "add one new SKU" case without building a whole CSV for it. No sku/barcode
+  // uniqueness check: the schema has no unique constraint on either (unlike the
+  // tenant-scoped uniqueness CSV import doesn't enforce either), so this matches
+  // existing behavior rather than introducing a new rule.
+  async createProduct(
+    tenantId: string,
+    data: {
+      name: string;
+      sku?: string;
+      barcode?: string;
+      unitPrice?: number;
+      category?: string;
+    },
+  ) {
+    if (!data.name?.trim()) {
+      throw new BadRequestException('Name is required');
+    }
+
+    return this.prisma.product.create({
+      data: {
+        tenantId,
+        name: data.name.trim(),
+        sku: data.sku?.trim() || undefined,
+        barcode: data.barcode?.trim() || undefined,
+        unitPrice: data.unitPrice ?? 0,
+        category: data.category?.trim() || undefined,
+      },
+    });
+  }
+
+  // Real, permanent delete - not the deactivate/reactivate toggle this used to be. A
+  // product with no history (never ordered, never stocked, never on a transfer/PO/
+  // quotation/return/batch/serial/promotion) has nothing pointing at it via a foreign
+  // key, so the delete succeeds outright and the row is gone.
+  //
+  // Every one of those relations is a plain FK with no onDelete: Cascade (schema.prisma
+  // - only child-of-parent relations like OrderItem->Order cascade; OrderItem->Product
+  // does not), so Postgres rejects the delete with a foreign-key-violation (P2003) the
+  // moment any historical record references this product. That's the one case a real
+  // delete would corrupt past data (an old order whose line item points at a product
+  // that no longer exists), so it falls back to the same isActive:false soft-delete the
+  // rest of this codebase uses for staff/customers/gift cards - nothing referencing the
+  // product breaks, and it disappears from every isActive:true-filtered view (Catalog,
+  // POS search) exactly as if it had been deleted.
+  async deleteProduct(tenantId: string, id: string) {
+    const product = await this.getProductById(tenantId, id);
+
+    try {
+      await this.prisma.product.delete({ where: { id } });
+      return { deleted: true, name: product.name };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+        await this.prisma.product.update({ where: { id }, data: { isActive: false } });
+        return { deleted: false, name: product.name };
+      }
+      throw err;
+    }
+  }
+
+  // Loops rather than a single deleteMany: a batch DELETE ... WHERE id IN (...) is one
+  // statement, so Postgres would roll back the *entire* batch the moment any one product
+  // hits the FK-violation case above - one product with order history would silently
+  // block every other product in the selection from being deleted. Looping keeps each
+  // product's outcome (deleted vs. fell back to deactivated) independent of the others.
+  async bulkDeleteProducts(tenantId: string, productIds: string[]) {
+    if (!productIds?.length) {
+      throw new BadRequestException('No products selected');
+    }
+
+    let deletedCount = 0;
+    let deactivatedCount = 0;
+
+    for (const id of productIds) {
+      try {
+        const result = await this.deleteProduct(tenantId, id);
+        if (result.deleted) deletedCount++;
+        else deactivatedCount++;
+      } catch (err) {
+        // Not found / belongs to another tenant - skip silently, same as
+        // updateMany's where-clause used to (never a leak of another tenant's data).
+        if (!(err instanceof NotFoundException)) throw err;
+      }
+    }
+
+    return { deletedCount, deactivatedCount };
   }
 
   async getProductById(tenantId: string, id: string) {

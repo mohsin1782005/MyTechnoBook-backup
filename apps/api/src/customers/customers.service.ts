@@ -289,6 +289,74 @@ export class CustomersService {
     return ledgerEntry;
   }
 
+  // Manual ledger correction - for fixing a mistyped amount/direction on a past entry.
+  // Always append-only, same as everything else here: the original entry is never
+  // edited or deleted, this just adds an offsetting entry. No credit-limit check (unlike
+  // recordCreditSale) - a correction is fixing what already happened, not extending new
+  // credit, so it shouldn't be blocked by the limit that governs new charges. Marked in
+  // the note with a "Correction: " prefix (checked by the frontend to badge it distinctly
+  // from a real charge/payment) rather than a new schema column, since nothing else here
+  // needs to query/filter on it structurally.
+  async recordCorrection(
+    tenantId: string,
+    customerId: string,
+    direction: string,
+    amount: number,
+    createdBy: string,
+    note: string,
+  ) {
+    if (direction !== 'DEBIT' && direction !== 'CREDIT') {
+      throw new BadRequestException('direction must be DEBIT or CREDIT');
+    }
+    if (amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+    if (!note?.trim()) {
+      throw new BadRequestException('A note explaining the correction is required');
+    }
+
+    return this.prisma.$transaction(
+      (tx) =>
+        this.writeCorrection(tx, tenantId, customerId, direction, amount, createdBy, note.trim()),
+      TRANSACTION_OPTIONS,
+    );
+  }
+
+  private async writeCorrection(
+    tx: PrismaTx,
+    tenantId: string,
+    customerId: string,
+    direction: 'DEBIT' | 'CREDIT',
+    amount: number,
+    createdBy: string,
+    note: string,
+  ) {
+    const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId } });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    const latestEntry = await tx.customerLedgerEntry.findFirst({
+      where: { tenantId, customerId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+    const newBalance = direction === 'DEBIT' ? currentBalance + amount : currentBalance - amount;
+
+    return tx.customerLedgerEntry.create({
+      data: {
+        tenantId,
+        customerId,
+        direction,
+        amount,
+        runningBalance: newBalance,
+        note: `Correction: ${note}`,
+        createdBy,
+      },
+    });
+  }
+
   async getLedger(tenantId: string, customerId: string) {
     await this.getCustomerOrThrow(tenantId, customerId);
 

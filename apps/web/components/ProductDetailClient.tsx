@@ -9,11 +9,13 @@ import {
   Ruler,
   Package,
   Hash,
+  Trash2,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Product, UnitOfMeasure, ProductBatch, ProductSerial } from "@/lib/types";
 import Spinner from "@/components/Spinner";
+import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
 
 export default function ProductDetailClient({ productId }: { productId: string }) {
@@ -27,6 +29,8 @@ export default function ProductDetailClient({ productId }: { productId: string }
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -34,7 +38,6 @@ export default function ProductDetailClient({ productId }: { productId: string }
     barcode: "",
     unitPrice: "",
     category: "",
-    isActive: true,
   });
 
   useEffect(() => {
@@ -57,7 +60,6 @@ export default function ProductDetailClient({ productId }: { productId: string }
           barcode: productData.barcode ?? "",
           unitPrice: String(productData.unitPrice),
           category: productData.category ?? "",
-          isActive: productData.isActive,
         });
         setUnits(unitsData);
         setBatches(batchesData);
@@ -89,13 +91,30 @@ export default function ProductDetailClient({ productId }: { productId: string }
           barcode: form.barcode || undefined,
           unitPrice: Number(form.unitPrice),
           category: form.category || undefined,
-          isActive: form.isActive,
         }),
       });
       setProduct(updated);
       setSaveMessage("Saved.");
     } catch {
       setError("Could not save changes.");
+    }
+  }
+
+  // Real delete, not a toggle - a product with no order/inventory history is removed
+  // outright; one that's referenced by past orders comes back deactivated instead (the
+  // API decides which, based on whether the delete hits a foreign-key constraint), and
+  // it disappears from the catalog either way, so the "deactivated" case reads to the
+  // user the same as if it were deleted.
+  async function handleDelete() {
+    if (!product) return;
+    setIsDeleting(true);
+    setError(null);
+    try {
+      await apiFetch(`/products/${productId}`, { method: "DELETE" });
+      router.push("/products");
+    } catch {
+      setError("Could not delete this product.");
+      setIsDeleting(false);
     }
   }
 
@@ -134,7 +153,24 @@ export default function ProductDetailClient({ productId }: { productId: string }
       </button>
 
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold text-navy">{product?.name}</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-semibold text-navy">{product?.name}</h1>
+          {product && (
+            <span className={product.isActive ? "badge-success" : "badge-neutral"}>
+              {product.isActive ? "Active" : "Inactive"}
+            </span>
+          )}
+        </div>
+        {canEdit && product && (
+          <button
+            type="button"
+            onClick={() => setIsDeleteOpen(true)}
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-error transition-colors duration-150 hover:text-error-dark"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete product
+          </button>
+        )}
       </div>
 
       <form onSubmit={handleSave} className="card flex flex-col gap-4 p-6">
@@ -179,15 +215,6 @@ export default function ProductDetailClient({ productId }: { productId: string }
               disabled={!canEdit}
               onChange={(e) => setForm({ ...form, unitPrice: e.target.value })}
               className="input"
-            />
-          </Field>
-          <Field label="Active">
-            <input
-              type="checkbox"
-              checked={form.isActive}
-              disabled={!canEdit}
-              onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-              className="mt-2 h-4 w-4 accent-teal"
             />
           </Field>
         </div>
@@ -267,6 +294,45 @@ export default function ProductDetailClient({ productId }: { productId: string }
         )}
       </InfoPanel>
     </div>
+
+    {isDeleteOpen && product && (
+      <Modal title="Delete product" onClose={() => (isDeleting ? undefined : setIsDeleteOpen(false))}>
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-dark-text">
+            Delete <span className="font-medium">{product.name}</span>? This cannot be
+            undone.
+          </p>
+          <p className="text-sm text-muted-text">
+            If it&apos;s referenced by a past order it will be deactivated instead, so old
+            sales still show correctly.
+          </p>
+          {error && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {error}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setIsDeleteOpen(false)}
+              disabled={isDeleting}
+              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={isDeleting}
+              className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isDeleting ? "Deleting..." : "Delete"}
+            </button>
+          </div>
+        </div>
+      </Modal>
+    )}
     </DashboardLayout>
   );
 }

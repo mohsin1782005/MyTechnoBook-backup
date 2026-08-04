@@ -2,12 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Search, PackageSearch, AlertCircle, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Search,
+  PackageSearch,
+  AlertCircle,
+  ChevronLeft,
+  ChevronRight,
+  PlusCircle,
+  CheckCircle2,
+  Trash2,
+} from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import type { PaginatedProducts, Product } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
+import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
 
 export default function ProductCatalogPage() {
@@ -21,6 +31,13 @@ export default function ProductCatalogPage() {
   const [pageSize, setPageSize] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  // Holds either a single product (row delete) or "selected" (bulk delete) while the
+  // confirmation modal is open - null means the modal is closed.
+  const [deleteTarget, setDeleteTarget] = useState<Product | "selected" | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Guards against out-of-order responses: if a slower, older request resolves after a
   // newer one, its result is discarded instead of overwriting the newer data. Also aborts
@@ -49,6 +66,7 @@ export default function ProductCatalogPage() {
       setProducts(result.data);
       setTotal(result.total);
       setPageSize(result.pageSize);
+      setSelectedIds(new Set());
       setError(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -84,16 +102,84 @@ export default function ProductCatalogPage() {
       fetchProducts(search, 1);
     }, 300);
     return () => clearTimeout(timeoutId);
-     
+
   }, [search, session]);
 
   if (!session) return null;
+
+  const canManage = session.user.role === "ADMIN" || session.user.role === "MANAGER";
 
   function handleSearchSubmit(e: React.FormEvent) {
     e.preventDefault();
     setIsLoading(true);
     setPage(1);
     fetchProducts(search, 1);
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  // Every row's id is compared individually (not just a size check) so a stale
+  // selection - e.g. carried over ids that no longer match what's on screen - can't
+  // make this read as "all selected" when it isn't, or vice versa.
+  const allVisibleSelected =
+    products.length > 0 && products.every((p) => selectedIds.has(p.id));
+
+  function toggleSelectAll() {
+    setSelectedIds((prev) => {
+      if (allVisibleSelected) {
+        const next = new Set(prev);
+        products.forEach((p) => next.delete(p.id));
+        return next;
+      }
+      const next = new Set(prev);
+      products.forEach((p) => next.add(p.id));
+      return next;
+    });
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setError(null);
+    try {
+      if (deleteTarget === "selected") {
+        const result = await apiFetch<{ deletedCount: number; deactivatedCount: number }>(
+          "/products/bulk-delete",
+          {
+            method: "POST",
+            body: JSON.stringify({ productIds: Array.from(selectedIds) }),
+          },
+        );
+        setNotice(bulkDeleteMessage(result));
+      } else {
+        const result = await apiFetch<{ deleted: boolean; name: string }>(
+          `/products/${deleteTarget.id}`,
+          { method: "DELETE" },
+        );
+        setNotice(
+          result.deleted
+            ? `${result.name} deleted.`
+            : `${result.name} has past orders on record, so it was deactivated instead of deleted - it won't show up in the catalog or POS search anymore.`,
+        );
+      }
+      setDeleteTarget(null);
+      await fetchProducts(search, page);
+    } catch {
+      setError(
+        deleteTarget === "selected"
+          ? "Could not delete the selected products."
+          : `Could not delete ${deleteTarget.name}.`,
+      );
+    } finally {
+      setIsDeleting(false);
+    }
   }
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -113,7 +199,20 @@ export default function ProductCatalogPage() {
             </p>
           </div>
         </div>
+        {canManage && (
+          <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
+            <PlusCircle className="h-4 w-4" />
+            Add Product
+          </button>
+        )}
       </div>
+
+      {notice && (
+        <p className="banner-success">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          {notice}
+        </p>
+      )}
 
       <form onSubmit={handleSearchSubmit} className="flex gap-2">
         <div className="relative flex-1">
@@ -138,29 +237,56 @@ export default function ProductCatalogPage() {
         </p>
       )}
 
+      {canManage && selectedIds.size > 0 && (
+        <div className="flex items-center justify-between rounded-lg border border-teal/30 bg-teal/5 px-4 py-2.5">
+          <span className="text-sm font-medium text-navy">
+            {selectedIds.size} product{selectedIds.size === 1 ? "" : "s"} selected
+          </span>
+          <button
+            type="button"
+            onClick={() => setDeleteTarget("selected")}
+            className="btn-danger"
+          >
+            <Trash2 className="h-4 w-4" />
+            Delete selected
+          </button>
+        </div>
+      )}
+
       <div className="card overflow-hidden">
         <table className="w-full text-left text-sm">
           <thead className="bg-navy text-xs uppercase tracking-wide text-white">
             <tr>
+              {canManage && (
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAll}
+                    className="h-4 w-4 accent-teal"
+                    aria-label="Select all products"
+                  />
+                </th>
+              )}
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">SKU</th>
               <th className="px-4 py-3">Barcode</th>
               <th className="px-4 py-3">Price</th>
               <th className="px-4 py-3">Category</th>
-              <th className="px-4 py-3">Status</th>
+              {canManage && <th className="px-4 py-3">Actions</th>}
             </tr>
           </thead>
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={6} className="px-4 py-8">
+                <td colSpan={canManage ? 7 : 5} className="px-4 py-8">
                   <Spinner label="Loading products..." />
                 </td>
               </tr>
             )}
             {!isLoading && products.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-muted-text">
+                <td colSpan={canManage ? 7 : 5} className="px-4 py-6 text-center text-muted-text">
                   No products found.
                 </td>
               </tr>
@@ -173,6 +299,17 @@ export default function ProductCatalogPage() {
                     index % 2 === 1 ? "bg-light-grey/60" : "bg-white"
                   }`}
                 >
+                  {canManage && (
+                    <td className="px-4 py-3">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(product.id)}
+                        onChange={() => toggleSelected(product.id)}
+                        className="h-4 w-4 accent-teal"
+                        aria-label={`Select ${product.name}`}
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <Link
                       href={`/products/${product.id}`}
@@ -187,11 +324,18 @@ export default function ProductCatalogPage() {
                     {formatCurrency(product.unitPrice)}
                   </td>
                   <td className="px-4 py-3 text-muted-text">{product.category || "—"}</td>
-                  <td className="px-4 py-3">
-                    <span className={product.isActive ? "badge-success" : "badge-neutral"}>
-                      {product.isActive ? "Active" : "Inactive"}
-                    </span>
-                  </td>
+                  {canManage && (
+                    <td className="px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(product)}
+                        className="inline-flex items-center gap-1 text-sm font-medium text-error transition-colors duration-150 hover:text-error-dark"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
           </tbody>
@@ -235,7 +379,186 @@ export default function ProductCatalogPage() {
           </div>
         </div>
       )}
+
+      {isCreateOpen && (
+        <CreateProductModal
+          onClose={() => setIsCreateOpen(false)}
+          onCreated={async (name) => {
+            setIsCreateOpen(false);
+            setNotice(`${name} added.`);
+            setIsLoading(true);
+            setPage(1);
+            await fetchProducts(search, 1);
+          }}
+        />
+      )}
+
+      {deleteTarget && (
+        <Modal title="Delete product" onClose={() => (isDeleting ? undefined : setDeleteTarget(null))}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-dark-text">
+              {deleteTarget === "selected" ? (
+                <>
+                  Delete <span className="font-medium">{selectedIds.size}</span> selected
+                  product{selectedIds.size === 1 ? "" : "s"}? This cannot be undone.
+                </>
+              ) : (
+                <>
+                  Delete <span className="font-medium">{deleteTarget.name}</span>? This
+                  cannot be undone.
+                </>
+              )}
+            </p>
+            <p className="text-sm text-muted-text">
+              {deleteTarget === "selected"
+                ? "Any of them that show up in a past order will be deactivated instead of deleted"
+                : "If it shows up in a past order, it will be deactivated instead of deleted"}
+              , so old sales still show correctly.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDeleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
     </DashboardLayout>
+  );
+}
+
+function bulkDeleteMessage(result: { deletedCount: number; deactivatedCount: number }) {
+  const parts: string[] = [];
+  if (result.deletedCount > 0) {
+    parts.push(`${result.deletedCount} deleted`);
+  }
+  if (result.deactivatedCount > 0) {
+    parts.push(`${result.deactivatedCount} deactivated (had past orders on record)`);
+  }
+  return parts.length > 0 ? `${parts.join(", ")}.` : "Nothing was deleted.";
+}
+
+function CreateProductModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (name: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [sku, setSku] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [unitPrice, setUnitPrice] = useState("0");
+  const [category, setCategory] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!name.trim()) {
+      setError("Name is required.");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await apiFetch("/products", {
+        method: "POST",
+        body: JSON.stringify({
+          name: name.trim(),
+          ...(sku.trim() && { sku: sku.trim() }),
+          ...(barcode.trim() && { barcode: barcode.trim() }),
+          unitPrice: Number(unitPrice) || 0,
+          ...(category.trim() && { category: category.trim() }),
+        }),
+      });
+      onCreated(name.trim());
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not add this product.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal title="Add product" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Name</span>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="input"
+            placeholder="e.g. 4-inch Paint Brush"
+          />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">SKU (optional)</span>
+            <input value={sku} onChange={(e) => setSku(e.target.value)} className="input" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">Barcode (optional)</span>
+            <input
+              value={barcode}
+              onChange={(e) => setBarcode(e.target.value)}
+              className="input"
+            />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">Unit price</span>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={unitPrice}
+              onChange={(e) => setUnitPrice(e.target.value)}
+              className="input"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">Category (optional)</span>
+            <input
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="input"
+            />
+          </label>
+        </div>
+
+        {error && (
+          <p className="banner-error">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Cancel
+          </button>
+          <button type="submit" disabled={isSubmitting} className="btn-primary">
+            {isSubmitting ? "Adding..." : "Add product"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

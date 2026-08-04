@@ -82,6 +82,23 @@ export class CustomersController {
     );
   }
 
+  @Post(':id/ledger/correction')
+  @Roles('ADMIN', 'MANAGER')
+  async recordCorrection(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() body: { direction: string; amount: number; note: string },
+  ) {
+    return this.customersService.recordCorrection(
+      req.user.tenantId,
+      id,
+      body.direction,
+      body.amount,
+      req.user.id,
+      body.note,
+    );
+  }
+
   @Get(':id/ledger')
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   async getLedger(@Request() req: any, @Param('id') id: string) {

@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Query, Request } from '@nestjs/common';
+import { Controller, Post, Get, Body, Query, Request } from '@nestjs/common';
 import { AccountingService } from './accounting.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
@@ -10,6 +10,23 @@ export class AccountingController {
   @Roles('ADMIN')
   async seedChartOfAccounts(@Request() req: any) {
     return this.accountingService.seedChartOfAccounts(req.user.tenantId);
+  }
+
+  // ADMIN-only, unlike everything else on this controller (ADMIN + MANAGER) - a
+  // correcting entry directly changes the accounting records, not just a customer's own
+  // ledger, so it's held to the tighter bar the client asked for.
+  @Post('journal-entries/correction')
+  @Roles('ADMIN')
+  async createCorrection(
+    @Request() req: any,
+    @Body() body: {
+      description: string;
+      debitAccountCode: string;
+      creditAccountCode: string;
+      amount: number;
+    },
+  ) {
+    return this.accountingService.createCorrectionEntry(req.user.tenantId, req.user.id, body);
   }
 
   @Get('chart-of-accounts')

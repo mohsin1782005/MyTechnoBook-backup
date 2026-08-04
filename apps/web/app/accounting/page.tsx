@@ -14,6 +14,8 @@ import {
   ArrowLeft,
   Download,
   RefreshCw,
+  Wrench,
+  CheckCircle2,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -57,6 +59,15 @@ export default function AccountingDashboardPage() {
   const [journalError, setJournalError] = useState<string | null>(null);
   const [referenceType, setReferenceType] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+
+  const [isCorrectionOpen, setIsCorrectionOpen] = useState(false);
+  const [correctionDescription, setCorrectionDescription] = useState("");
+  const [correctionDebitCode, setCorrectionDebitCode] = useState("");
+  const [correctionCreditCode, setCorrectionCreditCode] = useState("");
+  const [correctionAmount, setCorrectionAmount] = useState("");
+  const [correctionError, setCorrectionError] = useState<string | null>(null);
+  const [correctionMessage, setCorrectionMessage] = useState<string | null>(null);
+  const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
 
   const [trialBalance, setTrialBalance] = useState<TrialBalanceRow[]>([]);
   const [trialLoaded, setTrialLoaded] = useState(false);
@@ -133,6 +144,64 @@ export default function AccountingDashboardPage() {
       setSeedMessage(e instanceof ApiError ? e.message : "Could not seed the chart of accounts.");
     } finally {
       setIsSeeding(false);
+    }
+  }
+
+  async function handleOpenCorrection() {
+    if (!chartLoaded) await loadChart();
+    setIsCorrectionOpen(true);
+  }
+
+  function resetCorrection() {
+    setIsCorrectionOpen(false);
+    setCorrectionDescription("");
+    setCorrectionDebitCode("");
+    setCorrectionCreditCode("");
+    setCorrectionAmount("");
+    setCorrectionError(null);
+  }
+
+  async function handleSubmitCorrection(e: React.FormEvent) {
+    e.preventDefault();
+    setCorrectionError(null);
+    const amount = Number(correctionAmount);
+    if (!amount || amount <= 0) {
+      setCorrectionError("Enter an amount greater than zero.");
+      return;
+    }
+    if (!correctionDebitCode || !correctionCreditCode) {
+      setCorrectionError("Choose both a debit and a credit account.");
+      return;
+    }
+    if (correctionDebitCode === correctionCreditCode) {
+      setCorrectionError("Debit and credit accounts must be different.");
+      return;
+    }
+    if (!correctionDescription.trim()) {
+      setCorrectionError("Enter a description explaining this correction.");
+      return;
+    }
+    setIsSubmittingCorrection(true);
+    try {
+      await apiFetch("/accounting/journal-entries/correction", {
+        method: "POST",
+        body: JSON.stringify({
+          description: correctionDescription.trim(),
+          debitAccountCode: correctionDebitCode,
+          creditAccountCode: correctionCreditCode,
+          amount,
+        }),
+      });
+      resetCorrection();
+      setCorrectionMessage("Correcting entry posted.");
+      setJournalLoaded(false);
+      await loadJournal();
+    } catch (e) {
+      setCorrectionError(
+        e instanceof ApiError ? e.message : "Could not post this correcting entry.",
+      );
+    } finally {
+      setIsSubmittingCorrection(false);
     }
   }
 
@@ -362,15 +431,115 @@ export default function AccountingDashboardPage() {
                   ))}
                 </select>
               </label>
-              <button
-                onClick={exportJournal}
-                disabled={journalEntries.length === 0}
-                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Download className="h-4 w-4" />
-                Export CSV
-              </button>
+              <div className="flex gap-2">
+                {session.user.role === "ADMIN" && (
+                  <button
+                    onClick={() => (isCorrectionOpen ? resetCorrection() : handleOpenCorrection())}
+                    className="btn-secondary"
+                  >
+                    <Wrench className="h-4 w-4" />
+                    New correction entry
+                  </button>
+                )}
+                <button
+                  onClick={exportJournal}
+                  disabled={journalEntries.length === 0}
+                  className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download className="h-4 w-4" />
+                  Export CSV
+                </button>
+              </div>
             </div>
+
+            {correctionMessage && (
+              <p className="banner-success">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                {correctionMessage}
+              </p>
+            )}
+
+            {isCorrectionOpen && (
+              <form onSubmit={handleSubmitCorrection} className="card flex flex-col gap-3 p-5">
+                <p className="text-sm text-muted-text">
+                  Posts a new balanced Debit/Credit entry (reference type "Manual") to fix
+                  a mistake elsewhere in the records - it never edits or removes the
+                  original entry.
+                </p>
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-sm font-medium text-dark-text">Debit account</span>
+                    <select
+                      value={correctionDebitCode}
+                      onChange={(e) => setCorrectionDebitCode(e.target.value)}
+                      className="input"
+                    >
+                      <option value="">Select account...</option>
+                      {chartOfAccounts.map((a) => (
+                        <option key={a.code} value={a.code}>
+                          {a.code} · {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-sm font-medium text-dark-text">Credit account</span>
+                    <select
+                      value={correctionCreditCode}
+                      onChange={(e) => setCorrectionCreditCode(e.target.value)}
+                      className="input"
+                    >
+                      <option value="">Select account...</option>
+                      {chartOfAccounts.map((a) => (
+                        <option key={a.code} value={a.code}>
+                          {a.code} · {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="text-sm font-medium text-dark-text">Amount</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={correctionAmount}
+                      onChange={(e) => setCorrectionAmount(e.target.value)}
+                      className="input"
+                    />
+                  </label>
+                </div>
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium text-dark-text">Description</span>
+                  <input
+                    value={correctionDescription}
+                    onChange={(e) => setCorrectionDescription(e.target.value)}
+                    className="input"
+                    placeholder="e.g. Rent expense posted to wrong account on 8/4, moving it"
+                  />
+                </label>
+
+                {correctionError && (
+                  <p className="banner-error">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    {correctionError}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2">
+                  <button type="button" onClick={resetCorrection} className="btn-secondary">
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingCorrection}
+                    className="btn-primary"
+                  >
+                    {isSubmittingCorrection ? "Posting..." : "Post correction"}
+                  </button>
+                </div>
+              </form>
+            )}
 
             {journalError && (
               <p className="banner-error">

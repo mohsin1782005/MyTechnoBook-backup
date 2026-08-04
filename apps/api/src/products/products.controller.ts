@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Patch,
+  Delete,
   Body,
   Query,
   Param,
@@ -38,6 +39,21 @@ export class ProductsController {
     );
   }
 
+  @Post()
+  @Roles('ADMIN', 'MANAGER')
+  async createProduct(
+    @Request() req: any,
+    @Body() body: {
+      name: string;
+      sku?: string;
+      barcode?: string;
+      unitPrice?: number;
+      category?: string;
+    },
+  ) {
+    return this.productsService.createProduct(req.user.tenantId, body);
+  }
+
   @Get(':id')
   async getProductById(@Request() req: any, @Param('id') id: string) {
     return this.productsService.getProductById(req.user.tenantId, id);
@@ -63,6 +79,21 @@ export class ProductsController {
     },
   ) {
     return this.productsService.updateProduct(req.user.tenantId, id, body);
+  }
+
+  @Post('bulk-delete')
+  @Roles('ADMIN', 'MANAGER')
+  async bulkDelete(
+    @Request() req: any,
+    @Body() body: { productIds: string[] },
+  ) {
+    return this.productsService.bulkDeleteProducts(req.user.tenantId, body.productIds);
+  }
+
+  @Delete(':id')
+  @Roles('ADMIN', 'MANAGER')
+  async deleteProduct(@Request() req: any, @Param('id') id: string) {
+    return this.productsService.deleteProduct(req.user.tenantId, id);
   }
 
   @Post('import')

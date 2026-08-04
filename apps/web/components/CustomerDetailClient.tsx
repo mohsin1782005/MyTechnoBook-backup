@@ -12,6 +12,7 @@ import {
   Plus,
   Minus,
   Pencil,
+  Wrench,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -205,6 +206,7 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
           customerId={customerId}
           creditLimit={creditLimit}
           canEditCreditLimit={session.user.role === "ADMIN" || session.user.role === "MANAGER"}
+          canCorrect={session.user.role === "ADMIN" || session.user.role === "MANAGER"}
           entries={ledger}
           isLoaded={ledgerLoaded}
           onChanged={async () => {
@@ -279,6 +281,7 @@ function LedgerTab({
   customerId,
   creditLimit,
   canEditCreditLimit,
+  canCorrect,
   entries,
   isLoaded,
   onChanged,
@@ -286,14 +289,18 @@ function LedgerTab({
   customerId: string;
   creditLimit: number;
   canEditCreditLimit: boolean;
+  canCorrect: boolean;
   entries: CustomerLedgerEntry[];
   isLoaded: boolean;
   onChanged: () => Promise<void>;
 }) {
-  const [mode, setMode] = useState<"none" | "charge" | "payment" | "creditLimit">("none");
+  const [mode, setMode] = useState<"none" | "charge" | "payment" | "creditLimit" | "correction">(
+    "none",
+  );
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<RealPaymentMethod>("CASH");
+  const [correctionDirection, setCorrectionDirection] = useState<"DEBIT" | "CREDIT">("DEBIT");
   const [creditLimitInput, setCreditLimitInput] = useState(String(creditLimit));
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -302,6 +309,7 @@ function LedgerTab({
     setMode("none");
     setAmount("");
     setNote("");
+    setCorrectionDirection("DEBIT");
     setCreditLimitInput(String(creditLimit));
     setError(null);
   }
@@ -337,6 +345,13 @@ function LedgerTab({
       setError("Enter an amount greater than zero.");
       return;
     }
+    // Unlike a charge/payment, a correction's note isn't optional - it's the whole
+    // point of the entry (explaining what was mistyped and why this fixes it), so it's
+    // enforced here rather than relying on the backend's 400 for feedback.
+    if (mode === "correction" && !note.trim()) {
+      setError("Enter a note explaining what this correction fixes.");
+      return;
+    }
     setIsSubmitting(true);
     try {
       if (mode === "charge") {
@@ -351,6 +366,15 @@ function LedgerTab({
             amount: value,
             paymentMethod,
             ...(note.trim() && { note: note.trim() }),
+          }),
+        });
+      } else if (mode === "correction") {
+        await apiFetch(`/customers/${customerId}/ledger/correction`, {
+          method: "POST",
+          body: JSON.stringify({
+            amount: value,
+            direction: correctionDirection,
+            note: note.trim(),
           }),
         });
       }
@@ -387,6 +411,15 @@ function LedgerTab({
           >
             <Pencil className="h-4 w-4" />
             Edit credit limit
+          </button>
+        )}
+        {canCorrect && (
+          <button
+            onClick={() => setMode(mode === "correction" ? "none" : "correction")}
+            className="btn-secondary"
+          >
+            <Wrench className="h-4 w-4" />
+            Add correction
           </button>
         )}
       </div>
@@ -476,6 +509,67 @@ function LedgerTab({
         </form>
       )}
 
+      {mode === "correction" && (
+        <form onSubmit={handleSubmit} className="card flex flex-col gap-3 p-5">
+          <p className="text-sm text-muted-text">
+            For fixing a mistyped entry. This never edits or removes the original entry -
+            it adds an offsetting one, same as every other ledger entry here.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Amount</span>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="input"
+                autoFocus
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Direction</span>
+              <select
+                value={correctionDirection}
+                onChange={(e) => setCorrectionDirection(e.target.value as "DEBIT" | "CREDIT")}
+                className="input"
+              >
+                <option value="DEBIT">Increase balance (customer owes more)</option>
+                <option value="CREDIT">Decrease balance (customer owes less)</option>
+              </select>
+            </label>
+          </div>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">
+              Note - what this corrects
+            </span>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className="input"
+              placeholder="e.g. Charge on 8/4 was entered as $50, should have been $150"
+            />
+          </label>
+
+          {error && (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={reset} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={isSubmitting} className="btn-primary">
+              {isSubmitting ? "Saving..." : "Record correction"}
+            </button>
+          </div>
+        </form>
+      )}
+
       <div className="card overflow-hidden">
         <table className="w-full text-left text-sm">
           <thead className="bg-navy text-xs uppercase tracking-wide text-white">
@@ -503,7 +597,15 @@ function LedgerTab({
               </tr>
             )}
             {isLoaded &&
-              entries.map((entry, i) => (
+              entries.map((entry, i) => {
+                // No dedicated schema field for "this is a correction" - the backend
+                // marks it with a "Correction: " note prefix, stripped back off here for
+                // display so the note column doesn't show the same word twice.
+                const isCorrection = entry.note?.startsWith("Correction: ") ?? false;
+                const displayNote = isCorrection
+                  ? entry.note!.slice("Correction: ".length)
+                  : entry.note;
+                return (
                 <tr
                   key={entry.id}
                   className={`border-t border-zinc-100 ${i % 2 === 1 ? "bg-light-grey/60" : "bg-white"}`}
@@ -512,13 +614,25 @@ function LedgerTab({
                     {new Date(entry.createdAt).toLocaleString()}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={entry.direction === "DEBIT" ? "badge-warning" : "badge-success"}>
-                      {entry.direction === "DEBIT" ? "Charge" : "Payment"}
+                    <span
+                      className={
+                        isCorrection
+                          ? "badge-neutral"
+                          : entry.direction === "DEBIT"
+                            ? "badge-warning"
+                            : "badge-success"
+                      }
+                    >
+                      {isCorrection
+                        ? "Correction"
+                        : entry.direction === "DEBIT"
+                          ? "Charge"
+                          : "Payment"}
                       {entry.paymentMethod ? ` · ${entry.paymentMethod}` : ""}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-muted-text">
-                    {entry.note || (entry.order ? `Order #${entry.order.id.slice(0, 8)}` : "—")}
+                    {displayNote || (entry.order ? `Order #${entry.order.id.slice(0, 8)}` : "—")}
                   </td>
                   <td className="px-4 py-3 text-right text-dark-text">
                     {entry.direction === "DEBIT" ? "+" : "-"}
@@ -528,7 +642,8 @@ function LedgerTab({
                     {formatCurrency(entry.runningBalance)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
           </tbody>
         </table>
       </div>

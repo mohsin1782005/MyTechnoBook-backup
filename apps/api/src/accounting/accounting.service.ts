@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'crypto';
 
 const DEFAULT_CHART_OF_ACCOUNTS: { code: string; name: string; type: string }[] = [
   { code: '1000', name: 'Cash', type: 'ASSET' },
@@ -164,5 +165,46 @@ export class AccountingService {
       },
       include: { lines: true },
     });
+  }
+
+  // Manual correcting entry for the accounting records - fixes a mistake in a *posted*
+  // journal entry (wrong account, wrong amount) without ever editing or deleting it,
+  // same append-only principle as everywhere else. Deliberately a simple two-line
+  // debit/credit move rather than an arbitrary N-line builder - every other manual
+  // correction call site in this codebase (depreciation, recurring transactions, credit
+  // payments) is a single debit/credit pair too, and a real accountant's correction is
+  // "move this amount from account A to account B," not a multi-account posting.
+  //
+  // referenceType 'MANUAL' already existed in the schema/enum (added when the Accounting
+  // Engine was first built) but nothing had ever created an entry with it until now.
+  // referenceId has no natural source record to point at here - a fresh id is minted so
+  // the required column has a value without implying this correction is "about" some
+  // other row.
+  async createCorrectionEntry(
+    tenantId: string,
+    createdBy: string,
+    data: { description: string; debitAccountCode: string; creditAccountCode: string; amount: number },
+  ) {
+    if (!data.description?.trim()) {
+      throw new BadRequestException('A description explaining the correction is required');
+    }
+    if (!data.amount || data.amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+    if (data.debitAccountCode === data.creditAccountCode) {
+      throw new BadRequestException('Debit and credit accounts must be different');
+    }
+
+    return this.createJournalEntry(
+      tenantId,
+      'MANUAL',
+      randomUUID(),
+      `Correction: ${data.description.trim()}`,
+      createdBy,
+      [
+        { accountCode: data.debitAccountCode, direction: 'DEBIT', amount: data.amount },
+        { accountCode: data.creditAccountCode, direction: 'CREDIT', amount: data.amount },
+      ],
+    );
   }
 }
