@@ -217,6 +217,14 @@ export default function CreateTransferPage() {
   return (
     <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-8">
+      <button
+        onClick={() => router.push("/transfers")}
+        className="flex items-center gap-1.5 self-start text-sm text-muted-text transition-colors duration-150 hover:text-teal"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        Back to Stock Transfers
+      </button>
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">

@@ -10,6 +10,7 @@ import {
   Minus,
   Ban,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -308,6 +309,8 @@ function GiftCardExpandedRow({
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   function reset() {
     setMode("none");
@@ -351,6 +354,22 @@ function GiftCardExpandedRow({
     }
   }
 
+  // Real delete, not a status change - a card with no redemption/reversal history is
+  // removed outright; one that has any is deactivated (CANCELLED) instead, same
+  // try-delete/fall-back-to-cancel pattern as Product Catalog's delete.
+  async function handleDelete() {
+    setError(null);
+    setIsDeleting(true);
+    try {
+      await apiFetch(`/gift-cards/${card.id}`, { method: "DELETE" });
+      setIsDeleteOpen(false);
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not delete this gift card.");
+      setIsDeleting(false);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
@@ -367,6 +386,12 @@ function GiftCardExpandedRow({
           <button disabled={isSubmitting} onClick={handleCancel} className="btn-danger">
             <Ban className="h-4 w-4" />
             Cancel card
+          </button>
+        )}
+        {canManage && (
+          <button onClick={() => setIsDeleteOpen(true)} className="btn-danger">
+            <Trash2 className="h-4 w-4" />
+            Delete card
           </button>
         )}
       </div>
@@ -444,6 +469,45 @@ function GiftCardExpandedRow({
           </div>
         )}
       </div>
+
+      {isDeleteOpen && (
+        <Modal title="Delete gift card" onClose={() => (isDeleting ? undefined : setIsDeleteOpen(false))}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-dark-text">
+              Delete <span className="font-medium">{card.code}</span>? This cannot be
+              undone.
+            </p>
+            <p className="text-sm text-muted-text">
+              If it has any redemption or reversal history, it will be cancelled instead
+              of deleted, so that history stays intact.
+            </p>
+            {error && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {error}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsDeleteOpen(false)}
+                disabled={isDeleting}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={isDeleting}
+                className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDeleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

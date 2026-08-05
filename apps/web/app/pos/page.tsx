@@ -14,6 +14,7 @@ import {
   Gift,
   Receipt as ReceiptIcon,
   ArrowLeft,
+  ArrowLeftRight,
   Loader2,
   Store,
   FileText,
@@ -21,6 +22,7 @@ import {
   Star,
   X,
   LogOut,
+  Boxes,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -544,6 +546,23 @@ export default function PosCheckoutPage() {
             <Users className="h-4 w-4" />
             Customers
           </Link>
+          {/* Direct from POS's header rather than routed through Order History/Customers -
+              a cashier checking "do we have this in stock" or redeeming a gift card
+              shouldn't have to detour through an unrelated screen to get there. */}
+          <Link href="/inventory" className="btn-secondary py-1.5 text-sm">
+            <Boxes className="h-4 w-4" />
+            Inventory
+          </Link>
+          <Link href="/inventory/lookup" className="btn-secondary py-1.5 text-sm">
+            <ArrowLeftRight className="h-4 w-4" />
+            Cross-Branch Lookup
+          </Link>
+          {giftCardsEnabled && (
+            <Link href="/gift-cards" className="btn-secondary py-1.5 text-sm">
+              <Gift className="h-4 w-4" />
+              Gift Cards
+            </Link>
+          )}
           {(session.user.role === "ADMIN" || session.user.role === "MANAGER") && (
             <button
               onClick={() => router.push(dashboardPathForRole(session.user.role))}

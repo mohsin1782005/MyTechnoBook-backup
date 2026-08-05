@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import type { PaginatedProducts, Product } from "@/lib/types";
+import type { Branch, PaginatedProducts, Product } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
@@ -382,6 +382,7 @@ export default function ProductCatalogPage() {
 
       {isCreateOpen && (
         <CreateProductModal
+          defaultBranchId={session.user.branchId ?? undefined}
           onClose={() => setIsCreateOpen(false)}
           onCreated={async (name) => {
             setIsCreateOpen(false);
@@ -453,9 +454,11 @@ function bulkDeleteMessage(result: { deletedCount: number; deactivatedCount: num
 }
 
 function CreateProductModal({
+  defaultBranchId,
   onClose,
   onCreated,
 }: {
+  defaultBranchId?: string;
   onClose: () => void;
   onCreated: (name: string) => void;
 }) {
@@ -464,14 +467,36 @@ function CreateProductModal({
   const [barcode, setBarcode] = useState("");
   const [unitPrice, setUnitPrice] = useState("0");
   const [category, setCategory] = useState("");
+  const [branches, setBranches] = useState<Branch[]>([]);
+  // Defaults to the creating user's own assigned branch (managers/cashiers) - ADMIN has
+  // no assigned branch so this starts empty for them, same as everywhere else that
+  // primes a branch selector this way (e.g. Stock Transfers' "from branch").
+  const [branchId, setBranchId] = useState(defaultBranchId ?? "");
+  const [quantity, setQuantity] = useState("0");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        setBranches(await apiFetch<Branch[]>("/branches"));
+      } catch {
+        // Non-fatal - the branch/quantity fields just won't be usable, name/sku/etc.
+        // still work and the product can be stocked later from Inventory by Branch.
+      }
+    })();
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (!name.trim()) {
       setError("Name is required.");
+      return;
+    }
+    const quantityValue = Number(quantity) || 0;
+    if (quantityValue > 0 && !branchId) {
+      setError("Choose a branch to stock the initial quantity at.");
       return;
     }
     setIsSubmitting(true);
@@ -484,6 +509,7 @@ function CreateProductModal({
           ...(barcode.trim() && { barcode: barcode.trim() }),
           unitPrice: Number(unitPrice) || 0,
           ...(category.trim() && { category: category.trim() }),
+          ...(quantityValue > 0 && { branchId, quantity: quantityValue }),
         }),
       });
       onCreated(name.trim());
@@ -542,6 +568,42 @@ function CreateProductModal({
             />
           </label>
         </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">
+              Initial quantity (optional)
+            </span>
+            <input
+              type="number"
+              min={0}
+              step="1"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              className="input"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">
+              Branch to stock it at{Number(quantity) > 0 ? "" : " (optional)"}
+            </span>
+            <select
+              value={branchId}
+              onChange={(e) => setBranchId(e.target.value)}
+              className="input"
+            >
+              <option value="">Select branch...</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <p className="text-xs text-muted-text">
+          Leave quantity at 0 to add the product without stock - it can be stocked later
+          from Inventory by Branch.
+        </p>
 
         {error && (
           <p className="banner-error">

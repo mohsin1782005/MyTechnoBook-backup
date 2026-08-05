@@ -184,6 +184,31 @@ export class GiftCardsService {
     }
   }
 
+  // Real, permanent delete - same try-delete/fall-back-to-cancel pattern as products'
+  // deleteProduct(). GiftCardTransaction has a plain FK to GiftCard with no
+  // onDelete: Cascade, so Postgres rejects the delete (P2003) the moment any
+  // redemption/reversal transaction references this card - that's the one case deleting
+  // it would corrupt history (an old transaction pointing at a card that no longer
+  // exists), so it falls back to CANCELLED instead. Unconditional, unlike
+  // cancelGiftCard() (which only allows cancelling from ACTIVE) - this always ends in
+  // CANCELLED regardless of current status, mirroring deleteProduct's unconditional
+  // isActive:false rather than erroring on an edge case (e.g. already REDEEMED) that a
+  // delete attempt shouldn't get blocked by.
+  async deleteGiftCard(tenantId: string, id: string) {
+    const card = await this.getCardOrThrow(tenantId, id);
+
+    try {
+      await this.prisma.giftCard.delete({ where: { id } });
+      return { deleted: true, code: card.code };
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+        await this.prisma.giftCard.update({ where: { id }, data: { status: 'CANCELLED' } });
+        return { deleted: false, code: card.code };
+      }
+      throw err;
+    }
+  }
+
   async cancelGiftCard(tenantId: string, id: string) {
     const card = await this.getCardOrThrow(tenantId, id);
 

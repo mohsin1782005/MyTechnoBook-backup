@@ -9,6 +9,7 @@ import {
   Minus,
   Trash2,
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
   ShoppingCart,
@@ -258,9 +259,23 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
 
   const canConvert = quotation && (quotation.status === "DRAFT" || quotation.status === "SENT");
 
+  // Quotations List is ADMIN/MANAGER-only (a cashier reaches this screen via POS's
+  // "New quotation" link, not the list) - sending a cashier "back" there would just dead-end
+  // on the restricted-area screen, so their back link goes to POS instead.
+  const backHref = session.user.role === "CASHIER" ? "/pos" : "/quotations";
+  const backLabel = session.user.role === "CASHIER" ? "Back to POS" : "Back to Quotations";
+
   return (
     <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
+      <button
+        onClick={() => router.push(backHref)}
+        className="flex items-center gap-1.5 self-start text-sm text-muted-text transition-colors duration-150 hover:text-teal"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        {backLabel}
+      </button>
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">

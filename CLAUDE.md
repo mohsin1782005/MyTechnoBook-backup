@@ -56,7 +56,7 @@ The complete Prisma schema is in `apps/api/prisma/schema.prisma`. It includes:
 | 1 | Database Part 1 (original 10-table core) | ✅ Released, paid |
 | 2 | Backend Part 1 (auth, admin, products, CSV import, inventory, orders) | ✅ Complete, released |
 | 3 | Database & Backend Engine (39-table enterprise schema + all backend logic) | ✅ **Complete — all 20 of 20 planned backend services built, type-checked, and verified with both automated end-to-end test scripts AND a full manual Postman verification pass. Ready for Milestone 4.** |
-| 4 | Frontend Integration (complete UI, all screens) | ⏳ **In progress — 19 of 32 screens built. See Milestone 4 section below.** |
+| 4 | Frontend Integration (complete UI, all screens) | ✅ **Complete — all 32 of 32 screens built, tested in-browser, and working. See Milestone 4 section below.** |
 | 5 | AI Dashboard & Advanced Reporting | Not started |
 | 6 | Final Integration, Testing & Handover | Not started |
 
@@ -116,7 +116,7 @@ One minor design gap was also found and closed: Product Serial Numbers had no pa
 
 **All 20 features are now fully verified — automated test scripts, a full manual Postman pass, and both post-review fixes re-verified. Nothing outstanding in Milestone 3.**
 
-## Milestone 4 — Frontend Integration (In Progress)
+## Milestone 4 — Frontend Integration (✅ Complete)
 
 Mohsin is building the frontend himself (not the junior dev) directly on `main` in `apps/web`. Next.js 16, App Router, TypeScript, Tailwind v4, Turbopack, port 3001. See Tech Stack section above for the CORS/port setup.
 
@@ -140,21 +140,23 @@ Organized to keep the cashier/manager experience simple while giving admins full
 
 **Quotations (2):** 20. Quotations List ✅ built (`/quotations`, ADMIN/MANAGER-only, branch/status filters) — 21. Create/View Quotation ✅ built (`/quotations/new` and `/quotations/[id]`, shared `QuotationBuilderClient` — builder + convert-to-sale, CASHIER-accessible for create/view/convert)
 
-**Customers & Credit (2):** 22. Customers List — 23. Customer Detail (ledger, credit sales, payments, loyalty points, gift cards — one tabbed screen)
+**Customers & Credit (2):** 22. Customers List ✅ built — 23. Customer Detail ✅ built (ledger, credit sales, payments, loyalty points, gift cards — one tabbed screen; ledger tab also has the manual correction-entry action, see "Ledger & Journal correction entries" below)
 
-**Suppliers & Purchasing (3):** 24. Suppliers List — 25. Supplier Detail (ledger + payments) — 26. Purchase Orders (list + create + send/receive lifecycle, one screen)
+**Suppliers & Purchasing (3):** 24. Suppliers List ✅ built — 25. Supplier Detail ✅ built (ledger + payments) — 26. Purchase Orders ✅ built (list + create + send/receive lifecycle, one screen)
 
-**Returns (1):** 27. Process Return — list + PENDING/APPROVED/REJECTED/COMPLETED status buttons (mirrors Transfers/POs pattern; not just a single create form, since restocking/refund only happen at `.../complete`)
+**Returns (1):** 27. Process Return ✅ built — list + PENDING/APPROVED/REJECTED/COMPLETED status buttons (mirrors Transfers/POs pattern; not just a single create form, since restocking/refund only happen at `.../complete`)
 
-**Gift Cards & Cheques (2):** 28. Gift Cards (issue, list, redeem, history — one screen) — 29. Cheques (record, list, clear/bounce — one screen)
+**Gift Cards & Cheques (2):** 28. Gift Cards ✅ built (issue, list, redeem, cancel, delete, history — one screen) — 29. Cheques ✅ built (record, list, clear/bounce — one screen)
 
-**Promotions (1):** 30. Promotions (list + create/edit combined)
+**Promotions (1):** 30. Promotions ✅ built (list + create/edit combined)
 
-**Accounting Suite (2):** 31. Accounting Dashboard (Chart of Accounts + Journal Entries + Trial Balance as tabs) — 32. Financial Tools (Fixed Assets, Fiscal Periods, Bank Reconciliation, Budgets, Recurring Transactions as tabs, admin-only — low-frequency housekeeping, not daily workflows)
+**Accounting Suite (2):** 31. Accounting Dashboard ✅ built (Chart of Accounts + Journal Entries + Trial Balance as tabs; Journal Entries tab also has the ADMIN-only manual correction-entry action) — 32. Financial Tools ✅ built (Fixed Assets, Fiscal Periods, Bank Reconciliation, Budgets, Recurring Transactions as tabs, admin-only — low-frequency housekeeping, not daily workflows)
 
 ### Agreed build order
 
-Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → Quotations List ✅ → Create/View Quotation ✅ → **cross-cutting: per-tenant currency support + live timezone-aware clock** ✅ → **rest by priority (next up: Customers List, then Customer Detail).**
+Login ✅ → **backend-prep pass** ✅ → Product Catalog ✅ → Product Detail/Edit ✅ → POS Checkout ✅ → Admin/Owner Dashboard ✅ → Manager Dashboard ✅ → Business Registration ✅ → Super Admin screens ✅ → Order History ✅ → Inventory by Branch ✅ → Cross-Branch Stock Lookup ✅ → CSV Bulk Import ✅ → Transfers List ✅ → Create/Dispatch/Receive Transfer ✅ → Quotations List ✅ → Create/View Quotation ✅ → **cross-cutting: per-tenant currency support + live timezone-aware clock** ✅ → Customers List ✅ → Customer Detail ✅ → Suppliers List ✅ → Supplier Detail ✅ → Purchase Orders ✅ → Process Return ✅ → Gift Cards ✅ → Cheques ✅ → Promotions ✅ → Accounting Dashboard ✅ → Financial Tools ✅ → **Staff management, order void/reversal, and per-tenant feature toggles (cross-cutting, added alongside the later screens)** ✅.
+
+**All 32 screens are built and working. Milestone 4 is complete.** Remaining work in the repo since then has been additive fixes and small new capabilities layered on top (see the sections below), not new screens.
 
 ### Workflow convention (important)
 
@@ -222,7 +224,7 @@ Built as the frontend needed it — none of this existed at the end of Milestone
 - **`GET /products` is now paginated** — `?page=&pageSize=` (default 50 via `DEFAULT_PAGE_SIZE`/`PRODUCTS_DEFAULT_PAGE_SIZE` env, capped 100), returns `{data,total,page,pageSize}`, `findMany`+`count` in parallel. **The frontend never hardcodes a page size** — it omits the param and reads `pageSize` back off the response, so the backend stays the single source of truth.
 - **`GET /branches`** ([branches module](apps/api/src/branches)) — lists the caller's own tenant's branches + tills. No CASHIER/MANAGER-accessible branch endpoint existed before (the only one was `SUPER_ADMIN`-only).
 - **`GET /orders/summary`** — `?branchId=&fromDate=&toDate=`, aggregates with `aggregate`+`groupBy` **in the database** rather than fetching rows and reducing in Node (a custom range can span far more orders than `/today`).
-- **`/staff` module** ([staff module](apps/api/src/staff)) — `ADMIN`-only. `GET /staff`, `POST /staff` (invite: creates the Supabase auth user, emails a temp password via Resend, returns it once), `PATCH /staff/:id/deactivate`, `PATCH /staff/:id/reactivate`. **No hard delete, ever** — audit history must survive. Guards: can't deactivate yourself, can't remove the last active admin, cross-tenant → 404.
+- **`/staff` module** — `ADMIN`-only invite/deactivate/reactivate. See "Staff management" further down for the full write-up.
 - **`POST /admin/tenants/:id/branches` and `POST /admin/branches/:id/tills` now accept `ADMIN`** as well as `SUPER_ADMIN` (method-level `@Roles` overrides the class default — `RolesGuard` uses `getAllAndOverride([handler, class])`). For an `ADMIN` the tenant is taken **from their token**, and the path/body `tenantId` is ignored, so they can only ever act on their own business; adding a till additionally requires owning the branch. `SUPER_ADMIN` behaviour is byte-identical to before (the service's new ownership check is an optional param that's simply not passed).
 - **`PATCH /admin/tenants/:id/currency`** — same ADMIN-acts-on-own-tenant pattern as branches/tills. Validates the code against `Intl.supportedValuesOf('currency')` server-side rather than a hardcoded list. `POST /auth/register` also accepts an optional `currency`, falling back to `USD` if omitted or invalid. `POST /auth/login` now returns `user.currency` (null for `SUPER_ADMIN`) so the frontend never needs an extra call for it.
 
@@ -278,6 +280,35 @@ Worth knowing about, since several were latent and only became reachable as scre
 - **PENDING/SUSPENDED users could "log in".** The API issues a token regardless of tenant status, then every endpoint 403s. Login now stops them with a clear message and saves no session — reachable in practice once public registration existed.
 - **Out-of-order search responses.** Product Catalog and POS search both use an `AbortController` + request-sequence counter so a slow older response can't overwrite a newer one.
 - **Currency dropdown hydration mismatch.** `Intl.supportedValuesOf('currency')` can disagree between Node's ICU data (server render) and the browser's, so calling `getAllCurrencies()` during render produced a different list server vs. client at the same array position. Fixed by populating it inside a client-only `useEffect` on both Register and the Owner Dashboard's currency selector — same rule as `useSession`.
+
+### Staff management (`/staff` module, ADMIN-only)
+
+[staff module](apps/api/src/staff) — `GET /staff`, `POST /staff` (invite: creates the Supabase auth user via the service-role client, emails a temp password through Resend, returns it once in the response), `PATCH /staff/:id/deactivate`, `PATCH /staff/:id/reactivate`. **No hard delete, ever** — audit history (who created/approved/voided what) must survive a former employee's record. Guards in `staff.service.ts`: can't deactivate your own account, can't deactivate the last active `ADMIN` for a tenant, cross-tenant id → 404. No dedicated screen — staff are managed from a tab on the Owner Dashboard (`/admin`).
+
+### Order void/reversal (`POST /orders/:id/void`, ADMIN/MANAGER)
+
+Full reversal of a completed sale — restocks every line item, posts a reversing journal entry (same accounts as the original sale, direction flipped, original entry left untouched), reverses the customer ledger entry if paid `CREDIT`, reverses any loyalty earn/redeem, and reverses any gift-card redemption — all inside one transaction in [orders.service.ts](apps/api/src/orders/orders.service.ts) `voidOrder()`. Requires **step-up password re-verification** (the caller re-types their password, checked server-side via `AuthService.verifyPassword()` — never trusted from the frontend), enforced with a `BadRequestException` (not `401`) on a wrong password so the frontend's blanket "401 = session expired, force logout" handling doesn't misfire on a simple typo. Blocked if the order already has a non-`REJECTED` return against it (a return already reverses its own portion; voiding on top would double-reverse). Order History's row expands into a void form (password + optional reason) for `ADMIN`/`MANAGER`; a voided order shows a "Voided" badge and its reason inline. Verified via [scripts/test-void-orders-e2e.ts](apps/api/scripts/test-void-orders-e2e.ts).
+
+### Per-tenant feature toggles + configurable loyalty rates
+
+`Tenant.enabledFeatures` (JSON, keys: `loyalty` / `giftCards` / `cheques` / `promotions`) lets a business turn optional modules off. `PATCH /admin/tenants/:id/features` (`SUPER_ADMIN` or the tenant's own `ADMIN`) sets it; [FeatureGuard](apps/api/src/common/guards/feature.guard.ts) (`@RequiresFeature('key')`) blocks the *write* routes for a disabled feature with a 403 — reads are deliberately never gated, so existing data stays visible even after a feature is turned off. **A missing key means enabled** (`enabled !== false`), both in the guard and in the frontend's [lib/features.ts](apps/web/lib/features.ts) `isFeatureEnabled()` — old sessions/tenants predating this feature default to everything on. `Sidebar.tsx` and POS both hide/show nav links and payment options accordingly. Loyalty additionally has a configurable earn/redeem rate — `PATCH /admin/tenants/:id/loyalty-rates` (`{earnRate, redeemRate}`, same ADMIN-acts-on-own-tenant pattern as currency) — the frontend converts a plain-English "1 point per $X" / "Y points = $1" input into the raw decimals the backend stores.
+
+### Permanent delete pattern (Products, Gift Cards)
+
+Both `DELETE /products/:id` ([products.service.ts](apps/api/src/products/products.service.ts) `deleteProduct()`) and `DELETE /gift-cards/:id` ([gift-cards.service.ts](apps/api/src/gift-cards/gift-cards.service.ts) `deleteGiftCard()`) follow the same shape: attempt a real `prisma.*.delete()`; every relation pointing at `Product`/`GiftCard` is a plain foreign key with no `onDelete: Cascade`, so if any historical row references it (an order item, a redemption transaction, a stock movement, etc.) Postgres rejects the delete with a foreign-key violation (`P2003`), which is caught and the record is soft-deleted instead (`Product.isActive = false`, `GiftCard.status = 'CANCELLED'`) — unconditionally, regardless of its prior state. Either way the record disappears from every normal list (Product Catalog, POS search, Gift Cards' default view isn't filtered by status but Cancelled reads as gone-for-practical-purposes) while nothing referencing it breaks. `POST /products/bulk-delete` does the same per-id in a loop rather than a single batched `deleteMany` — a batched delete is one SQL statement, so Postgres would roll back the *entire* batch the moment one product hits the FK-violation case, silently blocking every other product in the selection. This **replaced** an earlier isActive-toggle-only (deactivate/reactivate) UI on Product Catalog that was built, then explicitly walked back by the client in favor of this real-delete-with-fallback approach — Product Catalog has no "Inactive" filter tab or manual reactivate control anymore, only Delete.
+
+### Ledger & journal correction entries
+
+Two separate, append-only "fix a mistake" actions — neither ever edits or deletes the original entry, both only add an offsetting one:
+- **Customer ledger correction** — `POST /customers/:id/ledger/correction` (`ADMIN`/`MANAGER`), `{direction: 'DEBIT'|'CREDIT', amount, note}` (note is required, unlike the optional note on a real charge/payment). No credit-limit check, unlike `recordCreditSale` — a correction is fixing what already happened, not extending new credit. No dedicated schema column for "this is a correction"; the note is stored with a `"Correction: "` prefix that the frontend strips back off for display and uses to badge the row distinctly from a real charge/payment in Customer Detail's Ledger tab.
+- **Journal entry correction** — `POST /accounting/journal-entries/correction` (**`ADMIN` only** — the one place in this pairing with a tighter role bar than its ledger counterpart, per the client's explicit instruction, since it edits the accounting records directly rather than one customer's ledger). Simple two-line balanced Debit/Credit form (pick both accounts + amount + description) in the Accounting Dashboard's Journal Entries tab, posted via the existing `createJournalEntry()` with `referenceType: 'MANUAL'` — an enum value that had existed in the schema since the Accounting Engine was first built but had never actually been used by anything until this.
+
+### Small additive fixes layered on top of the finished 32 screens
+
+- **Back links on the two screens that were missing them.** `/transfers/new` ("Back to Stock Transfers") and the shared `QuotationBuilderClient` ("Back to Quotations" / "Back to POS" for `/quotations/new` and `/quotations/[id]`) — matching the `ArrowLeft` + `router.push()` pattern already used on Product Detail. The quotation one is role-aware: Quotations List is `ADMIN`/`MANAGER`-only, so a cashier's link goes to `/pos` instead of dead-ending on "Restricted area."
+- **Cashier sidebar showed "Quotations" but the destination 403'd them.** `/quotations` (the List) is `ADMIN`/`MANAGER`-only by design — a cashier reaches an individual quotation only via POS's own "New quotation" link, never the list. `Sidebar.tsx` now hides the "Quotations" link for `CASHIER`, matching how Returns/Cheques already hide themselves for that role right below it.
+- **POS header now has direct links to Inventory by Branch, Cross-Branch Lookup, and Gift Cards** (the last gated by `isFeatureEnabled("giftCards")`), so a cashier checking stock or redeeming a gift card doesn't have to detour through Order History or Customers to get there.
+- **Add Product now takes an optional initial quantity + branch.** `POST /products` accepts `{branchId?, quantity?}`; if both are given, `ProductsService.createProduct()` calls the existing `InventoryService.adjustStock()` (same upsert-`BranchInventory` + log-`InventoryMovement` logic the Inventory by Branch screen's manual adjustment modal already uses, movement type `ADJUSTMENT` since there's no more specific "initial stock" type in the schema) so the product is immediately sellable at that branch instead of stuck at 0 stock. Required `InventoryModule` to `export: [InventoryService]` and `ProductsModule` to import it — first cross-module service dependency between the two.
 
 ### Frontend gotchas worth remembering
 

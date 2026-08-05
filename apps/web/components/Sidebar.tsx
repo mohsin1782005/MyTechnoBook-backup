@@ -87,7 +87,13 @@ export default function Sidebar({ session }: { session: StoredSession }) {
             icon: ReceiptText,
             links: [
               { href: "/orders", label: "Order History", icon: ReceiptText },
-              { href: "/quotations", label: "Quotations", icon: FileText },
+              // Quotations List is ADMIN/MANAGER-only on the backend, same as Returns
+              // below - a cashier browsing here would just hit "Restricted area". They
+              // still create/view/convert individual quotations via POS's own
+              // "New quotation" link, which doesn't go through this list.
+              ...(role === "ADMIN" || role === "MANAGER"
+                ? [{ href: "/quotations", label: "Quotations", icon: FileText }]
+                : []),
               // Returns is ADMIN/MANAGER-only on the backend - a cashier would just 403.
               ...(role === "ADMIN" || role === "MANAGER"
                 ? [{ href: "/returns", label: "Returns", icon: Undo2 }]

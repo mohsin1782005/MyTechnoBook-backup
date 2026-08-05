@@ -49,9 +49,11 @@ export class ProductsController {
       barcode?: string;
       unitPrice?: number;
       category?: string;
+      branchId?: string;
+      quantity?: number;
     },
   ) {
-    return this.productsService.createProduct(req.user.tenantId, body);
+    return this.productsService.createProduct(req.user.tenantId, body, req.user.id);
   }
 
   @Get(':id')

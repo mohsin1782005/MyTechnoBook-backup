@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Body, Param, Query, Request } from '@nestjs/common';
+import { Controller, Post, Get, Delete, Body, Param, Query, Request } from '@nestjs/common';
 import { GiftCardsService } from './gift-cards.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { RequiresFeature } from '../common/decorators/requires-feature.decorator';
@@ -68,5 +68,12 @@ export class GiftCardsController {
   @RequiresFeature('giftCards')
   async cancelGiftCard(@Request() req: any, @Param('id') id: string) {
     return this.giftCardsService.cancelGiftCard(req.user.tenantId, id);
+  }
+
+  @Delete(':id')
+  @Roles('ADMIN', 'MANAGER')
+  @RequiresFeature('giftCards')
+  async deleteGiftCard(@Request() req: any, @Param('id') id: string) {
+    return this.giftCardsService.deleteGiftCard(req.user.tenantId, id);
   }
 }

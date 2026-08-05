@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { InventoryService } from '../inventory/inventory.service';
 import { Queue } from 'bullmq';
 import { boundedRedisRetryStrategy } from '../common/redis-connection.constants';
 
@@ -13,7 +14,10 @@ const MAX_PAGE_SIZE = 100;
 export class ProductsService {
   private csvQueue: Queue;
 
-  constructor(private prisma: PrismaService) {
+  constructor(
+    private prisma: PrismaService,
+    private inventoryService: InventoryService,
+  ) {
     this.csvQueue = new Queue('csv-import', {
       connection: { url: process.env.REDIS_URL, retryStrategy: boundedRedisRetryStrategy },
     });
@@ -83,6 +87,13 @@ export class ProductsService {
   // uniqueness check: the schema has no unique constraint on either (unlike the
   // tenant-scoped uniqueness CSV import doesn't enforce either), so this matches
   // existing behavior rather than introducing a new rule.
+  //
+  // Optional branchId/quantity: a product created here with no stock is created but
+  // unsellable (BranchInventory starts empty, same as always) - if both are given, this
+  // reuses InventoryService.adjustStock() (the same upsert-BranchInventory +
+  // log-InventoryMovement logic the Inventory by Branch screen's manual adjustment modal
+  // already uses) so the product is immediately sellable at that branch, movement type
+  // ADJUSTMENT since there's no more specific "initial stock" type in the schema.
   async createProduct(
     tenantId: string,
     data: {
@@ -91,13 +102,19 @@ export class ProductsService {
       barcode?: string;
       unitPrice?: number;
       category?: string;
+      branchId?: string;
+      quantity?: number;
     },
+    createdBy: string,
   ) {
     if (!data.name?.trim()) {
       throw new BadRequestException('Name is required');
     }
+    if (data.quantity && data.quantity > 0 && !data.branchId) {
+      throw new BadRequestException('Choose a branch to stock the initial quantity at');
+    }
 
-    return this.prisma.product.create({
+    const product = await this.prisma.product.create({
       data: {
         tenantId,
         name: data.name.trim(),
@@ -107,6 +124,19 @@ export class ProductsService {
         category: data.category?.trim() || undefined,
       },
     });
+
+    if (data.branchId && data.quantity && data.quantity > 0) {
+      await this.inventoryService.adjustStock(
+        tenantId,
+        data.branchId,
+        product.id,
+        data.quantity,
+        'ADJUSTMENT',
+        createdBy,
+      );
+    }
+
+    return product;
   }
 
   // Real, permanent delete - not the deactivate/reactivate toggle this used to be. A
