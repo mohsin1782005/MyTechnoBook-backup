@@ -76,6 +76,12 @@ export default function Sidebar({ session }: { session: StoredSession }) {
             ? []
             : [{ href: dashboardPathForRole(role), label: "Dashboard", icon: LayoutDashboard }]),
           { href: "/pos", label: "POS", icon: ShoppingCart },
+          // A direct top-level link for CASHIER, same tier as POS itself - they have no
+          // "Quotations" group entry to find this under (that list is ADMIN/MANAGER-only,
+          // see below), and the only other path in was POS's own header link.
+          ...(role === "CASHIER"
+            ? [{ href: "/quotations/new", label: "New Quotation", icon: FileText }]
+            : []),
         ];
 
   const groups: NavGroup[] =

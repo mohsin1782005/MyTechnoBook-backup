@@ -388,7 +388,14 @@ function GiftCardExpandedRow({
             Cancel card
           </button>
         )}
-        {canManage && (
+        {/* Hidden once CANCELLED/REDEEMED - both are terminal states, same as other
+            screens (Purchase Orders, Transfers) collapsing their actions once a record
+            is done. A card only reaches REDEEMED by being fully redeemed, so it always
+            has transaction history and could never hard-delete; a CANCELLED card most
+            often got there via a delete that fell back for the same reason. Either way,
+            offering Delete again here would just re-trigger the same pointless
+            fallback. */}
+        {canManage && card.status !== "CANCELLED" && card.status !== "REDEEMED" && (
           <button onClick={() => setIsDeleteOpen(true)} className="btn-danger">
             <Trash2 className="h-4 w-4" />
             Delete card
