@@ -49,9 +49,14 @@ export class InventoryService {
     };
   }
 
+  // isActive:true on the product relation - a product that fell back to deactivated
+  // (couldn't be hard-deleted because this very BranchInventory row references it, see
+  // deleteProduct()) would otherwise keep showing up here indefinitely even though it's
+  // already gone from Product Catalog and POS search, which is exactly the
+  // inconsistency that flagged this gap.
   async getStockByBranch(tenantId: string, branchId: string) {
     return this.prisma.branchInventory.findMany({
-      where: { tenantId, branchId },
+      where: { tenantId, branchId, product: { isActive: true } },
       include: { product: true },
     });
   }
@@ -75,9 +80,14 @@ export class InventoryService {
     const where = {
       tenantId,
       branchId,
-      ...(search && {
-        product: { name: { contains: search, mode: 'insensitive' as const } },
-      }),
+      // Same isActive:true reasoning as getStockByBranch above - merged into one
+      // `product` filter with the search condition rather than two separate relation
+      // filters, which Prisma would otherwise treat as requiring both independently
+      // anyway, but this keeps it explicit as a single source of truth for the clause.
+      product: {
+        isActive: true,
+        ...(search && { name: { contains: search, mode: 'insensitive' as const } }),
+      },
     };
 
     const [data, total] = await Promise.all([
@@ -133,12 +143,15 @@ export class InventoryService {
     return { success: true, message: 'Stock adjusted successfully' };
   }
 
+  // Same isActive:true reasoning as getStockByBranch above - a deactivated product
+  // shouldn't trigger a "running low" alert on the dashboards either.
   async getLowStock(tenantId: string, branchId: string, threshold = 10) {
     return this.prisma.branchInventory.findMany({
       where: {
         tenantId,
         branchId,
         quantity: { lte: threshold },
+        product: { isActive: true },
       },
       include: { product: true },
     });

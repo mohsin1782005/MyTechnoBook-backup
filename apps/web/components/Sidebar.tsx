@@ -122,7 +122,9 @@ export default function Sidebar({ session }: { session: StoredSession }) {
               { href: "/products", label: "Product Catalog", icon: PackageSearch },
               { href: "/inventory", label: "Inventory by Branch", icon: Boxes },
               { href: "/inventory/lookup", label: "Cross-Branch Lookup", icon: ArrowLeftRight },
-              ...(role === "ADMIN"
+              // MANAGER included alongside ADMIN - CSV import can now seed opening
+              // stock for one branch at a time, which is exactly a manager's own scope.
+              ...(role === "ADMIN" || role === "MANAGER"
                 ? [{ href: "/products/import", label: "CSV Import", icon: UploadCloud }]
                 : []),
               // ADMIN/MANAGER-only, same as Suppliers/Purchase Orders/Returns/Cheques -

@@ -268,23 +268,42 @@ export class ProductsService {
     });
   }
 
-  async importCsv(tenantId: string, filePath: string) {
-  const jobId = `${tenantId}-${Date.now()}`;
+  // branchId/createdBy are both optional and only meaningful together: if a branch is
+  // chosen, the CSV can carry an opening-stock "quantity" column and every row's stock
+  // gets logged as an InventoryMovement attributed to createdBy (the admin running the
+  // import). Omitting branchId keeps this byte-identical to the original catalog-only
+  // import - the worker never touches BranchInventory at all in that case.
+  async importCsv(
+    tenantId: string,
+    filePath: string,
+    branchId?: string,
+    createdBy?: string,
+  ) {
+    if (branchId) {
+      const branch = await this.prisma.branch.findFirst({ where: { id: branchId, tenantId } });
+      if (!branch) {
+        throw new NotFoundException('Branch not found for this business');
+      }
+    }
 
-  await this.csvQueue.add(
-    'import',
-    {
-      filePath,
-      tenantId,
-      jobId,
-    },
-    {
-      jobId, // <-- this line tells BullMQ to actually use our custom ID
-    },
-  );
+    const jobId = `${tenantId}-${Date.now()}`;
 
-  return { jobId, message: 'Import started. Check status with jobId.' };
-}
+    await this.csvQueue.add(
+      'import',
+      {
+        filePath,
+        tenantId,
+        jobId,
+        branchId,
+        createdBy,
+      },
+      {
+        jobId, // <-- this line tells BullMQ to actually use our custom ID
+      },
+    );
+
+    return { jobId, message: 'Import started. Check status with jobId.' };
+  }
 
   async getImportStatus(tenantId: string, isSuperAdmin: boolean, jobId: string) {
     const job = await this.csvQueue.getJob(jobId);

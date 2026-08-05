@@ -1,5 +1,5 @@
 import { Worker, Job } from 'bullmq';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import * as fs from 'fs';
 import csv = require('csv-parser');
 import {
@@ -11,13 +11,23 @@ import {
 
 const prisma = new PrismaClient();
 
+// The screen's own documented column name is "price", but "unitPrice" - the actual
+// Prisma/API field name used everywhere else a product's price appears (Add Product's
+// payload, PATCH /products/:id, the Product interface) - is an easy, common mistake to
+// make, and silently defaulted to 0 with no error. Accepting both avoids that trap
+// rather than requiring the exact documented header.
+function parseRowPrice(row: Record<string, string>): number {
+  const raw = row.price ?? row.Price ?? row.unitPrice ?? row.UnitPrice ?? '0';
+  return parseFloat(raw) || 0;
+}
+
 export function createCsvImportWorker(redisUrl: string) {
   const connection = { url: redisUrl, retryStrategy: boundedRedisRetryStrategy };
 
   const worker = new Worker(
     'csv-import',
     async (job: Job) => {
-      const { filePath, tenantId } = job.data;
+      const { filePath, tenantId, branchId, createdBy } = job.data;
 
       let processedCount = 0;
       let errorCount = 0;
@@ -28,10 +38,12 @@ export function createCsvImportWorker(redisUrl: string) {
         (resolve, reject) => {
           const stream = fs.createReadStream(filePath).pipe(csv());
 
-          const processBatch = async () => {
-            if (batch.length === 0) return;
-            const currentBatch = batch;
-            batch = [];
+          // No branchId chosen for this import - identical to the original bulk path,
+          // one createMany() per batch. This is the common case (a full catalog import
+          // with no opening-stock column) and it's the only path that was ever verified
+          // against a real 9,924-row file, so it's left completely untouched rather than
+          // risking that performance for imports that don't need stock seeding at all.
+          const processBatchWithoutStock = async (currentBatch: any[]) => {
             try {
               await prisma.product.createMany({
                 data: currentBatch.map((row) => ({
@@ -39,7 +51,7 @@ export function createCsvImportWorker(redisUrl: string) {
                   name: row.name || row.Name || row.NAME || '',
                   sku: row.sku || row.SKU || null,
                   barcode: row.barcode || row.Barcode || null,
-                  unitPrice: parseFloat(row.price || row.Price || '0') || 0,
+                  unitPrice: parseRowPrice(row),
                   category: row.category || row.Category || null,
                 })),
                 skipDuplicates: true,
@@ -47,6 +59,101 @@ export function createCsvImportWorker(redisUrl: string) {
               processedCount += currentBatch.length;
             } catch (error) {
               errorCount += currentBatch.length;
+            }
+          };
+
+          // branchId given - opening stock is being seeded too. createMany() can't be
+          // used here: it doesn't return the created rows' ids (no way to know which
+          // BranchInventory row belongs to which CSV row afterward), and a bad quantity
+          // on one row shouldn't sink the other 299 in its batch the way createMany's
+          // all-or-nothing failure would. So this path creates products one at a time -
+          // slower than the bulk path above, but only when a business opts into seeding
+          // stock during import.
+          const processBatchWithStock = async (currentBatch: any[]) => {
+            for (const row of currentBatch) {
+              const rawQuantity = row.quantity ?? row.Quantity ?? row.QUANTITY;
+              let quantity = 0;
+              // Column absent from this row (or the whole file) and a blank cell are
+              // both treated as "no stock for this row" - only a value that's actually
+              // present and doesn't parse to a valid non-negative whole number fails
+              // the row outright.
+              if (rawQuantity !== undefined && String(rawQuantity).trim() !== '') {
+                const parsed = Number(rawQuantity);
+                if (!Number.isInteger(parsed) || parsed < 0) {
+                  errorCount += 1;
+                  continue;
+                }
+                quantity = parsed;
+              }
+
+              try {
+                const product = await prisma.product.create({
+                  data: {
+                    tenantId,
+                    name: row.name || row.Name || row.NAME || '',
+                    sku: row.sku || row.SKU || null,
+                    barcode: row.barcode || row.Barcode || null,
+                    unitPrice: parseRowPrice(row),
+                    category: row.category || row.Category || null,
+                  },
+                });
+
+                if (quantity > 0) {
+                  // Same upsert-BranchInventory + log-InventoryMovement logic as
+                  // InventoryService.adjustStock() (movement type ADJUSTMENT, same as
+                  // the manual "Add Product" quantity field) - inlined because this
+                  // worker runs its own PrismaClient outside Nest's DI graph, so the
+                  // injectable service isn't reachable from here.
+                  await prisma.$transaction(async (tx) => {
+                    const existing = await tx.branchInventory.findUnique({
+                      where: { branchId_productId: { branchId, productId: product.id } },
+                    });
+                    if (existing) {
+                      await tx.branchInventory.update({
+                        where: { branchId_productId: { branchId, productId: product.id } },
+                        data: { quantity: { increment: quantity } },
+                      });
+                    } else {
+                      await tx.branchInventory.create({
+                        data: { tenantId, branchId, productId: product.id, quantity },
+                      });
+                    }
+                    await tx.inventoryMovement.create({
+                      data: {
+                        tenantId,
+                        branchId,
+                        productId: product.id,
+                        movementType: 'ADJUSTMENT',
+                        quantity,
+                        createdBy,
+                      },
+                    });
+                  });
+                }
+
+                processedCount += 1;
+              } catch (error) {
+                // Duplicate SKU for this tenant - same silent skip as skipDuplicates
+                // above, not counted as an error.
+                if (
+                  error instanceof Prisma.PrismaClientKnownRequestError &&
+                  error.code === 'P2002'
+                ) {
+                  continue;
+                }
+                errorCount += 1;
+              }
+            }
+          };
+
+          const processBatch = async () => {
+            if (batch.length === 0) return;
+            const currentBatch = batch;
+            batch = [];
+            if (branchId) {
+              await processBatchWithStock(currentBatch);
+            } else {
+              await processBatchWithoutStock(currentBatch);
             }
             await job.updateProgress(processedCount);
           };

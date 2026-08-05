@@ -16,7 +16,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { getSession, clearSession, dashboardPathForRole } from "@/lib/auth";
-import type { ImportStatus } from "@/lib/types";
+import type { Branch, ImportStatus } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
 
@@ -33,6 +33,12 @@ export default function CsvBulkImportPage() {
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Opt-in opening-stock seeding: no branch selected (the default) keeps this import
+  // byte-identical to the original catalog-only behavior - the quantity column, if any,
+  // is simply never read.
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchId, setBranchId] = useState("");
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -52,11 +58,27 @@ export default function CsvBulkImportPage() {
     };
   }, []);
 
-  // ADMIN self-serves their own catalog. SUPER_ADMIN has no tenant of their own to import
-  // into (their token carries tenantId: null), and this screen isn't the place to act on
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      try {
+        setBranches(await apiFetch<Branch[]>("/branches"));
+      } catch {
+        // Non-fatal - the branch selector just won't have options, and importing
+        // catalog-only (no branch picked) still works fine either way.
+      }
+    })();
+  }, [session]);
+
+  // ADMIN and MANAGER self-serve their own catalog/stock - a manager importing a CSV to
+  // update their own branch's stock is exactly the workflow the branchId field above
+  // exists for, and BranchScopeGuard already forces their branchId choice to match their
+  // own assigned branch (it checks any branchId in the request body generically, no new
+  // guard wiring needed here). SUPER_ADMIN has no tenant of their own to import into
+  // (their token carries tenantId: null), and this screen isn't the place to act on
   // behalf of a specific business - same read-only stance as the Super Admin Business
   // Detail page.
-  const canImport = session?.user.role === "ADMIN";
+  const canImport = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
 
   function validateAndSetFile(candidate: File | null) {
     setValidationError(null);
@@ -122,6 +144,7 @@ export default function CsvBulkImportPage() {
     try {
       const formData = new FormData();
       formData.append("file", file);
+      if (branchId) formData.append("branchId", branchId);
 
       // Not apiFetch: it always forces Content-Type: application/json, which breaks a
       // multipart upload (the browser must set its own boundary-included header).
@@ -152,7 +175,7 @@ export default function CsvBulkImportPage() {
       setPhase("idle");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file]);
+  }, [file, branchId]);
 
   function handleReset() {
     if (pollTimeoutRef.current) clearTimeout(pollTimeoutRef.current);
@@ -212,10 +235,36 @@ export default function CsvBulkImportPage() {
           <div className="banner-warning">
             <Info className="h-4 w-4 shrink-0" />
             <span>
-              Expected columns: <strong>name</strong>, sku, barcode, price, category. Existing
-              SKUs are skipped, not overwritten.
+              Expected columns: <strong>name</strong>, sku, barcode, price (or unitPrice),
+              category, quantity (optional). Existing SKUs are skipped, not overwritten.
             </span>
           </div>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">
+              Seed opening stock at a branch (optional)
+            </span>
+            <select
+              value={branchId}
+              onChange={(e) => setBranchId(e.target.value)}
+              className="input"
+            >
+              <option value="">Catalog only - don&apos;t set any stock</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            {branchId && (
+              <span className="text-xs text-muted-text">
+                Each row&apos;s <strong>quantity</strong> column (if present and a valid
+                whole number) becomes that product&apos;s opening stock at this branch. A
+                blank or missing quantity leaves the product at 0 stock, same as not
+                picking a branch at all - it does not fail the row.
+              </span>
+            )}
+          </label>
 
           <div
             onDragOver={(e) => {
@@ -354,9 +403,10 @@ export default function CsvBulkImportPage() {
           {(result?.errorCount ?? 0) > 0 && (
             <p className="banner-warning text-left">
               <Info className="h-4 w-4 shrink-0" />
-              Some rows could not be imported - typically a missing name or a duplicate SKU.
-              Fix them in the source file and re-import just those rows; existing products are
-              never overwritten.
+              Some rows could not be imported - typically a missing name, a duplicate SKU, or
+              (if a branch was picked to seed opening stock) a quantity that isn&apos;t a
+              whole number. Fix them in the source file and re-import just those rows;
+              existing products are never overwritten.
             </p>
           )}
 

@@ -10,6 +10,7 @@ import {
   UseInterceptors,
   UploadedFile,
   Request,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
@@ -99,7 +100,7 @@ export class ProductsController {
   }
 
   @Post('import')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'MANAGER')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
@@ -114,14 +115,30 @@ export class ProductsController {
     @Request() req: any,
     @UploadedFile() file: Express.Multer.File,
     @Query('tenantId') tenantId?: string,
+    @Body('branchId') branchId?: string,
   ) {
+    // BranchScopeGuard can't enforce this one: FileInterceptor's multipart parsing runs
+    // as a Nest interceptor, and interceptors execute *after* guards, so `branchId`
+    // isn't on req.body yet when the guard's canActivate runs for this route - it's
+    // invisible to the guard's generic body-branchId check that every other endpoint
+    // relies on. Enforced explicitly here instead, now that multer has actually parsed
+    // it by the time this handler body runs.
+    if (
+      branchId &&
+      req.user.role === 'MANAGER' &&
+      req.user.branchId &&
+      branchId !== req.user.branchId
+    ) {
+      throw new ForbiddenException('You can only import stock for your own branch');
+    }
+
     const targetTenantId =
       req.user.role === 'SUPER_ADMIN' && tenantId ? tenantId : req.user.tenantId;
-    return this.productsService.importCsv(targetTenantId, file.path);
+    return this.productsService.importCsv(targetTenantId, file.path, branchId, req.user.id);
   }
 
   @Get('import-status/:jobId')
-  @Roles('SUPER_ADMIN', 'ADMIN')
+  @Roles('SUPER_ADMIN', 'ADMIN', 'MANAGER')
   async getImportStatus(@Request() req: any, @Param('jobId') jobId: string) {
     return this.productsService.getImportStatus(
       req.user.tenantId,
