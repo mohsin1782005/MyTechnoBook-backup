@@ -2,6 +2,7 @@ import {
   Injectable,
   UnauthorizedException,
   ConflictException,
+  BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -83,6 +84,31 @@ export class AuthService {
     return !error && !!data.user;
   }
 
+  // MED-06: verifies a Cloudflare Turnstile response token server-side via
+  // Cloudflare's siteverify API. Never trust a client-side "I solved it"
+  // claim - the frontend widget only produces a token, this is what
+  // actually checks it.
+  private async verifyCaptchaToken(token: string): Promise<boolean> {
+    const secret = process.env.TURNSTILE_SECRET_KEY;
+    if (!secret) return false;
+
+    try {
+      const res = await fetch(
+        'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ secret, response: token }),
+        },
+      );
+      const data = (await res.json()) as { success: boolean };
+      return data.success === true;
+    } catch {
+      // Cloudflare unreachable - fail closed, same principle as CRIT-03.
+      return false;
+    }
+  }
+
   async register(
     businessName: string,
     subdomain: string,
@@ -90,7 +116,28 @@ export class AuthService {
     email: string,
     password: string,
     currency?: string,
+    captchaToken?: string,
   ) {
+    // Required and verified for real in production. In development, verified
+    // only when a token is actually supplied - the real browser flow (via the
+    // Turnstile widget now on /register) still gets fully exercised, but
+    // scripts/test-void-orders-e2e.ts's direct call to this endpoint (which
+    // predates this feature and can't feasibly obtain a real Cloudflare token
+    // headlessly) isn't broken by it. NODE_ENV is checked on the server, so
+    // this can't be bypassed by a caller just omitting the field in prod.
+    const isProduction = process.env.NODE_ENV === 'production';
+    if (isProduction && !captchaToken) {
+      throw new BadRequestException('CAPTCHA verification is required.');
+    }
+    if (captchaToken || isProduction) {
+      const captchaOk = await this.verifyCaptchaToken(captchaToken ?? '');
+      if (!captchaOk) {
+        throw new BadRequestException(
+          'CAPTCHA verification failed. Please try again.',
+        );
+      }
+    }
+
     const existingTenant = await this.prisma.tenant.findUnique({
       where: { subdomain },
     });

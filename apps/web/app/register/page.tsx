@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Script from "next/script";
 import {
   Store,
   Building2,
@@ -20,6 +21,26 @@ import {
 import { getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+// MED-06: minimal shape for the Turnstile global the script attaches to
+// `window` - no official @types package for this, so declared locally.
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        container: HTMLElement,
+        options: {
+          sitekey: string;
+          callback: (token: string) => void;
+          "error-callback"?: () => void;
+          "expired-callback"?: () => void;
+        },
+      ) => string;
+      reset: (widgetId?: string) => void;
+    };
+  }
+}
 
 type Field = "businessName" | "subdomain" | "ownerName" | "email" | "password" | "confirmPassword";
 
@@ -58,6 +79,29 @@ export default function RegisterPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [registered, setRegistered] = useState<{ businessName: string } | null>(null);
 
+  // MED-06: Cloudflare Turnstile CAPTCHA. captchaToken is null until the widget
+  // calls back with a solved token; captchaError surfaces separately from the
+  // rest of the form's field errors since it isn't tied to one input.
+  const [turnstileScriptLoaded, setTurnstileScriptLoaded] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaError, setCaptchaError] = useState<string | null>(null);
+  const turnstileContainerRef = useRef<HTMLDivElement>(null);
+  const turnstileWidgetIdRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!turnstileScriptLoaded || !TURNSTILE_SITE_KEY || !turnstileContainerRef.current) return;
+    if (!window.turnstile) return;
+    turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
+      sitekey: TURNSTILE_SITE_KEY,
+      callback: (token) => {
+        setCaptchaToken(token);
+        setCaptchaError(null);
+      },
+      "error-callback": () => setCaptchaToken(null),
+      "expired-callback": () => setCaptchaToken(null),
+    });
+  }, [turnstileScriptLoaded]);
+
   function set(field: Field, value: string) {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
@@ -95,10 +139,25 @@ export default function RegisterPage() {
     return Object.keys(next).length === 0;
   }
 
+  function resetCaptcha() {
+    // Turnstile tokens are single-use - after any failed submit (including a
+    // rejected CAPTCHA), the widget must be reset so the next attempt gets a
+    // fresh token rather than silently resubmitting a spent one.
+    setCaptchaToken(null);
+    if (window.turnstile && turnstileWidgetIdRef.current) {
+      window.turnstile.reset(turnstileWidgetIdRef.current);
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setCaptchaError(null);
     if (!validate()) return;
+    if (TURNSTILE_SITE_KEY && !captchaToken) {
+      setCaptchaError("Please complete the verification below.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -112,12 +171,14 @@ export default function RegisterPage() {
           email: form.email.trim(),
           password: form.password,
           currency,
+          ...(captchaToken && { captchaToken }),
         }),
       });
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
         const message: string = data?.message ?? "Could not complete registration.";
+        resetCaptcha();
         // Surface the two conflicts the API can return against the field they belong to.
         if (/subdomain/i.test(message)) setErrors((p) => ({ ...p, subdomain: message }));
         else if (/email/i.test(message)) setErrors((p) => ({ ...p, email: message }));
@@ -127,6 +188,7 @@ export default function RegisterPage() {
 
       setRegistered({ businessName: form.businessName.trim() });
     } catch {
+      resetCaptcha();
       // MED-02: don't leak infra detail (port number) in production.
       setFormError(
         process.env.NODE_ENV === "production"
@@ -170,6 +232,13 @@ export default function RegisterPage() {
 
   return (
     <div className="flex flex-1 items-center justify-center bg-light-grey px-4 py-10">
+      {TURNSTILE_SITE_KEY && (
+        <Script
+          src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+          strategy="afterInteractive"
+          onLoad={() => setTurnstileScriptLoaded(true)}
+        />
+      )}
       <div className="card w-full max-w-lg p-8">
         <div className="mb-6 flex flex-col items-center text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-navy">
@@ -296,6 +365,13 @@ export default function RegisterPage() {
               onChange={(v) => set("confirmPassword", v)}
             />
           </div>
+
+          {TURNSTILE_SITE_KEY && (
+            <div className="flex flex-col gap-1">
+              <div ref={turnstileContainerRef} />
+              {captchaError && <FieldError>{captchaError}</FieldError>}
+            </div>
+          )}
 
           {formError && (
             <p className="banner-error">

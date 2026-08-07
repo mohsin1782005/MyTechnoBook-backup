@@ -52,6 +52,12 @@ class RegisterDto {
   @IsOptional()
   @IsString()
   currency?: string;
+
+  // MED-06: optional at the DTO/shape level - AuthService.register() is what
+  // actually enforces presence (required in production, best-effort in dev).
+  @IsOptional()
+  @IsString()
+  captchaToken?: string;
 }
 
 @Controller('auth')
@@ -77,6 +83,7 @@ export class AuthController {
       dto.email,
       dto.password,
       dto.currency,
+      dto.captchaToken,
     );
   }
 }
