@@ -18,6 +18,12 @@ const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
   CREDIT: '1020',
 };
 
+// UI-HIGH-01 / LOW-05: same page-size convention as products.service.ts's
+// DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE.
+const ORDERS_DEFAULT_PAGE_SIZE = 50;
+const ORDERS_MAX_PAGE_SIZE = 100;
+const MAX_DATE_RANGE_DAYS = 90;
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -485,28 +491,57 @@ export class OrdersService {
     }, TRANSACTION_OPTIONS);
   }
 
+  // UI-HIGH-01: was hard-capped at the most recent 50 orders with no way to
+  // reach anything older - now real page/pageSize pagination, same
+  // {data,total,page,pageSize} envelope convention as GET /products.
+  // LOW-05: a fromDate+toDate range wider than MAX_DATE_RANGE_DAYS is
+  // rejected outright rather than silently running an unbounded query.
   async getOrders(
     tenantId: string,
     branchId?: string,
     fromDate?: string,
     toDate?: string,
+    page = 1,
+    pageSize = ORDERS_DEFAULT_PAGE_SIZE,
   ) {
-    return this.prisma.order.findMany({
-      where: {
-        tenantId,
-        ...(branchId && { branchId }),
-        ...(fromDate &&
-          toDate && {
-            createdAt: {
-              gte: new Date(fromDate),
-              lte: new Date(toDate),
-            },
-          }),
-      },
-      include: { items: { include: { product: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-    });
+    if (fromDate && toDate) {
+      const spanDays =
+        (new Date(toDate).getTime() - new Date(fromDate).getTime()) /
+        (1000 * 60 * 60 * 24);
+      if (spanDays > MAX_DATE_RANGE_DAYS) {
+        throw new BadRequestException(
+          `Date range too wide - please narrow it to ${MAX_DATE_RANGE_DAYS} days or less.`,
+        );
+      }
+    }
+
+    const safePageSize = Math.min(Math.max(pageSize, 1), ORDERS_MAX_PAGE_SIZE);
+    const safePage = Math.max(page, 1);
+
+    const where = {
+      tenantId,
+      ...(branchId && { branchId }),
+      ...(fromDate &&
+        toDate && {
+          createdAt: {
+            gte: new Date(fromDate),
+            lte: new Date(toDate),
+          },
+        }),
+    };
+
+    const [data, total] = await Promise.all([
+      this.prisma.order.findMany({
+        where,
+        include: { items: { include: { product: true } } },
+        orderBy: { createdAt: 'desc' },
+        skip: (safePage - 1) * safePageSize,
+        take: safePageSize,
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+
+    return { data, total, page: safePage, pageSize: safePageSize };
   }
 
   async getTodaySales(tenantId: string, branchId?: string) {

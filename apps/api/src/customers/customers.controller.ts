@@ -28,8 +28,18 @@ export class CustomersController {
 
   @Get()
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
-  async getCustomers(@Request() req: any, @Query('search') search?: string) {
-    return this.customersService.getCustomers(req.user.tenantId, search);
+  async getCustomers(
+    @Request() req: any,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.customersService.getCustomers(
+      req.user.tenantId,
+      search,
+      page ? Number(page) : undefined,
+      pageSize ? Number(pageSize) : undefined,
+    );
   }
 
   @Get(':id')

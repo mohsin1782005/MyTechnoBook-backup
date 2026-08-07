@@ -1,4 +1,6 @@
 import { NestFactory, Reflector } from '@nestjs/core';
+import { ValidationPipe } from '@nestjs/common';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TenantStatusGuard } from './common/guards/tenant-status.guard';
@@ -9,12 +11,44 @@ import { PrismaService } from './prisma/prisma.service';
 import { createCsvImportWorker } from './products/csv-import.worker';
 
 async function bootstrap() {
+  // HIGH-05: in production, silently falling back to localhost:3001 means a
+  // misconfigured/missing FRONTEND_URL breaks CORS in a way that's easy to
+  // miss until a customer reports it. Fail loudly at boot instead. Local dev
+  // keeps the localhost fallback so `.env` isn't mandatory there.
+  const isProduction = process.env.NODE_ENV === 'production';
+  if (isProduction && !process.env.FRONTEND_URL) {
+    throw new Error(
+      'FRONTEND_URL environment variable is required in production (CORS origin). ' +
+        'Set it to the deployed frontend URL, e.g. https://pos-system-mohsin17.vercel.app',
+    );
+  }
+
   const app = await NestFactory.create(AppModule);
+
+  // MED-05: standard HTTP security headers (X-Frame-Options,
+  // X-Content-Type-Options, HSTS, etc). crossOriginResourcePolicy is
+  // relaxed to 'cross-origin' because the frontend (Vercel) and this API
+  // (Render) are different origins by design - the default 'same-origin'
+  // value would have browsers block the frontend's own fetches.
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
 
   app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:3001',
     credentials: true,
   });
+
+  // MED-01: global DTO validation. Only classes carrying class-validator
+  // decorators are actually checked (currently LoginDto/RegisterDto,
+  // extended incrementally) - DTOs without decorators pass through
+  // unchanged, so this doesn't affect any existing endpoint's behaviour.
+  // whitelist/forbidNonWhitelisted are deliberately left off: most existing
+  // DTOs across the app have no decorators yet, and whitelist mode would
+  // silently strip every field off them.
+  app.useGlobalPipes(new ValidationPipe({ transform: true }));
 
   const reflector = app.get(Reflector);
   const prisma = app.get(PrismaService);

@@ -1,12 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Users, PlusCircle, AlertCircle, Search, CheckCircle2 } from "lucide-react";
+import {
+  Users,
+  PlusCircle,
+  AlertCircle,
+  Search,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
-import type { Customer } from "@/lib/types";
+import type { Customer, PaginatedCustomers } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -15,43 +23,84 @@ export default function CustomersListPage() {
   const session = useRequireSession();
   const router = useRouter();
 
+  const [search, setSearch] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  // Never hardcoded - comes back from the API's response, same convention as
+  // /products (UI-HIGH-02: this list used to load all rows in one call with
+  // client-side filtering on top, which didn't scale past a few hundred).
+  const [pageSize, setPageSize] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const canCreate = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
 
-  async function load() {
+  // Same out-of-order-response guard as Product Catalog/POS search.
+  const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  async function fetchCustomers(query: string, pageToFetch: number) {
+    const requestId = ++requestIdRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
-      setCustomers(await apiFetch<Customer[]>("/customers"));
+      const params = new URLSearchParams();
+      if (query) params.set("search", query);
+      params.set("page", String(pageToFetch));
+      const result = await apiFetch<PaginatedCustomers>(
+        `/customers?${params.toString()}`,
+        { signal: controller.signal },
+      );
+      if (requestId !== requestIdRef.current) return;
+      setCustomers(result.data);
+      setTotal(result.total);
+      setPageSize(result.pageSize);
       setError(null);
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (requestId !== requestIdRef.current) return;
       setError("Could not load customers.");
     } finally {
-      setIsLoading(false);
+      if (requestId === requestIdRef.current) setIsLoading(false);
     }
   }
 
+  // Initial load, and reload whenever the page changes (Prev/Next).
   useEffect(() => {
     if (!session) return;
     (async () => {
-      await load();
+      await fetchCustomers(search, page);
     })();
-  }, [session]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, page]);
+
+  // Live/debounced search: fires ~300ms after the user stops typing, same
+  // pattern as Product Catalog. Skips its first run since the mount-load
+  // effect above already covers the initial fetch.
+  const skipNextDebounce = useRef(true);
+  useEffect(() => {
+    if (!session) return;
+    if (skipNextDebounce.current) {
+      skipNextDebounce.current = false;
+      return;
+    }
+    const timeoutId = setTimeout(() => {
+      setIsLoading(true);
+      setPage(1);
+      fetchCustomers(search, 1);
+    }, 300);
+    return () => clearTimeout(timeoutId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, session]);
 
   if (!session) return null;
 
-  const query = search.trim().toLowerCase();
-  const visible = query
-    ? customers.filter(
-        (c) =>
-          c.name.toLowerCase().includes(query) ||
-          (c.phone && c.phone.toLowerCase().includes(query)),
-      )
-    : customers;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <DashboardLayout session={session}>
@@ -63,7 +112,7 @@ export default function CustomersListPage() {
           </div>
           <div>
             <h1 className="text-2xl font-semibold text-navy">Customers</h1>
-            <p className="text-sm text-muted-text">{customers.length} customers</p>
+            <p className="text-sm text-muted-text">{total} customers</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -118,17 +167,15 @@ export default function CustomersListPage() {
                 </td>
               </tr>
             )}
-            {!isLoading && !error && visible.length === 0 && (
+            {!isLoading && !error && customers.length === 0 && (
               <tr>
                 <td colSpan={4} className="px-4 py-8 text-center text-muted-text">
-                  {customers.length === 0
-                    ? "No customers yet."
-                    : `No customers match "${search}".`}
+                  {search ? `No customers match "${search}".` : "No customers yet."}
                 </td>
               </tr>
             )}
             {!isLoading &&
-              visible.map((c, i) => (
+              customers.map((c, i) => (
                 <tr
                   key={c.id}
                   onClick={() => router.push(`/customers/${c.id}`)}
@@ -148,13 +195,53 @@ export default function CustomersListPage() {
         </table>
       </div>
 
+      {!isLoading && total > 0 && (
+        <div className="flex items-center justify-between text-sm text-muted-text">
+          <span>
+            Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} of {total}{" "}
+            customers
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoading(true);
+                setPage((p) => Math.max(1, p - 1));
+              }}
+              disabled={page <= 1}
+              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Prev
+            </button>
+            <span>
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsLoading(true);
+                setPage((p) => Math.min(totalPages, p + 1));
+              }}
+              disabled={page >= totalPages}
+              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {isCreateOpen && (
         <CreateCustomerModal
           onClose={() => setIsCreateOpen(false)}
           onCreated={async (name) => {
             setIsCreateOpen(false);
             setNotice(`${name} added.`);
-            await load();
+            setIsLoading(true);
+            setPage(1);
+            await fetchCustomers(search, 1);
           }}
         />
       )}

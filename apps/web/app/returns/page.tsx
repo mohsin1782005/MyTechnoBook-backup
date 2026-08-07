@@ -20,7 +20,13 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
-import type { Branch, OrderWithItems, ReturnStatus, ReturnWithItems } from "@/lib/types";
+import type {
+  Branch,
+  OrderWithItems,
+  PaginatedOrders,
+  ReturnStatus,
+  ReturnWithItems,
+} from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -425,10 +431,12 @@ function CreateReturnModal({
         const params = new URLSearchParams({
           fromDate: from.toISOString(),
           toDate: to.toISOString(),
+          pageSize: "100",
         });
         if (branchId) params.set("branchId", branchId);
-        const data = await apiFetch<OrderWithItems[]>(`/orders?${params.toString()}`);
-        setOrders(data.filter((o) => o.status === "COMPLETED"));
+        // GET /orders now returns a {data,total,page,pageSize} envelope (UI-HIGH-01).
+        const result = await apiFetch<PaginatedOrders>(`/orders?${params.toString()}`);
+        setOrders(result.data.filter((o) => o.status === "COMPLETED"));
         setOrdersError(null);
       } catch {
         setOrdersError("Could not load recent orders.");

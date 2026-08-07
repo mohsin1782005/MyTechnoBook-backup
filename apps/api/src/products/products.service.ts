@@ -45,11 +45,19 @@ export class ProductsService {
     // of every list here, same as a real delete would from the user's point of view. No
     // "show inactive" toggle exists deliberately - deactivation is never a manual action
     // in this UI anymore, only an automatic fallback when a real delete is blocked.
+    // Barcode-scanner quick win: a scanned barcode gets typed into the same
+    // free-text search box as a name search, so `search` needs to match
+    // barcode/sku too, not just name - previously a scan would silently
+    // never match anything since the barcode rarely appears in the name.
     const where = {
       tenantId,
       isActive: true,
       ...(search && {
-        name: { contains: search, mode: 'insensitive' as const },
+        OR: [
+          { name: { contains: search, mode: 'insensitive' as const } },
+          { sku: { contains: search, mode: 'insensitive' as const } },
+          { barcode: { contains: search, mode: 'insensitive' as const } },
+        ],
       }),
     };
 

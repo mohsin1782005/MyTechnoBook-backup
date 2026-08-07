@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import { saveSession } from "@/lib/auth";
+import { saveSession, roleLabel } from "@/lib/auth";
 import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 import { exportToCsv } from "@/lib/csvExport";
 import type { FeatureKey } from "@/lib/features";
@@ -417,7 +417,7 @@ export default function AdminDashboardPage() {
           <div>
             <h1 className="text-2xl font-semibold text-navy">Owner Dashboard</h1>
             <p className="text-sm text-muted-text">
-              {session.user.name} · {session.user.role}
+              {session.user.name} · {roleLabel(session.user.role)}
             </p>
           </div>
         </div>
@@ -926,7 +926,7 @@ export default function AdminDashboardPage() {
                       <td className="px-4 py-3 font-medium text-dark-text">{member.name}</td>
                       <td className="px-4 py-3 text-muted-text">{member.email}</td>
                       <td className="px-4 py-3">
-                        <span className="badge-neutral">{member.role}</span>
+                        <span className="badge-neutral">{roleLabel(member.role)}</span>
                       </td>
                       <td className="px-4 py-3 text-muted-text">{member.branch?.name ?? "—"}</td>
                       <td className="px-4 py-3">

@@ -20,6 +20,7 @@ import type {
   ChequeRelatedType,
   ChequeStatus,
   Customer,
+  PaginatedCustomers,
   Supplier,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
@@ -93,10 +94,12 @@ export default function ChequesPage() {
     (async () => {
       try {
         const [customerData, supplierData] = await Promise.all([
-          apiFetch<Customer[]>("/customers"),
+          // GET /customers now returns a {data,total,page,pageSize} envelope
+          // (UI-HIGH-02); pageSize=100 (the max) for this name-resolution lookup.
+          apiFetch<PaginatedCustomers>("/customers?pageSize=100"),
           apiFetch<Supplier[]>("/suppliers"),
         ]);
-        setCustomers(customerData);
+        setCustomers(customerData.data);
         setSuppliers(supplierData);
       } catch {
         // Non-fatal: names just won't resolve, cheque numbers/amounts still show.

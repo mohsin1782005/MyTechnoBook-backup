@@ -7,12 +7,12 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
-  Info,
+  ChevronLeft,
   Ban,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import type { Branch, OrderWithItems } from "@/lib/types";
+import type { Branch, OrderWithItems, PaginatedOrders } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -27,9 +27,6 @@ const PRESET_LABELS: Record<Preset, string> = {
   last30: "Last 30 days",
   custom: "Custom range",
 };
-
-/** The backend caps this list; surfaced in the UI rather than silently truncating. */
-const RESULT_CAP = 50;
 
 function toDateInput(d: Date) {
   const offset = d.getTimezoneOffset();
@@ -73,6 +70,14 @@ export default function OrderHistoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
 
+  // UI-HIGH-01: real pagination instead of a hard 50-row cap. The backend
+  // omits pageSize so it stays the single source of truth, same convention
+  // as /products.
+  const [page, setPage] = useState(1);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [pageSize, setPageSize] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(totalOrders / pageSize));
+
   // "Void/reversal authority" - the backend rejects this from anyone else too, this
   // just avoids showing a cashier a button that would 403.
   const canVoid = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
@@ -109,17 +114,24 @@ export default function OrderHistoryPage() {
     try {
       const fromIso = new Date(`${fromDate}T00:00:00`).toISOString();
       const toIso = new Date(`${toDate}T23:59:59.999`).toISOString();
-      const params = new URLSearchParams({ fromDate: fromIso, toDate: toIso });
+      const params = new URLSearchParams({ fromDate: fromIso, toDate: toIso, page: String(page) });
       if (branchId) params.set("branchId", branchId);
 
-      setOrders(await apiFetch<OrderWithItems[]>(`/orders?${params.toString()}`));
+      const result = await apiFetch<PaginatedOrders>(`/orders?${params.toString()}`);
+      setOrders(result.data);
+      setTotalOrders(result.total);
+      setPageSize(result.pageSize);
       setError(null);
-    } catch {
-      setError("Could not load order history.");
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 400
+          ? e.message
+          : "Could not load order history.",
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [branchId, fromDate, toDate]);
+  }, [branchId, fromDate, toDate, page]);
 
   useEffect(() => {
     if (!session || !branchesLoaded) return;
@@ -162,6 +174,7 @@ export default function OrderHistoryPage() {
     const range = rangeForPreset(next);
     if (range) {
       setIsLoading(true);
+      setPage(1);
       setFromDate(range.from);
       setToDate(range.to);
     }
@@ -196,6 +209,7 @@ export default function OrderHistoryPage() {
               value={branchId}
               onChange={(e) => {
                 setIsLoading(true);
+                setPage(1);
                 setBranchId(e.target.value);
               }}
               className="input"
@@ -233,6 +247,7 @@ export default function OrderHistoryPage() {
             max={toDate}
             onChange={(e) => {
               setIsLoading(true);
+              setPage(1);
               setFromDate(e.target.value);
               setPreset("custom");
             }}
@@ -248,6 +263,7 @@ export default function OrderHistoryPage() {
             min={fromDate}
             onChange={(e) => {
               setIsLoading(true);
+              setPage(1);
               setToDate(e.target.value);
               setPreset("custom");
             }}
@@ -265,14 +281,6 @@ export default function OrderHistoryPage() {
         <p className="banner-error">
           <AlertCircle className="h-4 w-4 shrink-0" />
           {error}
-        </p>
-      )}
-
-      {!isLoading && orders.length >= RESULT_CAP && (
-        <p className="banner-warning">
-          <Info className="h-4 w-4 shrink-0" />
-          Showing the {RESULT_CAP} most recent orders in this range. Narrow the dates to see
-          earlier ones.
         </p>
       )}
 
@@ -391,12 +399,45 @@ export default function OrderHistoryPage() {
         {!isLoading && orders.length > 0 && (
           <div className="flex items-center justify-between border-t border-zinc-200 bg-light-grey px-4 py-3 text-sm">
             <span className="text-muted-text">
-              {orders.length} order{orders.length === 1 ? "" : "s"}
+              Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalOrders)} of{" "}
+              {totalOrders} order{totalOrders === 1 ? "" : "s"}
             </span>
-            <span className="font-semibold text-navy">Total {formatCurrency(total)}</span>
+            <span className="font-semibold text-navy">Page total {formatCurrency(total)}</span>
           </div>
         )}
       </div>
+
+      {!isLoading && totalOrders > 0 && (
+        <div className="flex items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setIsLoading(true);
+              setPage((p) => Math.max(1, p - 1));
+            }}
+            disabled={page <= 1}
+            className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            Prev
+          </button>
+          <span className="text-sm text-muted-text">
+            Page {page} of {totalPages}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setIsLoading(true);
+              setPage((p) => Math.min(totalPages, p + 1));
+            }}
+            disabled={page >= totalPages}
+            className="btn-secondary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Next
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
 
     {voidTarget && (

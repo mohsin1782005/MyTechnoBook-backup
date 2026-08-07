@@ -6,6 +6,11 @@ import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 type PrismaTx = Prisma.TransactionClient;
 
+// UI-HIGH-02: same page-size convention as products.service.ts's
+// DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE.
+const CUSTOMERS_DEFAULT_PAGE_SIZE = 50;
+const CUSTOMERS_MAX_PAGE_SIZE = 100;
+
 @Injectable()
 export class CustomersService {
   constructor(
@@ -31,24 +36,40 @@ export class CustomersService {
     });
   }
 
-  async getCustomers(tenantId: string, search?: string) {
-    // Safety cap, not real pagination - this endpoint has no page/pageSize contract yet.
-    // Revisit with proper pagination if any tenant's customer list approaches this size.
-    // A search term narrows the 500-row window rather than being applied client-side,
-    // so it still finds a match even in a business with thousands of customers.
-    return this.prisma.customer.findMany({
-      where: {
-        tenantId,
-        ...(search && {
-          OR: [
-            { name: { contains: search, mode: 'insensitive' as const } },
-            { phone: { contains: search, mode: 'insensitive' as const } },
-          ],
-        }),
-      },
-      orderBy: { name: 'asc' },
-      take: 500,
-    });
+  // UI-HIGH-02: was a flat take:500 with client-side filtering on top - now
+  // real server-side pagination, same {data,total,page,pageSize} envelope
+  // convention as GET /products. `search` is still applied in the query
+  // itself (not client-side), so it keeps finding matches beyond page 1.
+  async getCustomers(
+    tenantId: string,
+    search?: string,
+    page = 1,
+    pageSize = CUSTOMERS_DEFAULT_PAGE_SIZE,
+  ) {
+    const safePageSize = Math.min(Math.max(pageSize, 1), CUSTOMERS_MAX_PAGE_SIZE);
+    const safePage = Math.max(page, 1);
+
+    const where = {
+      tenantId,
+      ...(search && {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' as const } },
+          { phone: { contains: search, mode: 'insensitive' as const } },
+        ],
+      }),
+    };
+
+    const [data, total] = await Promise.all([
+      this.prisma.customer.findMany({
+        where,
+        orderBy: { name: 'asc' },
+        skip: (safePage - 1) * safePageSize,
+        take: safePageSize,
+      }),
+      this.prisma.customer.count({ where }),
+    ]);
+
+    return { data, total, page: safePage, pageSize: safePageSize };
   }
 
   async getCustomerById(tenantId: string, id: string) {

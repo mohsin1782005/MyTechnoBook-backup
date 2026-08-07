@@ -15,7 +15,13 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
-import type { Customer, GiftCard, GiftCardStatus, GiftCardTransaction } from "@/lib/types";
+import type {
+  Customer,
+  GiftCard,
+  GiftCardStatus,
+  GiftCardTransaction,
+  PaginatedCustomers,
+} from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -85,7 +91,10 @@ export default function GiftCardsPage() {
     if (!session) return;
     (async () => {
       try {
-        setCustomers(await apiFetch<Customer[]>("/customers"));
+        // GET /customers now returns a {data,total,page,pageSize} envelope
+        // (UI-HIGH-02); pageSize=100 (the max) for this name-resolution lookup.
+        const result = await apiFetch<PaginatedCustomers>("/customers?pageSize=100");
+        setCustomers(result.data);
       } catch {
         // Non-fatal: customer names just won't resolve, the code/balance still show.
       }

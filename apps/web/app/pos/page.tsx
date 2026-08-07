@@ -23,6 +23,7 @@ import {
   X,
   LogOut,
   Boxes,
+  Printer,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -36,6 +37,7 @@ import type {
   LoyaltyAccount,
   LoyaltyRates,
   Order,
+  PaginatedCustomers,
   PaginatedProducts,
   Product,
   RealPaymentMethod,
@@ -122,6 +124,10 @@ export default function PosCheckoutPage() {
   const [isSearching, setIsSearching] = useState(false);
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
+  // Barcode scanner quick win: USB scanners act as a keyboard typing into
+  // whatever's focused, followed by Enter. Keep this ref so focus can be
+  // returned here after any cart interaction steals it.
+  const productSearchRef = useRef<HTMLInputElement>(null);
 
   // --- Cart ---
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -258,12 +264,13 @@ export default function PosCheckoutPage() {
 
     setIsSearchingCustomers(true);
     try {
-      const result = await apiFetch<Customer[]>(
-        `/customers?search=${encodeURIComponent(query)}`,
+      // GET /customers now returns a {data,total,page,pageSize} envelope (UI-HIGH-02).
+      const result = await apiFetch<PaginatedCustomers>(
+        `/customers?search=${encodeURIComponent(query)}&pageSize=8`,
         { signal: controller.signal },
       );
       if (requestId !== customerRequestIdRef.current) return;
-      setCustomerResults(result.slice(0, 8));
+      setCustomerResults(result.data);
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       if (requestId !== customerRequestIdRef.current) return;
@@ -311,6 +318,9 @@ export default function PosCheckoutPage() {
     });
     setFlashProductId(product.id);
     setTimeout(() => setFlashProductId((current) => (current === product.id ? null : current)), 700);
+    // Return focus to the search box so the next barcode scan lands here
+    // instead of wherever the cashier last clicked.
+    setTimeout(() => productSearchRef.current?.focus(), 0);
   }
 
   function updateQuantity(productId: string, delta: number) {
@@ -604,10 +614,21 @@ export default function PosCheckoutPage() {
             <div className="relative shrink-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
               <input
+                ref={productSearchRef}
                 autoFocus
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  // Keyboard-wedge barcode scanners send Enter after the
+                  // scanned code types in. On a single exact match, add it
+                  // straight to the cart instead of making the cashier click.
+                  if (e.key === "Enter" && results.length === 1) {
+                    e.preventDefault();
+                    addToCart(results[0]);
+                    setSearch("");
+                  }
+                }}
                 placeholder="Search products by name..."
                 className="input w-full py-2.5 pl-10 text-base"
               />
@@ -1024,6 +1045,15 @@ export default function PosCheckoutPage() {
 }
 
 function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: () => void }) {
+  const total = Math.max(
+    0,
+    receipt.cartTotal - (receipt.giftCard?.amount ?? 0) - (receipt.loyalty?.value ?? 0),
+  );
+
+  function handlePrint() {
+    window.print();
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center gap-6 px-4 py-12">
       <div className="flex h-20 w-20 items-center justify-center rounded-full bg-success-bg">
@@ -1034,6 +1064,46 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
         <p className="text-lg text-muted-text">
           Order #{receipt.order.id.slice(0, 8)} · {new Date(receipt.order.createdAt).toLocaleString()}
         </p>
+      </div>
+
+      {/* Print-only receipt (Quick win / UI-CRIT-04 basic flow) - hidden on
+          screen, shown via the #printable-receipt rule in globals.css when
+          the cashier clicks Print Receipt / Ctrl+P. */}
+      <div id="printable-receipt" style={{ display: "none" }}>
+        <div className="receipt-header">YourPOS</div>
+        <div className="receipt-header" style={{ fontWeight: "normal", fontSize: "11px" }}>
+          {new Date(receipt.order.createdAt).toLocaleString()}
+        </div>
+        <div className="receipt-header" style={{ fontWeight: "normal" }}>
+          Order #{receipt.order.id.slice(0, 8)}
+        </div>
+        <div className="receipt-divider" />
+        {receipt.lines.map((line, index) => (
+          <div key={index} className="receipt-row">
+            <span>
+              {line.name} x{line.quantity}
+            </span>
+            <span>{formatCurrency(line.subtotal)}</span>
+          </div>
+        ))}
+        <div className="receipt-divider" />
+        {receipt.giftCard && (
+          <div className="receipt-row">
+            <span>Gift card ({receipt.giftCard.code})</span>
+            <span>-{formatCurrency(receipt.giftCard.amount)}</span>
+          </div>
+        )}
+        {receipt.loyalty && (
+          <div className="receipt-row">
+            <span>Loyalty pts ({receipt.loyalty.points})</span>
+            <span>-{formatCurrency(receipt.loyalty.value)}</span>
+          </div>
+        )}
+        <div className="receipt-row receipt-total">
+          <span>TOTAL ({PAYMENT_LABELS[receipt.remainderMethod]})</span>
+          <span>{formatCurrency(total)}</span>
+        </div>
+        <div className="receipt-footer">Thank you for your purchase!</div>
       </div>
 
       <div className="card w-full overflow-hidden">
@@ -1075,22 +1145,21 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
           )}
           <div className="flex items-center justify-between border-t border-zinc-300 pt-2 text-xl font-bold text-navy">
             <span>Charged via {PAYMENT_LABELS[receipt.remainderMethod]}</span>
-            <span>
-              {formatCurrency(
-                Math.max(
-                  0,
-                  receipt.cartTotal - (receipt.giftCard?.amount ?? 0) - (receipt.loyalty?.value ?? 0),
-                ),
-              )}
-            </span>
+            <span>{formatCurrency(total)}</span>
           </div>
         </div>
       </div>
 
-      <button onClick={onNewSale} className="btn-primary py-4 px-10 text-xl font-semibold">
-        <Plus className="h-5 w-5" />
-        New Sale
-      </button>
+      <div className="flex gap-3">
+        <button onClick={handlePrint} className="btn-secondary py-3 px-6 text-base">
+          <Printer className="h-5 w-5" />
+          Print Receipt
+        </button>
+        <button onClick={onNewSale} className="btn-primary py-4 px-10 text-xl font-semibold">
+          <Plus className="h-5 w-5" />
+          New Sale
+        </button>
+      </div>
     </div>
   );
 }

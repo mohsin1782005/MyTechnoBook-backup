@@ -153,6 +153,13 @@ export interface CustomerDetail extends Customer {
   currentBalance: string | number;
 }
 
+export interface PaginatedCustomers {
+  data: Customer[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface CustomerLedgerEntry {
   id: string;
   direction: "DEBIT" | "CREDIT";
@@ -389,6 +396,13 @@ export interface OrderWithItems extends Order {
     subtotal: string;
     product: Product | null;
   }[];
+}
+
+export interface PaginatedOrders {
+  data: OrderWithItems[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface Order {

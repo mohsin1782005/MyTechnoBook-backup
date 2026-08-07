@@ -14,6 +14,8 @@ import {
   Loader2,
   ArrowLeft,
   Coins,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 
@@ -125,7 +127,12 @@ export default function RegisterPage() {
 
       setRegistered({ businessName: form.businessName.trim() });
     } catch {
-      setFormError("Could not reach the server. Is the API running on port 3000?");
+      // MED-02: don't leak infra detail (port number) in production.
+      setFormError(
+        process.env.NODE_ENV === "production"
+          ? "Service unavailable, please try again."
+          : "Could not reach the server. Is the API running on port 3000?",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -344,6 +351,12 @@ function Field({
   placeholder?: string;
   autoComplete?: string;
 }) {
+  // Quick win: show/hide toggle on password fields so a mistyped password
+  // isn't only discoverable after a failed submit.
+  const [visible, setVisible] = useState(false);
+  const isPassword = type === "password";
+  const inputType = isPassword && visible ? "text" : type;
+
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className="text-sm font-medium text-dark-text">
@@ -355,13 +368,24 @@ function Field({
         </span>
         <input
           id={id}
-          type={type}
+          type={inputType}
           autoComplete={autoComplete}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`input w-full pl-9 ${error ? "border-error focus:border-error focus:ring-error/30" : ""}`}
+          className={`input w-full pl-9 ${isPassword ? "pr-10" : ""} ${error ? "border-error focus:border-error focus:ring-error/30" : ""}`}
         />
+        {isPassword && (
+          <button
+            type="button"
+            onClick={() => setVisible((v) => !v)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-text transition-colors duration-150 hover:text-dark-text"
+            aria-label={visible ? "Hide password" : "Show password"}
+            tabIndex={-1}
+          >
+            {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          </button>
+        )}
       </div>
       {error && <FieldError>{error}</FieldError>}
     </div>

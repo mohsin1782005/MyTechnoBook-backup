@@ -73,12 +73,16 @@ export class OrdersController {
     @Query('branchId') branchId?: string,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
     return this.ordersService.getOrders(
       req.user.tenantId,
       branchId,
       fromDate,
       toDate,
+      page ? Number(page) : undefined,
+      pageSize ? Number(pageSize) : undefined,
     );
   }
 

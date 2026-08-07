@@ -48,6 +48,19 @@ export function clearSession() {
   localStorage.removeItem(STORAGE_KEY);
 }
 
+// UI-LOW-03: human-readable labels instead of the raw enum value wherever a
+// role is shown to a user (sidebar, dashboard headers, staff table).
+const ROLE_LABELS: Record<UserRole, string> = {
+  SUPER_ADMIN: "Platform Admin",
+  ADMIN: "Admin",
+  MANAGER: "Manager",
+  CASHIER: "Cashier",
+};
+
+export function roleLabel(role: UserRole): string {
+  return ROLE_LABELS[role] ?? role;
+}
+
 export function dashboardPathForRole(role: UserRole): string {
   switch (role) {
     // SUPER_ADMIN has no tenantId, so /admin (the business owner dashboard, which

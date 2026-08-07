@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Mail, Lock, AlertCircle, Loader2, Store } from "lucide-react";
+import { Mail, Lock, AlertCircle, Loader2, Store, Eye, EyeOff } from "lucide-react";
 import { saveSession, dashboardPathForRole, type AuthUser } from "@/lib/auth";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -19,6 +19,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -58,7 +59,13 @@ export default function LoginPage() {
       saveSession({ accessToken, user });
       router.push(dashboardPathForRole(user.role));
     } catch {
-      setError("Could not reach the server. Is the API running on port 3000?");
+      // MED-02: the dev-mode "is the API running on port 3000?" hint leaked
+      // infra detail in production. Keep it for local debugging only.
+      setError(
+        process.env.NODE_ENV === "production"
+          ? "Service unavailable, please try again."
+          : "Could not reach the server. Is the API running on port 3000?",
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -103,14 +110,23 @@ export default function LoginPage() {
               <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
               <input
                 id="password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 autoComplete="current-password"
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="input w-full pl-9"
+                className="input w-full pl-9 pr-10"
                 placeholder="••••••••"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-text transition-colors duration-150 hover:text-dark-text"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
           </div>
 

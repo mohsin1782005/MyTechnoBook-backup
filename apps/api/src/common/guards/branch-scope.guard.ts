@@ -118,11 +118,20 @@ export class BranchScopeGuard implements CanActivate {
 
     if (!user || !SCOPED_ROLES.includes(user.role)) return true;
 
-    // A user with no branch assignment has nothing to scope to. Left unrestricted
-    // deliberately so existing unassigned accounts keep working - assign a branch on
-    // the Staff tab to bring someone under this guard.
+    // MED-04: a MANAGER/CASHIER with no branch assignment used to be left
+    // unrestricted here ("nothing to scope to"), which in practice meant
+    // unscoped access to every branch's data - the opposite of what this
+    // guard exists to enforce. Reject instead; the fix is assigning a
+    // branch on the Staff tab, which was already the documented
+    // operational rule (CLAUDE.md: "always assign a branch at invite
+    // time") - this just makes the guard actually enforce that rule
+    // instead of silently degrading when it isn't followed.
     const assigned: string | undefined | null = user.branchId;
-    if (!assigned) return true;
+    if (!assigned) {
+      throw new ForbiddenException(
+        'No branch is assigned to this account yet. Ask an admin to assign one before continuing.',
+      );
+    }
 
     const params = collectBranchIds(request.params);
     const query = collectBranchIds(request.query);

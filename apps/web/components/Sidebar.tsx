@@ -26,7 +26,7 @@ import {
   Calculator,
   Landmark,
 } from "lucide-react";
-import { clearSession, dashboardPathForRole, type StoredSession } from "@/lib/auth";
+import { clearSession, dashboardPathForRole, roleLabel, type StoredSession } from "@/lib/auth";
 import { isFeatureEnabled } from "@/lib/features";
 
 interface NavLink {
@@ -210,7 +210,7 @@ export default function Sidebar({ session }: { session: StoredSession }) {
       <div className="border-t border-zinc-100 p-2">
         <div className="px-3 py-1.5">
           <p className="truncate text-sm font-medium text-dark-text">{session.user.name}</p>
-          <p className="truncate text-xs text-muted-text">{session.user.role}</p>
+          <p className="truncate text-xs text-muted-text">{roleLabel(session.user.role)}</p>
         </div>
         <button
           onClick={handleLogout}

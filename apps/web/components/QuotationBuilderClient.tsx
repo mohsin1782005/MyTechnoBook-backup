@@ -19,6 +19,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import type {
   Branch,
   Customer,
+  PaginatedCustomers,
   PaginatedProducts,
   Product,
   QuotationWithItems,
@@ -80,10 +81,13 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
       try {
         const [branchData, customerData] = await Promise.all([
           apiFetch<Branch[]>("/branches"),
-          apiFetch<Customer[]>("/customers"),
+          // GET /customers now returns a {data,total,page,pageSize} envelope
+          // (UI-HIGH-02) - pageSize=100 (the max) keeps this dropdown's prior
+          // near-complete coverage rather than the new 50-row default.
+          apiFetch<PaginatedCustomers>("/customers?pageSize=100"),
         ]);
         setBranches(branchData);
-        setCustomers(customerData);
+        setCustomers(customerData.data);
         if (!isViewMode && session.user.branchId) {
           setBranchId(session.user.branchId);
         } else if (!isViewMode && branchData[0]) {

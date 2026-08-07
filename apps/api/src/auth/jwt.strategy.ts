@@ -9,14 +9,30 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET || 'fallback-secret',
+      secretOrKey: JwtStrategy.requireJwtSecret(),
     });
   }
 
+  // CRIT-02: fails fast at boot instead of silently signing/verifying tokens
+  // with the guessable literal 'fallback-secret'. Static because super() runs
+  // before `this` exists, so it can't be an instance method.
+  private static requireJwtSecret(): string {
+    const secret = process.env.JWT_SECRET;
+    if (!secret) {
+      throw new Error(
+        'JWT_SECRET environment variable is required and must not be empty.',
+      );
+    }
+    return secret;
+  }
+
   async validate(payload: any) {
-    // Only a genuine DB-connectivity failure should fall back to trusting the token -
-    // the !user / !user.isActive checks below must be able to actually reject the
-    // request, so they live outside this try block rather than being swallowed by it.
+    // CRIT-03: fail closed on a DB error instead of trusting the raw JWT
+    // payload. The previous behaviour hardcoded tenantStatus: 'ACTIVE',
+    // which silently let suspended tenants and deactivated/deleted users
+    // back in for as long as the DB stayed unreachable. The !user /
+    // !user.isActive checks below still live outside this try block so a
+    // genuine "not found" / "deactivated" result isn't swallowed by it.
     let user;
     try {
       user = await this.prisma.user.findUnique({
@@ -24,14 +40,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         include: { tenant: true },
       });
     } catch (error) {
-      // If database is unreachable, use payload data from token
-      return {
-        id: payload.sub,
-        email: payload.email,
-        role: payload.role,
-        tenantId: payload.tenantId,
-        tenantStatus: 'ACTIVE',
-      };
+      throw new UnauthorizedException('Service temporarily unavailable');
     }
 
     if (!user) {

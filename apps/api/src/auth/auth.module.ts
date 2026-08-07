@@ -6,11 +6,23 @@ import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { PrismaModule } from '../prisma/prisma.module';
 
+// Fails fast at boot if JWT_SECRET is missing, instead of silently signing
+// every token with the guessable literal 'fallback-secret' (CRIT-02).
+function requireJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error(
+      'JWT_SECRET environment variable is required and must not be empty.',
+    );
+  }
+  return secret;
+}
+
 @Module({
   imports: [
     PassportModule,
     JwtModule.register({
-      secret: process.env.JWT_SECRET || 'fallback-secret',
+      secret: requireJwtSecret(),
       signOptions: { expiresIn: '7d' },
     }),
     PrismaModule,
