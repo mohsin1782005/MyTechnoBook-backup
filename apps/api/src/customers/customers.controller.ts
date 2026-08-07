@@ -1,6 +1,102 @@
 import { Controller, Post, Get, Patch, Body, Param, Query, Request } from '@nestjs/common';
+import {
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { CustomersService } from './customers.service';
 import { Roles } from '../common/decorators/roles.decorator';
+
+// MED-01: customer/ledger endpoints are ADMIN/MANAGER/CASHIER-reachable and
+// move real money figures, so they're one of the "highest-risk inputs"
+// batches called out for this pass alongside auth and staff.
+class CreateCustomerDto {
+  @IsString()
+  @MinLength(1)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  idNumber?: string;
+
+  // Previously only checked >= 0 on update, never on create - closes that gap.
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  creditLimit?: number;
+}
+
+class UpdateCustomerDto {
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  idNumber?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  creditLimit?: number;
+}
+
+class RecordCreditSaleDto {
+  @IsNumber()
+  @Min(0.01)
+  amount!: number;
+
+  @IsOptional()
+  @IsString()
+  orderId?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+class RecordPaymentDto {
+  @IsNumber()
+  @Min(0.01)
+  amount!: number;
+
+  // CREDIT excluded deliberately - that's what accrues the debt via
+  // recordCreditSale, not a way to pay it down.
+  @IsIn(['CASH', 'CARD', 'BANK'])
+  paymentMethod!: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+class RecordCorrectionDto {
+  @IsIn(['DEBIT', 'CREDIT'])
+  direction!: string;
+
+  @IsNumber()
+  @Min(0.01)
+  amount!: number;
+
+  // Required (unlike the optional note on a real charge/payment) - a
+  // correction needs to explain why it exists. Service layer already
+  // enforces this too; kept here as well so a bad request is rejected
+  // before any business logic runs.
+  @IsString()
+  @MinLength(1)
+  note!: string;
+}
 
 @Controller('customers')
 export class CustomersController {
@@ -8,15 +104,7 @@ export class CustomersController {
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
-  async createCustomer(
-    @Request() req: any,
-    @Body() body: {
-      name: string;
-      phone?: string;
-      idNumber?: string;
-      creditLimit?: number;
-    },
-  ) {
+  async createCustomer(@Request() req: any, @Body() body: CreateCustomerDto) {
     return this.customersService.createCustomer(
       req.user.tenantId,
       body.name,
@@ -53,7 +141,7 @@ export class CustomersController {
   async updateCustomer(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { name?: string; phone?: string; idNumber?: string; creditLimit?: number },
+    @Body() body: UpdateCustomerDto,
   ) {
     return this.customersService.updateCustomer(req.user.tenantId, id, body);
   }
@@ -63,7 +151,7 @@ export class CustomersController {
   async recordCreditSale(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { amount: number; orderId?: string; note?: string },
+    @Body() body: RecordCreditSaleDto,
   ) {
     return this.customersService.recordCreditSale(
       req.user.tenantId,
@@ -80,7 +168,7 @@ export class CustomersController {
   async recordPayment(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { amount: number; paymentMethod: string; note?: string },
+    @Body() body: RecordPaymentDto,
   ) {
     return this.customersService.recordPayment(
       req.user.tenantId,
@@ -97,7 +185,7 @@ export class CustomersController {
   async recordCorrection(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { direction: string; amount: number; note: string },
+    @Body() body: RecordCorrectionDto,
   ) {
     return this.customersService.recordCorrection(
       req.user.tenantId,
