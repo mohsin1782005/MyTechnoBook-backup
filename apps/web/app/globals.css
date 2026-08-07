@@ -27,6 +27,20 @@
   --color-error: #dc2626;
   --color-error-dark: #b91c1c;
   --color-error-bg: #fef2f2;
+
+  /* Chart data colors (analytics dashboard). Computed via the dataviz
+     skill's validate_palette.js against this app's white card surface, not
+     eyeballed - see lib/chartColors.ts for the full rationale.
+     --color-chart-teal is deliberately NOT the brand --color-teal (#028090):
+     that value fails the chroma floor check (reads as gray for a data
+     mark) despite working fine as a UI accent. This is the nearest teal
+     that passes lightness/chroma/contrast. */
+  --color-chart-teal: #00939f;
+  --color-chart-blue: #2a78d6;
+  --color-chart-orange: #eb6834;
+  --color-chart-aqua: #1baf7a;
+  --color-chart-yellow: #eda100;
+  --color-chart-grid: #e2e8f0;
 }
 
 body {

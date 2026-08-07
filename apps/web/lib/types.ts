@@ -344,6 +344,33 @@ export interface SalesSummary {
   byPaymentMethod: Record<string, number>;
 }
 
+// UI-CRIT-01 (analytics dashboard) response shapes.
+export interface RevenueTrendPoint {
+  date: string; // YYYY-MM-DD
+  revenue: number;
+  transactionCount: number;
+}
+
+export interface TopProduct {
+  productId: string;
+  name: string;
+  revenue: number;
+  quantitySold: number;
+}
+
+export interface HourlySalesBucket {
+  hour: number; // 0-23
+  revenue: number;
+  transactionCount: number;
+}
+
+export interface BranchRevenue {
+  branchId: string;
+  name: string;
+  revenue: number;
+  transactionCount: number;
+}
+
 export interface LowStockItem {
   id: string;
   branchId: string;

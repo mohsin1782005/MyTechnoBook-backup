@@ -17,15 +17,23 @@ import { apiFetch } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import type {
   Branch,
+  HourlySalesBucket,
   LowStockItem,
   OrderWithItems,
+  PaginatedOrders,
+  RevenueTrendPoint,
   SalesSummary,
   StockTransfer,
+  TopProduct,
   TransferStatus,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import LiveClock from "@/components/LiveClock";
 import DashboardLayout from "@/components/DashboardLayout";
+import RevenueTrendChart from "@/components/charts/RevenueTrendChart";
+import PaymentMethodDonut from "@/components/charts/PaymentMethodDonut";
+import TopProductsChart from "@/components/charts/TopProductsChart";
+import HourlySalesHeatmap from "@/components/charts/HourlySalesHeatmap";
 
 type Preset = "today" | "yesterday" | "last7" | "last30";
 
@@ -77,6 +85,13 @@ export default function ManagerDashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // UI-CRIT-01: analytics charts, scoped to this manager's branch same as
+  // everything else on this page. No branch-comparison chart - a single
+  // branch's own dashboard has nothing to compare against.
+  const [revenueTrend, setRevenueTrend] = useState<RevenueTrendPoint[]>([]);
+  const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
+  const [hourlySales, setHourlySales] = useState<HourlySalesBucket[]>([]);
+
   // A manager is normally pinned to the branch they were assigned on the Staff tab.
   // Managers with no assignment (and admins viewing this page) get a picker instead,
   // so the screen still works rather than showing nothing.
@@ -121,27 +136,47 @@ export default function ManagerDashboardPage() {
       const { from, to } = rangeForPreset(preset);
       const fromIso = new Date(`${from}T00:00:00`).toISOString();
       const toIso = new Date(`${to}T23:59:59.999`).toISOString();
+      // See orders.service.ts's getRevenueTrend comment for why this is sent.
+      const tzOffsetMinutes = new Date().getTimezoneOffset();
 
-      const [summaryData, lowStockData, transferData, orderData] = await Promise.all([
-        apiFetch<SalesSummary>(
-          `/orders/summary?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}`,
-        ),
-        // Never collapse a failure into an empty list: an empty low-stock panel reads as
-        // "nothing is running low", which is the opposite of "we don't know".
-        apiFetch<LowStockItem[]>(`/inventory/${branchId}/low-stock?threshold=${LOW_STOCK_THRESHOLD}`)
-          .then((items) => ({ ok: true, items }))
-          .catch(() => ({ ok: false, items: [] as LowStockItem[] })),
-        apiFetch<StockTransfer[]>(`/stock-transfers?branchId=${branchId}`).catch(() => []),
-        apiFetch<OrderWithItems[]>(
-          `/orders?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}`,
-        ).catch(() => []),
-      ]);
+      const [summaryData, lowStockData, transferData, orderData, revenueTrendData, topProductsData, hourlySalesData] =
+        await Promise.all([
+          apiFetch<SalesSummary>(
+            `/orders/summary?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}`,
+          ),
+          // Never collapse a failure into an empty list: an empty low-stock panel reads as
+          // "nothing is running low", which is the opposite of "we don't know".
+          apiFetch<LowStockItem[]>(`/inventory/${branchId}/low-stock?threshold=${LOW_STOCK_THRESHOLD}`)
+            .then((items) => ({ ok: true, items }))
+            .catch(() => ({ ok: false, items: [] as LowStockItem[] })),
+          apiFetch<StockTransfer[]>(`/stock-transfers?branchId=${branchId}`).catch(() => []),
+          // GET /orders returns a {data,total,page,pageSize} envelope (UI-HIGH-01) -
+          // this was missed when that pagination change went in and would have
+          // crashed this page's orders.slice() call at runtime with a real branch.
+          apiFetch<PaginatedOrders>(
+            `/orders?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}&pageSize=20`,
+          )
+            .then((r) => r.data)
+            .catch(() => [] as OrderWithItems[]),
+          apiFetch<RevenueTrendPoint[]>(
+            `/orders/revenue-trend?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}&tzOffsetMinutes=${tzOffsetMinutes}`,
+          ),
+          apiFetch<TopProduct[]>(
+            `/orders/top-products?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}`,
+          ),
+          apiFetch<HourlySalesBucket[]>(
+            `/orders/hourly-sales?branchId=${branchId}&fromDate=${fromIso}&toDate=${toIso}&tzOffsetMinutes=${tzOffsetMinutes}`,
+          ),
+        ]);
 
       setSummary(summaryData);
       setLowStock([...lowStockData.items].sort((a, b) => a.quantity - b.quantity));
       setLowStockFailed(!lowStockData.ok);
       setTransfers(transferData);
       setOrders(orderData);
+      setRevenueTrend(revenueTrendData);
+      setTopProducts(topProductsData);
+      setHourlySales(hourlySalesData);
       setError(null);
     } catch {
       setError("Could not load dashboard data.");
@@ -274,6 +309,16 @@ export default function ManagerDashboardPage() {
               label="Average sale"
               value={formatCurrency(avgSale)}
             />
+          </div>
+
+          {/* UI-CRIT-01: same three charts as the Admin dashboard, scoped to
+              this manager's branch - no branch-comparison chart, there's
+              nothing else here to compare against. */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <RevenueTrendChart data={revenueTrend} />
+            <PaymentMethodDonut byPaymentMethod={summary?.byPaymentMethod ?? {}} />
+            <TopProductsChart data={topProducts} />
+            <HourlySalesHeatmap data={hourlySales} />
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

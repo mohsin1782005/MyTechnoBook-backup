@@ -28,9 +28,13 @@ import { exportToCsv } from "@/lib/csvExport";
 import type { FeatureKey } from "@/lib/features";
 import type {
   Branch,
+  BranchRevenue,
+  HourlySalesBucket,
   LowStockItem,
+  RevenueTrendPoint,
   SalesSummary,
   StaffMember,
+  TopProduct,
   UserRoleName,
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
@@ -38,6 +42,11 @@ import Modal from "@/components/Modal";
 import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
 import LiveClock from "@/components/LiveClock";
 import DashboardLayout from "@/components/DashboardLayout";
+import RevenueTrendChart from "@/components/charts/RevenueTrendChart";
+import PaymentMethodDonut from "@/components/charts/PaymentMethodDonut";
+import TopProductsChart from "@/components/charts/TopProductsChart";
+import HourlySalesHeatmap from "@/components/charts/HourlySalesHeatmap";
+import BranchComparisonChart from "@/components/charts/BranchComparisonChart";
 
 type Tab = "overview" | "branches" | "staff";
 type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
@@ -114,6 +123,13 @@ export default function AdminDashboardPage() {
   const [lowStockFailed, setLowStockFailed] = useState(false);
   const [isLoadingOverview, setIsLoadingOverview] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
+
+  // UI-CRIT-01: analytics dashboard charts, same date-range/branch filters as
+  // the rest of the Overview tab.
+  const [revenueTrend, setRevenueTrend] = useState<RevenueTrendPoint[]>([]);
+  const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
+  const [hourlySales, setHourlySales] = useState<HourlySalesBucket[]>([]);
+  const [branchRevenue, setBranchRevenue] = useState<BranchRevenue[]>([]);
 
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [isLoadingStaff, setIsLoadingStaff] = useState(true);
@@ -230,8 +246,24 @@ export default function AdminDashboardPage() {
 
       const params = new URLSearchParams({ fromDate: fromIso, toDate: toIso });
       if (branchId) params.set("branchId", branchId);
+      // Only revenue-trend/hourly-sales read this, but harmless on the others -
+      // see orders.service.ts's getRevenueTrend comment for why this exists.
+      params.set("tzOffsetMinutes", String(new Date().getTimezoneOffset()));
 
       const summaryPromise = apiFetch<SalesSummary>(`/orders/summary?${params.toString()}`);
+      const revenueTrendPromise = apiFetch<RevenueTrendPoint[]>(
+        `/orders/revenue-trend?${params.toString()}`,
+      );
+      const topProductsPromise = apiFetch<TopProduct[]>(`/orders/top-products?${params.toString()}`);
+      const hourlySalesPromise = apiFetch<HourlySalesBucket[]>(
+        `/orders/hourly-sales?${params.toString()}`,
+      );
+      // Deliberately NOT filtered by branchId - this chart's whole point is
+      // comparing every branch at once, independent of the branch picker
+      // above (which drives the KPIs/low-stock panel instead).
+      const branchRevenuePromise = apiFetch<BranchRevenue[]>(
+        `/orders/by-branch?fromDate=${fromIso}&toDate=${toIso}`,
+      );
 
       // Low stock is per-branch on the backend. With "all branches" selected, fan out in
       // parallel (not serially) so this costs one round-trip's latency, and tag each row
@@ -250,12 +282,24 @@ export default function AdminDashboardPage() {
         ),
       );
 
-      const [summaryData, lowStockGroups] = await Promise.all([summaryPromise, lowStockPromise]);
+      const [summaryData, lowStockGroups, revenueTrendData, topProductsData, hourlySalesData, branchRevenueData] =
+        await Promise.all([
+          summaryPromise,
+          lowStockPromise,
+          revenueTrendPromise,
+          topProductsPromise,
+          hourlySalesPromise,
+          branchRevenuePromise,
+        ]);
       setSummary(summaryData);
       setLowStock(
         lowStockGroups.flatMap((g) => g.items).sort((a, b) => a.quantity - b.quantity),
       );
       setLowStockFailed(lowStockGroups.some((g) => !g.ok));
+      setRevenueTrend(revenueTrendData);
+      setTopProducts(topProductsData);
+      setHourlySales(hourlySalesData);
+      setBranchRevenue(branchRevenueData);
       setOverviewError(null);
     } catch {
       setOverviewError("Could not load dashboard data.");
@@ -561,42 +605,20 @@ export default function AdminDashboardPage() {
                 />
               </div>
 
-              <div className="grid min-h-0 flex-1 grid-cols-1 gap-6 lg:grid-cols-2">
-                <Panel title="Sales by payment method">
-                  {!summary || Object.keys(summary.byPaymentMethod).length === 0 ? (
-                    <EmptyRow>No sales in this range.</EmptyRow>
-                  ) : (
-                    Object.entries(summary.byPaymentMethod)
-                      .sort((a, b) => b[1] - a[1])
-                      .map(([method, amount], i) => {
-                        const pct =
-                          summary.totalSales > 0 ? (amount / summary.totalSales) * 100 : 0;
-                        return (
-                          <div
-                            key={method}
-                            className={`px-5 py-3 transition-colors duration-150 hover:bg-light-grey ${
-                              i % 2 === 1 ? "bg-light-grey/40" : ""
-                            }`}
-                          >
-                            <div className="mb-1 flex items-center justify-between text-sm">
-                              <span className="font-medium text-dark-text">{method}</span>
-                              <span className="text-dark-text">
-                                {formatCurrency(amount)}{" "}
-                                <span className="text-muted-text">({pct.toFixed(0)}%)</span>
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-200">
-                              <div
-                                className="h-full rounded-full bg-teal transition-all duration-500"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })
-                  )}
-                </Panel>
+              {/* UI-CRIT-01: analytics dashboard charts, same filters as the KPI cards above. */}
+              <div className="grid shrink-0 grid-cols-1 gap-6 lg:grid-cols-2">
+                <RevenueTrendChart data={revenueTrend} />
+                <PaymentMethodDonut byPaymentMethod={summary?.byPaymentMethod ?? {}} />
+                <TopProductsChart data={topProducts} />
+                <HourlySalesHeatmap data={hourlySales} />
+              </div>
+              {/* Always all branches, independent of the branch picker above -
+                  see the fetch comment in loadOverview. */}
+              <div className="shrink-0">
+                <BranchComparisonChart data={branchRevenue} />
+              </div>
 
+              <div className="grid min-h-0 flex-1 grid-cols-1 gap-6">
                 <Panel
                   title={`Low stock alerts (${lowStock.length})`}
                   icon={<AlertTriangle className="h-4 w-4 text-warning" />}

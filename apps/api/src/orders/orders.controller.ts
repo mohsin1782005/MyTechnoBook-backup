@@ -110,4 +110,87 @@ export class OrdersController {
       toDate,
     );
   }
+
+  // UI-CRIT-01 (analytics dashboard): daily revenue for the trend line.
+  // tzOffsetMinutes: JS's Date.getTimezoneOffset() value from the caller's
+  // browser, so day boundaries land on the viewer's local calendar day
+  // instead of UTC's. Optional/defaults to 0 (UTC) so a caller that omits
+  // it (an older script, a direct API call) gets the same result as before
+  // this param existed.
+  @Get('revenue-trend')
+  @Roles('ADMIN', 'MANAGER')
+  async getRevenueTrend(
+    @Request() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('tzOffsetMinutes') tzOffsetMinutes?: string,
+  ) {
+    return this.ordersService.getRevenueTrend(
+      req.user.tenantId,
+      branchId,
+      fromDate,
+      toDate,
+      tzOffsetMinutes ? Number(tzOffsetMinutes) : undefined,
+    );
+  }
+
+  // UI-CRIT-01: top N products by revenue, for the top-products bar chart.
+  @Get('top-products')
+  @Roles('ADMIN', 'MANAGER')
+  async getTopProducts(
+    @Request() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.ordersService.getTopProducts(
+      req.user.tenantId,
+      branchId,
+      fromDate,
+      toDate,
+      limit ? Number(limit) : undefined,
+    );
+  }
+
+  // UI-CRIT-01: revenue collapsed by hour-of-day (0-23) across the whole
+  // range, for the hourly-sales heatmap (staffing decisions). tzOffsetMinutes:
+  // see getRevenueTrend above - same param, same reasoning.
+  @Get('hourly-sales')
+  @Roles('ADMIN', 'MANAGER')
+  async getHourlySales(
+    @Request() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('tzOffsetMinutes') tzOffsetMinutes?: string,
+  ) {
+    return this.ordersService.getHourlySales(
+      req.user.tenantId,
+      branchId,
+      fromDate,
+      toDate,
+      tzOffsetMinutes ? Number(tzOffsetMinutes) : undefined,
+    );
+  }
+
+  // UI-CRIT-01: revenue by branch, for the ADMIN-only multi-branch
+  // comparison chart. No branchId param - the whole point is every branch
+  // at once. (BranchScopeGuard still pins a MANAGER/CASHIER's own branch in
+  // if one of them ever calls this, per its generic no-branchId-in-query
+  // rule - the frontend just never renders this chart for those roles.)
+  @Get('by-branch')
+  @Roles('ADMIN', 'MANAGER')
+  async getRevenueByBranch(
+    @Request() req: any,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.ordersService.getRevenueByBranch(
+      req.user.tenantId,
+      fromDate,
+      toDate,
+    );
+  }
 }

@@ -3,6 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { CustomersService } from '../customers/customers.service';
@@ -621,4 +622,195 @@ export class OrdersService {
       ),
     };
   }
+
+  // UI-CRIT-01 (analytics dashboard): daily revenue for the trend line.
+  // Prisma's query builder has no date-truncation, so this is raw SQL - same
+  // precedent as products.service.ts's getProductBundle. Built with
+  // Prisma.sql fragments (never string-concatenated) so the optional
+  // branchId filter stays parameterized, not interpolated.
+  //
+  // tzOffsetMinutes shifts "createdAt" (stored UTC) to the viewer's local
+  // time before truncating to a day, per JS's Date.getTimezoneOffset()
+  // convention (UTC minus local, in minutes - e.g. -300 for UTC+5) - found
+  // via a live self-test where an order backdated to a specific local hour
+  // landed on the wrong day/hour bucket without this. Nothing in the schema
+  // stores a per-tenant timezone (see LiveClock.tsx's own precedent of using
+  // the browser's local time rather than a stored one), so the caller's own
+  // offset is what the frontend sends; defaults to 0 (UTC) for any caller
+  // that omits it, matching the pre-fix behaviour rather than silently
+  // changing results for existing callers.
+  async getRevenueTrend(
+    tenantId: string,
+    branchId?: string,
+    fromDate?: string,
+    toDate?: string,
+    tzOffsetMinutes = 0,
+  ) {
+    const range = resolveDateRange(fromDate, toDate);
+    const branchFilter = branchId
+      ? Prisma.sql`AND "branchId" = ${branchId}`
+      : Prisma.empty;
+    const localCreatedAt = Prisma.sql`("createdAt" - (${tzOffsetMinutes} * INTERVAL '1 minute'))`;
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{ day: Date; revenue: string | null; count: bigint }>
+    >(Prisma.sql`
+      SELECT
+        date_trunc('day', ${localCreatedAt}) AS day,
+        SUM("totalAmount") AS revenue,
+        COUNT(*) AS count
+      FROM orders
+      WHERE "tenantId" = ${tenantId}
+        AND status = 'COMPLETED'
+        AND "createdAt" BETWEEN ${range.from} AND ${range.to}
+        ${branchFilter}
+      GROUP BY day
+      ORDER BY day ASC
+    `);
+
+    return rows.map((r) => ({
+      date: r.day.toISOString().slice(0, 10),
+      revenue: Number(r.revenue ?? 0),
+      transactionCount: Number(r.count),
+    }));
+  }
+
+  // UI-CRIT-01: top N products by revenue. A plain Prisma groupBy with a
+  // relation filter (OrderItem has no tenantId of its own - it's reached via
+  // the parent Order) rather than raw SQL, since groupBy already supports
+  // ordering by an aggregate and relation where-filters natively.
+  async getTopProducts(
+    tenantId: string,
+    branchId?: string,
+    fromDate?: string,
+    toDate?: string,
+    limit = 5,
+  ) {
+    const range = resolveDateRange(fromDate, toDate);
+    const safeLimit = Math.min(Math.max(limit, 1), 20);
+
+    const grouped = await this.prisma.orderItem.groupBy({
+      by: ['productId'],
+      where: {
+        order: {
+          tenantId,
+          status: 'COMPLETED',
+          ...(branchId && { branchId }),
+          createdAt: { gte: range.from, lte: range.to },
+        },
+      },
+      _sum: { subtotal: true, quantity: true },
+      orderBy: { _sum: { subtotal: 'desc' } },
+      take: safeLimit,
+    });
+
+    if (grouped.length === 0) return [];
+
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: grouped.map((g) => g.productId) } },
+      select: { id: true, name: true },
+    });
+    const nameById = new Map(products.map((p) => [p.id, p.name]));
+
+    return grouped.map((g) => ({
+      productId: g.productId,
+      name: nameById.get(g.productId) ?? 'Unknown product',
+      revenue: Number(g._sum.subtotal ?? 0),
+      quantitySold: g._sum.quantity ?? 0,
+    }));
+  }
+
+  // UI-CRIT-01: revenue collapsed by hour-of-day (0-23) across the whole
+  // range - "which hours are busiest overall", not a per-calendar-hour
+  // series, hence EXTRACT(HOUR) rather than date_trunc. Raw SQL for the
+  // same reason as getRevenueTrend. Always returns all 24 hours (zero-filled)
+  // so the frontend heatmap doesn't have to reconstruct missing buckets.
+  // tzOffsetMinutes: see getRevenueTrend's comment - this is the chart
+  // "which hours are busiest, for staffing" is actually built for, so
+  // getting this wrong (UTC hour instead of store-local hour) would have
+  // made every recommendation from it wrong for any tenant not in UTC.
+  async getHourlySales(
+    tenantId: string,
+    branchId?: string,
+    fromDate?: string,
+    toDate?: string,
+    tzOffsetMinutes = 0,
+  ) {
+    const range = resolveDateRange(fromDate, toDate);
+    const branchFilter = branchId
+      ? Prisma.sql`AND "branchId" = ${branchId}`
+      : Prisma.empty;
+    const localCreatedAt = Prisma.sql`("createdAt" - (${tzOffsetMinutes} * INTERVAL '1 minute'))`;
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{ hour: number; revenue: string | null; count: bigint }>
+    >(Prisma.sql`
+      SELECT
+        EXTRACT(HOUR FROM ${localCreatedAt})::int AS hour,
+        SUM("totalAmount") AS revenue,
+        COUNT(*) AS count
+      FROM orders
+      WHERE "tenantId" = ${tenantId}
+        AND status = 'COMPLETED'
+        AND "createdAt" BETWEEN ${range.from} AND ${range.to}
+        ${branchFilter}
+      GROUP BY hour
+    `);
+
+    const byHour = new Map(
+      rows.map((r) => [r.hour, { revenue: Number(r.revenue ?? 0), transactionCount: Number(r.count) }]),
+    );
+    return Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      revenue: byHour.get(hour)?.revenue ?? 0,
+      transactionCount: byHour.get(hour)?.transactionCount ?? 0,
+    }));
+  }
+
+  // UI-CRIT-01: revenue by branch, for the ADMIN-only multi-branch
+  // comparison chart. Plain Prisma groupBy (branchId is a real column on
+  // Order, no raw SQL needed), then a follow-up query for branch names -
+  // the same two-query pattern products.service.ts's searchProducts uses
+  // for attaching branch stock, not a single joined query.
+  async getRevenueByBranch(tenantId: string, fromDate?: string, toDate?: string) {
+    const range = resolveDateRange(fromDate, toDate);
+
+    const grouped = await this.prisma.order.groupBy({
+      by: ['branchId'],
+      where: {
+        tenantId,
+        status: 'COMPLETED',
+        createdAt: { gte: range.from, lte: range.to },
+      },
+      _sum: { totalAmount: true },
+      _count: true,
+    });
+
+    const branches = await this.prisma.branch.findMany({
+      where: { id: { in: grouped.map((g) => g.branchId) } },
+      select: { id: true, name: true },
+    });
+    const nameById = new Map(branches.map((b) => [b.id, b.name]));
+
+    return grouped
+      .map((g) => ({
+        branchId: g.branchId,
+        name: nameById.get(g.branchId) ?? 'Unknown branch',
+        revenue: Number(g._sum.totalAmount ?? 0),
+        transactionCount: g._count,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+  }
+}
+
+// Shared by the four analytics endpoints above: defaults to the last 30 days
+// when no range is given, so a chart never runs an unbounded full-table scan.
+function resolveDateRange(fromDate?: string, toDate?: string): { from: Date; to: Date } {
+  if (fromDate && toDate) {
+    return { from: new Date(fromDate), to: new Date(toDate) };
+  }
+  const to = new Date();
+  const from = new Date(to);
+  from.setDate(from.getDate() - 30);
+  return { from, to };
 }
