@@ -19,6 +19,8 @@ import {
   Monitor,
   Plus,
   Download,
+  Percent,
+  Wallet,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -29,6 +31,7 @@ import type { FeatureKey } from "@/lib/features";
 import type {
   Branch,
   BranchRevenue,
+  CogsSummary,
   HourlySalesBucket,
   LowStockItem,
   RevenueTrendPoint,
@@ -130,6 +133,7 @@ export default function AdminDashboardPage() {
   const [topProducts, setTopProducts] = useState<TopProduct[]>([]);
   const [hourlySales, setHourlySales] = useState<HourlySalesBucket[]>([]);
   const [branchRevenue, setBranchRevenue] = useState<BranchRevenue[]>([]);
+  const [cogs, setCogs] = useState<CogsSummary | null>(null);
 
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [isLoadingStaff, setIsLoadingStaff] = useState(true);
@@ -264,6 +268,8 @@ export default function AdminDashboardPage() {
       const branchRevenuePromise = apiFetch<BranchRevenue[]>(
         `/orders/by-branch?fromDate=${fromIso}&toDate=${toIso}`,
       );
+      // UI-CRIT-06: COGS/gross profit/margin, same range/branch filters as everything else.
+      const cogsPromise = apiFetch<CogsSummary>(`/orders/cogs?${params.toString()}`);
 
       // Low stock is per-branch on the backend. With "all branches" selected, fan out in
       // parallel (not serially) so this costs one round-trip's latency, and tag each row
@@ -282,7 +288,7 @@ export default function AdminDashboardPage() {
         ),
       );
 
-      const [summaryData, lowStockGroups, revenueTrendData, topProductsData, hourlySalesData, branchRevenueData] =
+      const [summaryData, lowStockGroups, revenueTrendData, topProductsData, hourlySalesData, branchRevenueData, cogsData] =
         await Promise.all([
           summaryPromise,
           lowStockPromise,
@@ -290,6 +296,7 @@ export default function AdminDashboardPage() {
           topProductsPromise,
           hourlySalesPromise,
           branchRevenuePromise,
+          cogsPromise,
         ]);
       setSummary(summaryData);
       setLowStock(
@@ -300,6 +307,7 @@ export default function AdminDashboardPage() {
       setTopProducts(topProductsData);
       setHourlySales(hourlySalesData);
       setBranchRevenue(branchRevenueData);
+      setCogs(cogsData);
       setOverviewError(null);
     } catch {
       setOverviewError("Could not load dashboard data.");
@@ -436,6 +444,9 @@ export default function AdminDashboardPage() {
       ["Total sales", summary?.totalSales ?? 0],
       ["Transactions", summary?.transactionCount ?? 0],
       ["Average sale", avgSale],
+      ["COGS", cogs?.cogs ?? 0],
+      ["Gross profit", cogs?.grossProfit ?? 0],
+      ["Gross margin %", (cogs?.grossMarginPct ?? 0).toFixed(1)],
       [],
       ["Payment method", "Amount"],
       ...Object.entries(summary?.byPaymentMethod ?? {}).map(([method, amount]) => [
@@ -493,7 +504,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {tab === "overview" && (
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col gap-6">
           <div className="card flex shrink-0 flex-wrap items-end gap-4 p-5">
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium text-dark-text">Branch</span>
@@ -586,8 +597,15 @@ export default function AdminDashboardPage() {
               <Spinner label="Loading sales data..." />
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col gap-6">
-              <div className="grid shrink-0 grid-cols-1 gap-4 sm:grid-cols-3">
+            // Scrolls internally: the filter bar/error banner above stay pinned,
+            // this is where everything that grew once the analytics charts were
+            // added (KPIs, 5 charts, branch comparison, low stock) actually lives.
+            // Previously this whole tab was overflow-hidden top to bottom (only
+            // the low-stock panel's own list scrolled), which was fine when
+            // Overview was just 3 KPI cards + 2 short panels, but silently
+            // clipped everything past the fold once there was real content here.
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
+              <div className="grid shrink-0 grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-5">
                 <StatCard
                   icon={<DollarSign className="h-5 w-5" />}
                   label="Total sales"
@@ -602,6 +620,19 @@ export default function AdminDashboardPage() {
                   icon={<TrendingUp className="h-5 w-5" />}
                   label="Average sale"
                   value={formatCurrency(avgSale)}
+                />
+                {/* UI-CRIT-06: gross profit = revenue - COGS, using each product's
+                    current weighted-average cost, not a cost-at-sale snapshot -
+                    see orders.service.ts's getCogs comment. */}
+                <StatCard
+                  icon={<Wallet className="h-5 w-5" />}
+                  label="Gross profit"
+                  value={formatCurrency(cogs?.grossProfit ?? 0)}
+                />
+                <StatCard
+                  icon={<Percent className="h-5 w-5" />}
+                  label="Gross margin"
+                  value={`${(cogs?.grossMarginPct ?? 0).toFixed(0)}%`}
                 />
               </div>
 
@@ -618,7 +649,10 @@ export default function AdminDashboardPage() {
                 <BranchComparisonChart data={branchRevenue} />
               </div>
 
-              <div className="grid min-h-0 flex-1 grid-cols-1 gap-6">
+              {/* No more flex-1/min-h-0 forcing this to fill leftover space - the
+                  parent scrolls now, so this (and Panel inside it) just take
+                  their natural content height like everything above them. */}
+              <div className="grid shrink-0 grid-cols-1 gap-6">
                 <Panel
                   title={`Low stock alerts (${lowStock.length})`}
                   icon={<AlertTriangle className="h-4 w-4 text-warning" />}

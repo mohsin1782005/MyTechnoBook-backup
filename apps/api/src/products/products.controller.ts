@@ -49,6 +49,7 @@ export class ProductsController {
       sku?: string;
       barcode?: string;
       unitPrice?: number;
+      costPrice?: number;
       category?: string;
       branchId?: string;
       quantity?: number;
@@ -77,6 +78,7 @@ export class ProductsController {
       sku?: string;
       barcode?: string;
       unitPrice?: number;
+      costPrice?: number;
       category?: string;
       isActive?: boolean;
     },

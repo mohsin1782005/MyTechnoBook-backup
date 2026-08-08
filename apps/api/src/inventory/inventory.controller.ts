@@ -66,6 +66,12 @@ export class InventoryController {
     );
   }
 
+  // UI-CRIT-06: inventory valuation report for one branch.
+  @Get(':branchId/valuation')
+  async getValuation(@Request() req: any, @Param('branchId') branchId: string) {
+    return this.inventoryService.getValuation(req.user.tenantId, branchId);
+  }
+
   @Post('adjust')
   @Roles('ADMIN', 'MANAGER')
   async adjustStock(

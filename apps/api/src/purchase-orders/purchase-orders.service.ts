@@ -103,6 +103,39 @@ export class PurchaseOrdersService {
           },
         });
 
+        // UI-CRIT-06: weighted-average cost, recalculated on every receipt.
+        // Chosen over FIFO because there's no batch-level cost lot to consume
+        // in order - ProductBatch tracks quantity/expiry only, no cost field
+        // (same "no cost data to do more" constraint already documented for
+        // that model) - so a single running average on Product.costPrice is
+        // the only costing method this schema actually supports without a
+        // bigger change. Weighted across ALL branches' on-hand quantity
+        // (tenant-wide, like unitPrice already is), not just this receipt's
+        // branch - a second branch's stock of the same product still came in
+        // at some cost and belongs in the average. A negative on-hand
+        // quantity (possible from prior adjustments, per InventoryService's
+        // own comments) is floored at 0 for the weighting only, so it can't
+        // invert the math - it never changes what's actually stored.
+        const priorQtyAgg = await tx.branchInventory.aggregate({
+          where: { tenantId, productId: item.productId },
+          _sum: { quantity: true },
+        });
+        const priorQty = Math.max(0, priorQtyAgg._sum.quantity ?? 0);
+        const product = await tx.product.findUnique({
+          where: { id: item.productId },
+          select: { costPrice: true },
+        });
+        const priorCost = Number(product?.costPrice ?? 0);
+        const newQty = priorQty + item.quantity;
+        const newCostPrice =
+          newQty > 0
+            ? (priorQty * priorCost + item.quantity * Number(item.unitCost)) / newQty
+            : Number(item.unitCost);
+        await tx.product.update({
+          where: { id: item.productId },
+          data: { costPrice: newCostPrice },
+        });
+
         if (existing) {
           await tx.branchInventory.update({
             where: {

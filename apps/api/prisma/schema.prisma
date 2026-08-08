@@ -246,6 +246,10 @@ model Product {
   sku       String?
   barcode   String?
   unitPrice Decimal  @default(0) @db.Decimal(12, 2)
+  // UI-CRIT-06: weighted-average cost (not FIFO - see purchase-orders.service.ts's
+  // receivePurchaseOrder for the calculation and the reasoning for that choice).
+  // Tenant-wide, not per-branch, matching unitPrice's existing scope.
+  costPrice Decimal  @default(0) @db.Decimal(12, 2)
   category  String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())

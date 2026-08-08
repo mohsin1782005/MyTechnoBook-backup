@@ -157,6 +157,39 @@ export class InventoryService {
     });
   }
 
+  // UI-CRIT-06: inventory valuation report. Value = on-hand quantity *
+  // Product.costPrice (the weighted average - see purchase-orders.service.ts's
+  // receivePurchaseOrder), at this branch. A product with no purchase history
+  // yet (costPrice still its create-time default) values at whatever was set
+  // there, which may be 0 - not treated as an error, just an honestly-priced
+  // gap the owner can see and fix by entering a starting cost.
+  async getValuation(tenantId: string, branchId: string) {
+    const rows = await this.prisma.branchInventory.findMany({
+      where: {
+        tenantId,
+        branchId,
+        quantity: { gt: 0 },
+        product: { isActive: true },
+      },
+      include: { product: true },
+    });
+
+    const items = rows
+      .map((r) => ({
+        productId: r.productId,
+        name: r.product.name,
+        quantity: r.quantity,
+        costPrice: Number(r.product.costPrice),
+        value: r.quantity * Number(r.product.costPrice),
+      }))
+      .sort((a, b) => b.value - a.value);
+
+    return {
+      items,
+      totalValue: items.reduce((sum, i) => sum + i.value, 0),
+    };
+  }
+
   async transferStock(
     tenantId: string,
     fromBranchId: string,

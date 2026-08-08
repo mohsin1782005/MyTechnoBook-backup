@@ -5,6 +5,8 @@ export interface Product {
   sku: string | null;
   barcode: string | null;
   unitPrice: string;
+  // UI-CRIT-06: weighted-average cost, recalculated on every PO receipt.
+  costPrice: string;
   category: string | null;
   isActive: boolean;
   createdAt: string;
@@ -369,6 +371,27 @@ export interface BranchRevenue {
   name: string;
   revenue: number;
   transactionCount: number;
+}
+
+// UI-CRIT-06 (cost price / gross margin / COGS tracking) response shapes.
+export interface CogsSummary {
+  revenue: number;
+  cogs: number;
+  grossProfit: number;
+  grossMarginPct: number;
+}
+
+export interface ValuationItem {
+  productId: string;
+  name: string;
+  quantity: number;
+  costPrice: number;
+  value: number;
+}
+
+export interface InventoryValuation {
+  items: ValuationItem[];
+  totalValue: number;
 }
 
 export interface LowStockItem {

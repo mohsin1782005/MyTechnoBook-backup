@@ -193,4 +193,21 @@ export class OrdersController {
       toDate,
     );
   }
+
+  // UI-CRIT-06: COGS/gross profit/margin for the selected range.
+  @Get('cogs')
+  @Roles('ADMIN', 'MANAGER')
+  async getCogs(
+    @Request() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.ordersService.getCogs(
+      req.user.tenantId,
+      branchId,
+      fromDate,
+      toDate,
+    );
+  }
 }

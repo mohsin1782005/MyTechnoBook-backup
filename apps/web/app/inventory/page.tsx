@@ -10,13 +10,17 @@ import {
   Loader2,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Store,
+  Wallet,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
+import { formatCurrency } from "@/lib/currency";
 import type {
   Branch,
   InventoryRow,
+  InventoryValuation,
   MovementType,
   PaginatedInventory,
 } from "@/lib/types";
@@ -50,6 +54,12 @@ export default function InventoryByBranchPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [adjustRow, setAdjustRow] = useState<InventoryRow | null>(null);
+
+  // UI-CRIT-06: inventory valuation report, whole-branch (not paged/searched
+  // like the table below it) - loaded separately whenever the branch changes.
+  const [valuation, setValuation] = useState<InventoryValuation | null>(null);
+  const [valuationError, setValuationError] = useState(false);
+  const [showValuationBreakdown, setShowValuationBreakdown] = useState(false);
 
   // Same out-of-order guard as Product Catalog and POS search.
   const requestIdRef = useRef(0);
@@ -124,6 +134,20 @@ export default function InventoryByBranchPage() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, branchesLoaded, branchId, page, load]);
+
+  useEffect(() => {
+    if (!session || !branchesLoaded || !branchId) return;
+    (async () => {
+      try {
+        setValuation(await apiFetch<InventoryValuation>(`/inventory/${branchId}/valuation`));
+        setValuationError(false);
+      } catch {
+        // Never let this render as "$0 inventory" - that's a false all-clear,
+        // same principle as the low-stock panel's own error handling elsewhere.
+        setValuationError(true);
+      }
+    })();
+  }, [session, branchesLoaded, branchId]);
 
   // Debounced live search, resetting to page 1.
   const skipNextDebounce = useRef(true);
@@ -214,6 +238,80 @@ export default function InventoryByBranchPage() {
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           {notice}
         </p>
+      )}
+
+      {/* UI-CRIT-06: inventory valuation report for this branch. */}
+      {branchId && (
+        <div className="card p-5">
+          {valuationError ? (
+            <p className="banner-error">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              Could not load inventory valuation - the total below may be wrong or missing.
+            </p>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowValuationBreakdown((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 text-left"
+              >
+                <span className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal/10 text-teal">
+                    <Wallet className="h-5 w-5" />
+                  </span>
+                  <span>
+                    <span className="block text-sm text-muted-text">Total inventory value</span>
+                    <span className="block text-xl font-bold text-navy">
+                      {valuation ? formatCurrency(valuation.totalValue) : "—"}
+                    </span>
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-muted-text transition-transform duration-150 ${
+                    showValuationBreakdown ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {showValuationBreakdown && valuation && (
+                <div className="mt-4 max-h-64 overflow-y-auto border-t border-zinc-100 pt-3">
+                  {valuation.items.length === 0 ? (
+                    <p className="px-1 py-2 text-sm text-muted-text">No stock on hand to value.</p>
+                  ) : (
+                    <table className="w-full text-left text-sm">
+                      <thead className="text-xs uppercase tracking-wide text-muted-text">
+                        <tr>
+                          <th className="px-1 py-2">Product</th>
+                          <th className="px-1 py-2 text-right">On hand</th>
+                          <th className="px-1 py-2 text-right">Cost</th>
+                          <th className="px-1 py-2 text-right">Value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {valuation.items.map((item, i) => (
+                          <tr
+                            key={item.productId}
+                            className={i % 2 === 1 ? "bg-light-grey/40" : ""}
+                          >
+                            <td className="px-1 py-1.5 text-dark-text">{item.name}</td>
+                            <td className="px-1 py-1.5 text-right text-muted-text">
+                              {item.quantity}
+                            </td>
+                            <td className="px-1 py-1.5 text-right text-muted-text">
+                              {formatCurrency(item.costPrice)}
+                            </td>
+                            <td className="px-1 py-1.5 text-right font-medium text-dark-text">
+                              {formatCurrency(item.value)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
       )}
 
       <div className="card overflow-hidden">

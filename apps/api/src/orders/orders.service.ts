@@ -801,6 +801,55 @@ export class OrdersService {
       }))
       .sort((a, b) => b.revenue - a.revenue);
   }
+
+  // UI-CRIT-06: COGS = sum(quantity sold * product's CURRENT costPrice) over
+  // completed orders in range. Deliberately uses the live costPrice, not a
+  // cost-at-time-of-sale snapshot - Product.costPrice is a running weighted
+  // average (see receivePurchaseOrder), not a per-transaction ledger, so
+  // there's no historical cost to look back at. That means COGS for a past
+  // period will drift slightly if costs have changed since - a documented
+  // simplification of weighted-average costing, not a bug. No dedicated
+  // report exists yet to feed this into (that's feature/financial-statements,
+  // not built) - this is a standalone, ready-to-consume figure for whenever
+  // a P&L view is built on top of it.
+  async getCogs(tenantId: string, branchId?: string, fromDate?: string, toDate?: string) {
+    const range = resolveDateRange(fromDate, toDate);
+    const where = {
+      order: {
+        tenantId,
+        status: 'COMPLETED' as const,
+        ...(branchId && { branchId }),
+        createdAt: { gte: range.from, lte: range.to },
+      },
+    };
+
+    const [items, revenueAgg] = await Promise.all([
+      this.prisma.orderItem.findMany({
+        where,
+        select: { quantity: true, product: { select: { costPrice: true } } },
+      }),
+      this.prisma.order.aggregate({
+        where: {
+          tenantId,
+          status: 'COMPLETED',
+          ...(branchId && { branchId }),
+          createdAt: { gte: range.from, lte: range.to },
+        },
+        _sum: { totalAmount: true },
+      }),
+    ]);
+
+    const cogs = items.reduce((sum, i) => sum + i.quantity * Number(i.product.costPrice), 0);
+    const revenue = Number(revenueAgg._sum.totalAmount ?? 0);
+    const grossProfit = revenue - cogs;
+
+    return {
+      revenue,
+      cogs,
+      grossProfit,
+      grossMarginPct: revenue > 0 ? (grossProfit / revenue) * 100 : 0,
+    };
+  }
 }
 
 // Shared by the four analytics endpoints above: defaults to the last 30 days

@@ -16,6 +16,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { Branch, PaginatedProducts, Product } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
+import { formatMarginPct } from "@/lib/margin";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -272,6 +273,7 @@ export default function ProductCatalogPage() {
               <th className="px-4 py-3">SKU</th>
               <th className="px-4 py-3">Barcode</th>
               <th className="px-4 py-3">Price</th>
+              <th className="px-4 py-3">Margin</th>
               <th className="px-4 py-3">Category</th>
               {canManage && <th className="px-4 py-3">Actions</th>}
             </tr>
@@ -279,14 +281,14 @@ export default function ProductCatalogPage() {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={canManage ? 7 : 5} className="px-4 py-8">
+                <td colSpan={canManage ? 8 : 6} className="px-4 py-8">
                   <Spinner label="Loading products..." />
                 </td>
               </tr>
             )}
             {!isLoading && products.length === 0 && (
               <tr>
-                <td colSpan={canManage ? 7 : 5} className="px-4 py-6 text-center text-muted-text">
+                <td colSpan={canManage ? 8 : 6} className="px-4 py-6 text-center text-muted-text">
                   No products found.
                 </td>
               </tr>
@@ -322,6 +324,9 @@ export default function ProductCatalogPage() {
                   <td className="px-4 py-3 text-muted-text">{product.barcode || "—"}</td>
                   <td className="px-4 py-3 text-dark-text">
                     {formatCurrency(product.unitPrice)}
+                  </td>
+                  <td className="px-4 py-3 text-muted-text">
+                    {formatMarginPct(product.unitPrice, product.costPrice)}
                   </td>
                   <td className="px-4 py-3 text-muted-text">{product.category || "—"}</td>
                   {canManage && (
@@ -466,6 +471,7 @@ function CreateProductModal({
   const [sku, setSku] = useState("");
   const [barcode, setBarcode] = useState("");
   const [unitPrice, setUnitPrice] = useState("0");
+  const [costPrice, setCostPrice] = useState("0");
   const [category, setCategory] = useState("");
   const [branches, setBranches] = useState<Branch[]>([]);
   // Defaults to the creating user's own assigned branch (managers/cashiers) - ADMIN has
@@ -508,6 +514,7 @@ function CreateProductModal({
           ...(sku.trim() && { sku: sku.trim() }),
           ...(barcode.trim() && { barcode: barcode.trim() }),
           unitPrice: Number(unitPrice) || 0,
+          costPrice: Number(costPrice) || 0,
           ...(category.trim() && { category: category.trim() }),
           ...(quantityValue > 0 && { branchId, quantity: quantityValue }),
         }),
@@ -560,14 +567,21 @@ function CreateProductModal({
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-dark-text">Category (optional)</span>
+            <span className="text-sm font-medium text-dark-text">Cost price (optional)</span>
             <input
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              type="number"
+              min={0}
+              step="0.01"
+              value={costPrice}
+              onChange={(e) => setCostPrice(e.target.value)}
               className="input"
             />
           </label>
         </div>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Category (optional)</span>
+          <input value={category} onChange={(e) => setCategory(e.target.value)} className="input" />
+        </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">

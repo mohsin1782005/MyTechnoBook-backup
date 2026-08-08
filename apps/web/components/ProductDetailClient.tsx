@@ -17,6 +17,7 @@ import type { Product, UnitOfMeasure, ProductBatch, ProductSerial } from "@/lib/
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import { formatMarginPct } from "@/lib/margin";
 
 export default function ProductDetailClient({ productId }: { productId: string }) {
   const session = useRequireSession();
@@ -37,6 +38,7 @@ export default function ProductDetailClient({ productId }: { productId: string }
     sku: "",
     barcode: "",
     unitPrice: "",
+    costPrice: "",
     category: "",
   });
 
@@ -59,6 +61,7 @@ export default function ProductDetailClient({ productId }: { productId: string }
           sku: productData.sku ?? "",
           barcode: productData.barcode ?? "",
           unitPrice: String(productData.unitPrice),
+          costPrice: String(productData.costPrice ?? "0"),
           category: productData.category ?? "",
         });
         setUnits(unitsData);
@@ -90,6 +93,7 @@ export default function ProductDetailClient({ productId }: { productId: string }
           sku: form.sku || undefined,
           barcode: form.barcode || undefined,
           unitPrice: Number(form.unitPrice),
+          costPrice: Number(form.costPrice) || 0,
           category: form.category || undefined,
         }),
       });
@@ -216,6 +220,22 @@ export default function ProductDetailClient({ productId }: { productId: string }
               onChange={(e) => setForm({ ...form, unitPrice: e.target.value })}
               className="input"
             />
+          </Field>
+          <Field label="Cost Price">
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={form.costPrice}
+              disabled={!canEdit}
+              onChange={(e) => setForm({ ...form, costPrice: e.target.value })}
+              className="input"
+            />
+          </Field>
+          <Field label="Gross Margin">
+            <p className="flex h-9 items-center px-1 text-sm font-medium text-dark-text">
+              {formatMarginPct(form.unitPrice, form.costPrice)}
+            </p>
           </Field>
         </div>
 

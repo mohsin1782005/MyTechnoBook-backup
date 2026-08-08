@@ -109,6 +109,7 @@ export class ProductsService {
       sku?: string;
       barcode?: string;
       unitPrice?: number;
+      costPrice?: number;
       category?: string;
       branchId?: string;
       quantity?: number;
@@ -121,6 +122,12 @@ export class ProductsService {
     if (data.quantity && data.quantity > 0 && !data.branchId) {
       throw new BadRequestException('Choose a branch to stock the initial quantity at');
     }
+    // UI-CRIT-06: a manually-entered starting cost. Once purchase orders start
+    // arriving for this product, receivePurchaseOrder's weighted-average
+    // calculation takes over from whatever's set here.
+    if (data.costPrice !== undefined && data.costPrice < 0) {
+      throw new BadRequestException('costPrice cannot be negative');
+    }
 
     const product = await this.prisma.product.create({
       data: {
@@ -129,6 +136,7 @@ export class ProductsService {
         sku: data.sku?.trim() || undefined,
         barcode: data.barcode?.trim() || undefined,
         unitPrice: data.unitPrice ?? 0,
+        costPrice: data.costPrice ?? 0,
         category: data.category?.trim() || undefined,
       },
     });
@@ -264,11 +272,15 @@ export class ProductsService {
       sku?: string;
       barcode?: string;
       unitPrice?: number;
+      costPrice?: number;
       category?: string;
       isActive?: boolean;
     },
   ) {
     await this.getProductById(tenantId, id);
+    if (data.costPrice !== undefined && data.costPrice < 0) {
+      throw new BadRequestException('costPrice cannot be negative');
+    }
 
     return this.prisma.product.update({
       where: { id },

@@ -31,7 +31,16 @@ export default function LiveClock({ className = "" }: { className?: string }) {
   }).format(now);
 
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap text-sm text-muted-text ${className}`}>
+    // tabular-nums + shrink-0: every rendered digit takes the same width, so the
+    // string's total rendered width is constant frame to frame - without it, a
+    // proportional font renders "1" narrower than "8" etc, so the ticking seconds
+    // shift this element's width by a pixel or two every second. Harmless in
+    // isolation, but wherever this sits inside a `flex-wrap` row (POS's header
+    // button row, both dashboards' headers), that per-second jitter cascades into
+    // every button after it reflowing/shifting position once a second.
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm tabular-nums text-muted-text ${className}`}
+    >
       <Clock className="h-4 w-4 text-teal" />
       {formatted}
     </span>
