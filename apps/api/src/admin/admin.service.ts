@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { Resend } from 'resend';
 
 @Injectable()
@@ -15,6 +16,7 @@ export class AdminService {
   constructor(
     private prisma: PrismaService,
     private accountingService: AccountingService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async getAllTenants() {
@@ -57,6 +59,16 @@ export class AdminService {
 
     await this.accountingService.seedChartOfAccounts(id);
 
+    await this.auditLogService.log({
+      tenantId: id,
+      userId: approvedBy,
+      action: 'TENANT_APPROVED',
+      tableName: 'tenants',
+      recordId: id,
+      oldData: { status: tenant.status },
+      newData: { status: 'ACTIVE' },
+    });
+
     // Get the business owner's email to send the approval notification
     const owner = await this.prisma.user.findFirst({
       where: { tenantId: id, role: 'ADMIN' },
@@ -85,14 +97,26 @@ export class AdminService {
     return updatedTenant;
   }
 
-  async suspendTenant(id: string) {
+  async suspendTenant(id: string, suspendedBy: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id } });
     if (!tenant) throw new NotFoundException('Business not found');
 
-    return this.prisma.tenant.update({
+    const updated = await this.prisma.tenant.update({
       where: { id },
       data: { status: 'SUSPENDED' },
     });
+
+    await this.auditLogService.log({
+      tenantId: id,
+      userId: suspendedBy,
+      action: 'TENANT_SUSPENDED',
+      tableName: 'tenants',
+      recordId: id,
+      oldData: { status: tenant.status },
+      newData: { status: 'SUSPENDED' },
+    });
+
+    return updated;
   }
 
   async updateTenantCurrency(tenantId: string, currency: string) {

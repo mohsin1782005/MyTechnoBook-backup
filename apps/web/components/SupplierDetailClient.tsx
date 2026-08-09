@@ -7,6 +7,7 @@ import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
+import { recordRecentlyViewed } from "@/lib/recentlyViewed";
 import type { RealPaymentMethod, SupplierDetail, SupplierLedgerEntry } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -24,7 +25,14 @@ export default function SupplierDetailClient({ supplierId }: { supplierId: strin
 
   async function loadSupplier() {
     try {
-      setSupplier(await apiFetch<SupplierDetail>(`/suppliers/${supplierId}`));
+      const data = await apiFetch<SupplierDetail>(`/suppliers/${supplierId}`);
+      setSupplier(data);
+      recordRecentlyViewed({
+        type: "supplier",
+        id: data.id,
+        label: data.name,
+        href: `/suppliers/${data.id}`,
+      });
       setLoadError(null);
     } catch {
       setLoadError("Could not load this supplier.");

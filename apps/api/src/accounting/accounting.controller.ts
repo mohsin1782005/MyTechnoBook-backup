@@ -49,4 +49,31 @@ export class AccountingController {
   async getTrialBalance(@Request() req: any) {
     return this.accountingService.getTrialBalance(req.user.tenantId);
   }
+
+  // UI-CRIT-02: financial statements.
+  @Get('income-statement')
+  @Roles('ADMIN', 'MANAGER')
+  async getIncomeStatement(
+    @Request() req: any,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.accountingService.getIncomeStatement(req.user.tenantId, fromDate, toDate);
+  }
+
+  @Get('balance-sheet')
+  @Roles('ADMIN', 'MANAGER')
+  async getBalanceSheet(@Request() req: any, @Query('asOfDate') asOfDate?: string) {
+    return this.accountingService.getBalanceSheet(req.user.tenantId, asOfDate);
+  }
+
+  @Get('cash-flow')
+  @Roles('ADMIN', 'MANAGER')
+  async getCashFlowStatement(
+    @Request() req: any,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.accountingService.getCashFlowStatement(req.user.tenantId, fromDate, toDate);
+  }
 }

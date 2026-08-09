@@ -508,6 +508,42 @@ export interface TrialBalanceRow {
   balance: number;
 }
 
+// UI-CRIT-02 financial statements.
+export interface StatementLine {
+  code: string;
+  name: string;
+  amount: number;
+}
+
+export interface IncomeStatement {
+  fromDate: string;
+  toDate: string;
+  revenue: { lines: StatementLine[]; total: number };
+  cogs: number;
+  grossProfit: number;
+  expenses: { lines: StatementLine[]; total: number };
+  netProfit: number;
+}
+
+export interface BalanceSheet {
+  asOfDate: string;
+  assets: { lines: StatementLine[]; total: number };
+  liabilities: { lines: StatementLine[]; total: number };
+  equity: { lines: StatementLine[]; total: number };
+  totalLiabilitiesAndEquity: number;
+}
+
+export interface CashFlowStatement {
+  fromDate: string;
+  toDate: string;
+  operating: number;
+  investing: number;
+  financing: number;
+  netChange: number;
+  beginningCash: number;
+  endingCash: number;
+}
+
 export type DepreciationMethod = "STRAIGHT_LINE" | "NONE";
 
 export interface FixedAsset {
@@ -573,4 +609,25 @@ export interface RecurringTransaction {
   nextRunDate: string;
   isActive: boolean;
   account: ChartOfAccount;
+}
+
+// LOW-01
+export interface AuditLogEntry {
+  id: string;
+  tenantId: string | null;
+  userId: string;
+  action: string;
+  tableName: string;
+  recordId: string;
+  oldData: Record<string, unknown> | null;
+  newData: Record<string, unknown> | null;
+  createdAt: string;
+  actor: { id: string; name: string; email: string } | null;
+}
+
+export interface PaginatedAuditLog {
+  data: AuditLogEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
 }

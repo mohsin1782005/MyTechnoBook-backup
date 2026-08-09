@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   Search,
   Minus,
+  Printer,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -38,6 +39,13 @@ const STATUS_LABELS: Record<"" | ReturnStatus, string> = {
   REJECTED: "Rejected",
   COMPLETED: "Completed",
 };
+
+// UI-HIGH-08: standardized categories so return reasons are analyzable data,
+// not freeform text - "Other" still allows a specific note via the reason
+// input, which the schema has room for (Return.reason is a single string,
+// no separate category column, so "Category: note" is stored as one value
+// rather than needing a schema change).
+const RETURN_REASONS = ["Defective", "Wrong Item", "Changed Mind", "Damaged", "Other"] as const;
 
 function statusBadgeClass(status: ReturnStatus) {
   switch (status) {
@@ -69,6 +77,13 @@ export default function ReturnsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+  // UI-CRIT-04: one shared printable-doc block, target swapped before print.
+  const [printTarget, setPrintTarget] = useState<ReturnWithItems | null>(null);
+  function handlePrintReturn(r: ReturnWithItems) {
+    setPrintTarget(r);
+    setTimeout(() => window.print(), 50);
+  }
 
   const isPinned = Boolean(session?.user.branchId);
   const canChooseBranch = !isPinned;
@@ -289,6 +304,16 @@ export default function ReturnsPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlePrintReturn(r);
+                              }}
+                              className="btn-secondary !px-2 !py-1 text-xs"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              Print
+                            </button>
                             {r.status === "PENDING" && (
                               <>
                                 <button
@@ -395,6 +420,45 @@ export default function ReturnsPage() {
             }}
           />
         )}
+
+        {/* UI-CRIT-04: print-only, see globals.css's .printable-doc rule. */}
+        {printTarget && (
+          <div className="printable-doc" style={{ display: "none" }}>
+            <p className="doc-title">Return</p>
+            <p className="doc-subtitle">
+              {new Date(printTarget.createdAt).toLocaleDateString()} · {printTarget.status}
+            </p>
+            <div className="doc-meta">
+              <span>Order: #{printTarget.orderId.slice(0, 8)}</span>
+              <span>Branch: {printTarget.branch?.name ?? "—"}</span>
+              <span>Reason: {printTarget.reason}</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Qty</th>
+                  <th>Unit price</th>
+                  <th>Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {printTarget.items.map((it) => (
+                  <tr key={it.id}>
+                    <td>{it.product?.name ?? "Unknown product"}</td>
+                    <td>{it.quantity}</td>
+                    <td>{formatCurrency(it.unitPrice)}</td>
+                    <td>{formatCurrency(it.subtotal)}</td>
+                  </tr>
+                ))}
+                <tr className="doc-total-row">
+                  <td colSpan={3}>Total refunded</td>
+                  <td>{formatCurrency(printTarget.totalAmount)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </DashboardLayout>
   );
@@ -416,7 +480,8 @@ function CreateReturnModal({
 
   const [selectedOrder, setSelectedOrder] = useState<OrderWithItems | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [reason, setReason] = useState("");
+  const [reasonCategory, setReasonCategory] = useState<(typeof RETURN_REASONS)[number] | "">("");
+  const [reasonNote, setReasonNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -466,8 +531,12 @@ function CreateReturnModal({
     setError(null);
     if (!selectedOrder) return;
 
-    if (!reason.trim()) {
-      setError("A reason is required.");
+    if (!reasonCategory) {
+      setError("Select a reason.");
+      return;
+    }
+    if (reasonCategory === "Other" && !reasonNote.trim()) {
+      setError("Add a note describing the reason.");
       return;
     }
 
@@ -480,11 +549,13 @@ function CreateReturnModal({
       return;
     }
 
+    const reason = reasonNote.trim() ? `${reasonCategory}: ${reasonNote.trim()}` : reasonCategory;
+
     setIsSubmitting(true);
     try {
       await apiFetch("/returns", {
         method: "POST",
-        body: JSON.stringify({ orderId: selectedOrder.id, reason: reason.trim(), items }),
+        body: JSON.stringify({ orderId: selectedOrder.id, reason, items }),
       });
       await onCreated();
     } catch (e) {
@@ -623,11 +694,29 @@ function CreateReturnModal({
 
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">Reason</span>
-            <input
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
+            <select
+              value={reasonCategory}
+              onChange={(e) => setReasonCategory(e.target.value as (typeof RETURN_REASONS)[number])}
               className="input"
-              placeholder="e.g. Defective item"
+            >
+              <option value="">Select a reason...</option>
+              {RETURN_REASONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">
+              Notes {reasonCategory === "Other" ? "(required)" : "(optional)"}
+            </span>
+            <input
+              value={reasonNote}
+              onChange={(e) => setReasonNote(e.target.value)}
+              className="input"
+              placeholder={reasonCategory === "Other" ? "Describe the reason" : "Any extra detail"}
             />
           </label>
 

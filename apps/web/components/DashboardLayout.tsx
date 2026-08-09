@@ -1,6 +1,7 @@
 "use client";
 
 import Sidebar from "@/components/Sidebar";
+import CommandPalette from "@/components/CommandPalette";
 import type { StoredSession } from "@/lib/auth";
 
 /**
@@ -20,6 +21,7 @@ export default function DashboardLayout({
     <div className="flex h-screen w-full overflow-hidden">
       <Sidebar session={session} />
       <main className="flex-1 overflow-y-auto bg-light-grey">{children}</main>
+      <CommandPalette role={session.user.role} />
     </div>
   );
 }

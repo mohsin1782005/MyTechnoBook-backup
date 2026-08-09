@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Calculator,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Wrench,
   CheckCircle2,
+  FileBarChart2,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -25,8 +27,9 @@ import { exportToCsv } from "@/lib/csvExport";
 import type { ChartOfAccount, JournalEntryWithLines, TrialBalanceRow } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
+import FinancialStatementsTab from "@/components/FinancialStatementsTab";
 
-type Tab = "chart" | "journal" | "trial";
+type Tab = "chart" | "journal" | "trial" | "statements";
 
 const REFERENCE_TYPE_LABELS: Record<"" | string, string> = {
   "": "All reference types",
@@ -40,6 +43,24 @@ const REFERENCE_TYPE_LABELS: Record<"" | string, string> = {
   RETURN: "Return",
   DEPRECIATION: "Depreciation",
   RECURRING_TRANSACTION: "Recurring Transaction",
+};
+
+// UI-MED-07: journal entries only showed a reference type + id, forcing a
+// manual cross-reference - links to the relevant screen instead. Not a
+// deep link to the exact record: Orders/Returns/Purchase Orders/Transfers
+// are list+expandable-row screens with no per-id detail route to link to,
+// so this goes to the list, same as the task itself specifies (ORDER ->
+// /orders, PURCHASE_ORDER -> /purchase-orders, etc.).
+const REFERENCE_TYPE_ROUTE: Partial<Record<string, string>> = {
+  ORDER: "/orders",
+  ORDER_VOID: "/orders",
+  CREDIT_PAYMENT: "/customers",
+  STOCK_TRANSFER: "/transfers",
+  PURCHASE_ORDER: "/purchase-orders",
+  SUPPLIER_PAYMENT: "/suppliers",
+  RETURN: "/returns",
+  DEPRECIATION: "/financial-tools",
+  RECURRING_TRANSACTION: "/financial-tools",
 };
 
 export default function AccountingDashboardPage() {
@@ -332,7 +353,16 @@ export default function AccountingDashboardPage() {
           >
             Trial Balance
           </TabButton>
+          <TabButton
+            active={tab === "statements"}
+            onClick={() => setTab("statements")}
+            icon={<FileBarChart2 className="h-4 w-4" />}
+          >
+            Financial Statements
+          </TabButton>
         </div>
+
+        {tab === "statements" && <FinancialStatementsTab />}
 
         {tab === "chart" && (
           <div className="flex flex-col gap-4">
@@ -600,7 +630,18 @@ export default function AccountingDashboardPage() {
                             </td>
                             <td className="px-4 py-3 text-dark-text">{entry.description}</td>
                             <td className="px-4 py-3">
-                              <span className="badge-neutral">{entry.referenceType}</span>
+                              <div className="flex items-center gap-2">
+                                <span className="badge-neutral">{entry.referenceType}</span>
+                                {REFERENCE_TYPE_ROUTE[entry.referenceType] && (
+                                  <Link
+                                    href={REFERENCE_TYPE_ROUTE[entry.referenceType]!}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="text-xs font-medium text-teal transition-colors duration-150 hover:text-teal-dark"
+                                  >
+                                    View source →
+                                  </Link>
+                                )}
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-right font-medium text-navy">
                               {formatCurrency(total)}

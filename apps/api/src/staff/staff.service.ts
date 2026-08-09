@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { randomBytes } from 'crypto';
 import { Resend } from 'resend';
 
@@ -14,7 +15,10 @@ function generateTempPassword() {
 export class StaffService {
   private resend = new Resend(process.env.RESEND_API_KEY);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async getStaff(tenantId: string) {
     return this.prisma.user.findMany({
@@ -111,11 +115,23 @@ export class StaffService {
       }
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data: { isActive: false },
       include: { branch: true },
     });
+
+    await this.auditLogService.log({
+      tenantId,
+      userId: requestingUserId,
+      action: 'STAFF_DEACTIVATED',
+      tableName: 'users',
+      recordId: id,
+      oldData: { isActive: true },
+      newData: { isActive: false },
+    });
+
+    return updated;
   }
 
   async reactivateStaff(tenantId: string, id: string) {

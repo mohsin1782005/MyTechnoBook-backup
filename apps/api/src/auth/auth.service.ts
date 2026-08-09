@@ -84,6 +84,32 @@ export class AuthService {
     return !error && !!data.user;
   }
 
+  // UI-MED-09 / LOW-02: self-service password change. Requires the current
+  // password (verified the same way step-up auth does above - never trusts
+  // that a valid JWT alone means "this is really them" for a credential
+  // change) and enforces the same complexity floor as registration.
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException();
+
+    const currentValid = await this.verifyPassword(user.email, currentPassword);
+    if (!currentValid) {
+      throw new BadRequestException('Current password is incorrect');
+    }
+
+    const policyError = passwordPolicyError(newPassword);
+    if (policyError) throw new BadRequestException(policyError);
+
+    const { error } = await this.supabase.auth.admin.updateUserById(user.authId, {
+      password: newPassword,
+    });
+    if (error) {
+      throw new BadRequestException(error.message || 'Could not update the password');
+    }
+
+    return { success: true };
+  }
+
   // MED-06: verifies a Cloudflare Turnstile response token server-side via
   // Cloudflare's siteverify API. Never trust a client-side "I solved it"
   // claim - the frontend widget only produces a token, this is what
@@ -138,6 +164,11 @@ export class AuthService {
       }
     }
 
+    // LOW-02: same policy as self-service password change - see
+    // passwordPolicyError at the bottom of this file.
+    const policyError = passwordPolicyError(password);
+    if (policyError) throw new BadRequestException(policyError);
+
     const existingTenant = await this.prisma.tenant.findUnique({
       where: { subdomain },
     });
@@ -187,4 +218,16 @@ export class AuthService {
       userId: user.id,
     };
   }
+}
+
+// LOW-02: shared by registration and self-service password change so the
+// two paths can't drift - min 8 chars (registration's existing floor) plus
+// at least one letter and one number. Deliberately not requiring a symbol
+// too - a cashier's password shouldn't need to clear a bar stricter than
+// most banking apps for a till login.
+export function passwordPolicyError(password: string): string | null {
+  if (password.length < 8) return 'Password must be at least 8 characters';
+  if (!/[a-zA-Z]/.test(password)) return 'Password must include at least one letter';
+  if (!/[0-9]/.test(password)) return 'Password must include at least one number';
+  return null;
 }

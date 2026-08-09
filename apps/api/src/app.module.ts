@@ -29,6 +29,7 @@ import { FiscalPeriodsModule } from './fiscal-periods/fiscal-periods.module';
 import { BankReconciliationModule } from './bank-reconciliation/bank-reconciliation.module';
 import { BudgetsModule } from './budgets/budgets.module';
 import { RecurringTransactionsModule } from './recurring-transactions/recurring-transactions.module';
+import { AuditLogModule } from './audit-log/audit-log.module';
 
 @Module({
   imports: [
@@ -72,6 +73,7 @@ import { RecurringTransactionsModule } from './recurring-transactions/recurring-
     BankReconciliationModule,
     BudgetsModule,
     RecurringTransactionsModule,
+    AuditLogModule,
   ],
   providers: [
     {

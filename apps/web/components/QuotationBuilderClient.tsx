@@ -13,6 +13,7 @@ import {
   ArrowRight,
   CheckCircle2,
   ShoppingCart,
+  Printer,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -489,7 +490,50 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
                 {new Date(quotation.createdAt).toLocaleString()}
               </p>
             </div>
-            <span className={STATUS_BADGE[quotation.status]}>{quotation.status}</span>
+            <div className="flex items-center gap-2">
+              <button onClick={() => window.print()} className="btn-secondary py-1.5 text-sm">
+                <Printer className="h-4 w-4" />
+                Print
+              </button>
+              <span className={STATUS_BADGE[quotation.status]}>{quotation.status}</span>
+            </div>
+          </div>
+
+          {/* UI-CRIT-04: print-only, see globals.css's .printable-doc rule. */}
+          <div className="printable-doc" style={{ display: "none" }}>
+            <p className="doc-title">Quotation</p>
+            <p className="doc-subtitle">
+              {new Date(quotation.createdAt).toLocaleDateString()} · {quotation.status}
+            </p>
+            <div className="doc-meta">
+              <span>Customer: {quotation.customer?.name ?? "Walk-in"}</span>
+              <span>Branch: {selectedBranch?.name ?? "—"}</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Qty</th>
+                  <th>Unit price</th>
+                  <th>Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {quotation.items.map((it) => (
+                  <tr key={it.id}>
+                    <td>{it.product?.name ?? "Unknown product"}</td>
+                    <td>{it.quantity}</td>
+                    <td>{formatCurrency(it.unitPrice)}</td>
+                    <td>{formatCurrency(it.subtotal)}</td>
+                  </tr>
+                ))}
+                <tr className="doc-total-row">
+                  <td colSpan={3}>Total</td>
+                  <td>{formatCurrency(quotation.totalAmount)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p className="doc-footer">This is a quotation, not an invoice - prices are not guaranteed until converted to a sale.</p>
           </div>
 
           <div className="rounded-lg border border-zinc-100">

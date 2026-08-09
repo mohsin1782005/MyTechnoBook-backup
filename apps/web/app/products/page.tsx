@@ -20,6 +20,7 @@ import { formatMarginPct } from "@/lib/margin";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import InlineEditableNumber from "@/components/InlineEditableNumber";
 
 export default function ProductCatalogPage() {
   const session = useRequireSession();
@@ -124,6 +125,16 @@ export default function ProductCatalogPage() {
       else next.add(id);
       return next;
     });
+  }
+
+  // UI-HIGH-05: updates the row in place rather than a full refetch - a
+  // PATCH that only changed one field doesn't need to re-run the search.
+  async function handleInlinePriceSave(productId: string, unitPrice: number) {
+    const updated = await apiFetch<Product>(`/products/${productId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ unitPrice }),
+    });
+    setProducts((prev) => prev.map((p) => (p.id === productId ? updated : p)));
   }
 
   // Every row's id is compared individually (not just a size check) so a stale
@@ -323,7 +334,16 @@ export default function ProductCatalogPage() {
                   <td className="px-4 py-3 text-muted-text">{product.sku || "—"}</td>
                   <td className="px-4 py-3 text-muted-text">{product.barcode || "—"}</td>
                   <td className="px-4 py-3 text-dark-text">
-                    {formatCurrency(product.unitPrice)}
+                    {canManage ? (
+                      <InlineEditableNumber
+                        value={Number(product.unitPrice)}
+                        formatDisplay={(n) => formatCurrency(n)}
+                        onSave={(n) => handleInlinePriceSave(product.id, n)}
+                        label={`unit price for ${product.name}`}
+                      />
+                    ) : (
+                      formatCurrency(product.unitPrice)
+                    )}
                   </td>
                   <td className="px-4 py-3 text-muted-text">
                     {formatMarginPct(product.unitPrice, product.costPrice)}

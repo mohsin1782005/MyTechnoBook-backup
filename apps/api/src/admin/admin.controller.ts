@@ -23,14 +23,17 @@ export class AdminController {
     return this.adminService.getTenantById(id);
   }
 
+  // LOW-01: previously hardcoded the literal string 'superadmin' here instead of the
+  // real actor - harmless while nothing read approvedBy, but the audit log needs the
+  // real user id to be a real audit trail rather than a placeholder.
   @Patch('tenants/:id/approve')
-  async approveTenant(@Param('id') id: string) {
-    return this.adminService.approveTenant(id, 'superadmin');
+  async approveTenant(@Request() req: any, @Param('id') id: string) {
+    return this.adminService.approveTenant(id, req.user.id);
   }
 
   @Patch('tenants/:id/suspend')
-  async suspendTenant(@Param('id') id: string) {
-    return this.adminService.suspendTenant(id);
+  async suspendTenant(@Request() req: any, @Param('id') id: string) {
+    return this.adminService.suspendTenant(id, req.user.id);
   }
 
   // A business's own currency, same ownership pattern as branches/tills below: an

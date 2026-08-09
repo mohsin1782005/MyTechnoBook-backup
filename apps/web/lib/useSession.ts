@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getSession, type StoredSession } from "./auth";
+import { clearSession, getSession, type StoredSession } from "./auth";
+
+// LOW-03: idle session timeout, role-aware - a cashier's till is more likely
+// to sit unattended at a public counter than an admin's own desk.
+const IDLE_TIMEOUT_MS = {
+  CASHIER: 30 * 60 * 1000,
+  DEFAULT: 60 * 60 * 1000,
+} as const;
+const ACTIVITY_EVENTS = ["mousemove", "keydown", "mousedown", "touchstart", "scroll"] as const;
 
 type SessionState =
   | { status: "loading" }
@@ -35,6 +43,37 @@ export function useRequireSession(): StoredSession | null {
       router.replace("/login");
     }
   }, [router]);
+
+  // LOW-03: applies everywhere this hook is used - every authenticated
+  // screen in the app, POS included, since this is the one hook they all
+  // already call. A plain timeout (not re-derived from a stored timestamp)
+  // is enough here: it only needs to survive activity on the current tab,
+  // not a page reload - closing/reopening the tab re-running this effect
+  // and getting a fresh timeout is an acceptable, safe default (errs toward
+  // staying logged in across a reload, not toward a surprise logout).
+  const role = state.status === "authenticated" ? state.session.user.role : null;
+  useEffect(() => {
+    if (!role) return;
+    const timeoutMs = role === "CASHIER" ? IDLE_TIMEOUT_MS.CASHIER : IDLE_TIMEOUT_MS.DEFAULT;
+    let timer: ReturnType<typeof setTimeout>;
+
+    function handleIdleTimeout() {
+      clearSession();
+      router.replace("/login");
+    }
+
+    function resetTimer() {
+      clearTimeout(timer);
+      timer = setTimeout(handleIdleTimeout, timeoutMs);
+    }
+
+    resetTimer();
+    ACTIVITY_EVENTS.forEach((event) => window.addEventListener(event, resetTimer, { passive: true }));
+    return () => {
+      clearTimeout(timer);
+      ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, resetTimer));
+    };
+  }, [role, router]);
 
   return state.status === "authenticated" ? state.session : null;
 }

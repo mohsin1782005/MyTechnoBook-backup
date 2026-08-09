@@ -10,6 +10,7 @@ import { CustomersService } from '../customers/customers.service';
 import { LoyaltyService } from '../loyalty/loyalty.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { AuthService } from '../auth/auth.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
@@ -34,6 +35,7 @@ export class OrdersService {
     private loyaltyService: LoyaltyService,
     private giftCardsService: GiftCardsService,
     private authService: AuthService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createOrder(
@@ -489,7 +491,20 @@ export class OrdersService {
           voidReason: reason,
         },
       });
-    }, TRANSACTION_OPTIONS);
+    }, TRANSACTION_OPTIONS).then(async (voidedOrder) => {
+      // LOW-01: logged after the transaction commits, not inside it - this is a
+      // best-effort side record of the outcome, not part of the atomic void itself.
+      await this.auditLogService.log({
+        tenantId,
+        userId: performedBy,
+        action: 'ORDER_VOIDED',
+        tableName: 'orders',
+        recordId: order.id,
+        oldData: { status: order.status },
+        newData: { status: 'VOIDED', reason: reason ?? null },
+      });
+      return voidedOrder;
+    });
   }
 
   // UI-HIGH-01: was hard-capped at the most recent 50 orders with no way to

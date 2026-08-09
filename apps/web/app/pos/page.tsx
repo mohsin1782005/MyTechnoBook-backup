@@ -24,12 +24,16 @@ import {
   LogOut,
   Boxes,
   Printer,
+  PauseCircle,
+  FolderOpen,
+  Keyboard,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { clearSession, dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
 import { isFeatureEnabled } from "@/lib/features";
+import { getParkedSales, parkSale, removeParkedSale, type ParkedSale } from "@/lib/parkedSales";
 import type {
   Branch,
   Customer,
@@ -45,6 +49,7 @@ import type {
 import Spinner from "@/components/Spinner";
 import LiveClock from "@/components/LiveClock";
 import AppBrand from "@/components/AppBrand";
+import Modal from "@/components/Modal";
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -128,10 +133,26 @@ export default function PosCheckoutPage() {
   // whatever's focused, followed by Enter. Keep this ref so focus can be
   // returned here after any cart interaction steals it.
   const productSearchRef = useRef<HTMLInputElement>(null);
+  // F8 shortcut target - see the keyboard-shortcut effect below.
+  const paymentSelectRef = useRef<HTMLSelectElement>(null);
 
   // --- Cart ---
   const [cart, setCart] = useState<CartLine[]>([]);
   const [flashProductId, setFlashProductId] = useState<string | null>(null);
+
+  // UI-HIGH-03: keyboard shortcuts. selectedResultIndex drives arrow-key
+  // navigation over the search results (Enter adds the highlighted one,
+  // same as the existing single-match auto-add).
+  const [selectedResultIndex, setSelectedResultIndex] = useState(-1);
+
+  // UI-MED-08: park/hold sale. Loaded lazily in an effect (not a useState
+  // initializer) for the same hydration reason lib/useSession.ts documents -
+  // localStorage isn't available during server render.
+  const [parkedSales, setParkedSales] = useState<ParkedSale[]>([]);
+  const [isParkedListOpen, setIsParkedListOpen] = useState(false);
+  useEffect(() => {
+    setParkedSales(getParkedSales());
+  }, []);
 
   // --- Payment ---
   const [paymentMethod, setPaymentMethod] = useState<PaymentSelection>("CASH");
@@ -395,6 +416,30 @@ export default function PosCheckoutPage() {
     setResults([]);
   }
 
+  // UI-MED-08: saves the active cart client-side and clears the till for the
+  // next customer - a real till has to keep moving even when one shopper
+  // needs to step away or a payment needs verifying.
+  function handleParkSale() {
+    if (cart.length === 0) return;
+    const entry = parkSale({
+      label: selectedCustomer?.name ?? `Walk-in · ${cart.length} item${cart.length === 1 ? "" : "s"}`,
+      cart: cart.map((line) => ({ product: line.product, quantity: line.quantity })),
+      customer: selectedCustomer,
+      paymentMethod,
+    });
+    setParkedSales((prev) => [...prev, entry]);
+    resetForNextSale();
+  }
+
+  function handleRetrieveParkedSale(parked: ParkedSale) {
+    setCart(parked.cart);
+    setSelectedCustomer(parked.customer);
+    setPaymentMethod(parked.paymentMethod as PaymentSelection);
+    removeParkedSale(parked.id);
+    setParkedSales((prev) => prev.filter((s) => s.id !== parked.id));
+    setIsParkedListOpen(false);
+  }
+
   async function handleCompleteSale() {
     setSubmitError(null);
 
@@ -491,6 +536,66 @@ export default function PosCheckoutPage() {
     }
   }
 
+  // UI-HIGH-03: POS keyboard shortcuts. F-keys and Escape fire regardless of
+  // focus (a cashier mid-scan shouldn't have to click away first); +/- and
+  // arrow-key result navigation are guarded to skip while actually typing in
+  // a text input, so they don't fight normal keyboard use in the search box
+  // or a quantity field. +/- adjusts the most recently touched cart line
+  // (the last one in the array) rather than a separately-tracked "selected
+  // row" - simpler, and matches "I just added it, now fix the quantity."
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement;
+      const isTyping = target.tagName === "INPUT" || target.tagName === "TEXTAREA";
+
+      if (e.key === "F2") {
+        e.preventDefault();
+        productSearchRef.current?.focus();
+        return;
+      }
+      if (e.key === "F12") {
+        e.preventDefault();
+        if (!isSubmitting && cart.length > 0) handleCompleteSale();
+        return;
+      }
+      if (e.key === "F8") {
+        e.preventDefault();
+        paymentSelectRef.current?.focus();
+        return;
+      }
+      if (e.key === "Escape") {
+        if (isParkedListOpen) {
+          setIsParkedListOpen(false);
+        } else if (!isTyping && cart.length > 0) {
+          setCart([]);
+        }
+        return;
+      }
+
+      if (target === productSearchRef.current && results.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setSelectedResultIndex((i) => Math.min(i + 1, results.length - 1));
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setSelectedResultIndex((i) => Math.max(i - 1, 0));
+          return;
+        }
+      }
+
+      if (!isTyping && cart.length > 0 && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_")) {
+        e.preventDefault();
+        const lastProductId = cart[cart.length - 1].product.id;
+        updateQuantity(lastProductId, e.key === "+" || e.key === "=" ? 1 : -1);
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [cart, results, isSubmitting, isParkedListOpen]);
+
   if (!session) return null;
 
   if (receipt) {
@@ -544,6 +649,23 @@ export default function PosCheckoutPage() {
               </option>
             ))}
           </select>
+          {/* UI-MED-08: park/hold sale - client-only, see lib/parkedSales.ts. */}
+          <button
+            onClick={handleParkSale}
+            disabled={cart.length === 0}
+            className="btn-secondary py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <PauseCircle className="h-4 w-4" />
+            Park sale
+          </button>
+          <button
+            onClick={() => setIsParkedListOpen(true)}
+            disabled={parkedSales.length === 0}
+            className="btn-secondary py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <FolderOpen className="h-4 w-4" />
+            Parked ({parkedSales.length})
+          </button>
           <Link href="/orders" className="btn-secondary py-1.5 text-sm">
             <ReceiptIcon className="h-4 w-4" />
             Order history
@@ -573,6 +695,22 @@ export default function PosCheckoutPage() {
               Gift Cards
             </Link>
           )}
+          {/* UI-HIGH-03: on-screen shortcut legend, so the shortcuts are
+              discoverable rather than only documented in code. */}
+          <span
+            title={
+              "F2  Focus product search\n" +
+              "Enter  Add highlighted / single-match result\n" +
+              "↑ / ↓  Move through search results\n" +
+              "F8  Focus payment method\n" +
+              "F12  Complete sale\n" +
+              "Esc  Clear cart\n" +
+              "+ / -  Adjust qty of the last item added"
+            }
+            className="flex h-8 w-8 shrink-0 cursor-help items-center justify-center rounded-md text-muted-text transition-colors duration-150 hover:bg-light-grey hover:text-teal"
+          >
+            <Keyboard className="h-4 w-4" />
+          </span>
           {(session.user.role === "ADMIN" || session.user.role === "MANAGER") && (
             <button
               onClick={() => router.push(dashboardPathForRole(session.user.role))}
@@ -618,18 +756,30 @@ export default function PosCheckoutPage() {
                 autoFocus
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setSelectedResultIndex(-1);
+                }}
                 onKeyDown={(e) => {
                   // Keyboard-wedge barcode scanners send Enter after the
-                  // scanned code types in. On a single exact match, add it
-                  // straight to the cart instead of making the cashier click.
-                  if (e.key === "Enter" && results.length === 1) {
-                    e.preventDefault();
-                    addToCart(results[0]);
-                    setSearch("");
+                  // scanned code types in - on a single exact match, add it
+                  // straight to the cart. UI-HIGH-03: Up/Down (handled by the
+                  // window-level shortcut effect) highlights a result first,
+                  // in which case Enter adds *that* one instead.
+                  if (e.key === "Enter") {
+                    if (selectedResultIndex >= 0 && results[selectedResultIndex]) {
+                      e.preventDefault();
+                      addToCart(results[selectedResultIndex]);
+                      setSearch("");
+                      setSelectedResultIndex(-1);
+                    } else if (results.length === 1) {
+                      e.preventDefault();
+                      addToCart(results[0]);
+                      setSearch("");
+                    }
                   }
                 }}
-                placeholder="Search products by name..."
+                placeholder="Search products by name... (F2)"
                 className="input w-full py-2.5 pl-10 text-base"
               />
             </div>
@@ -657,7 +807,9 @@ export default function PosCheckoutPage() {
                     onClick={() => addToCart(product)}
                     className={`flex w-full items-center justify-between border-t border-zinc-100 px-4 py-3 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
                       index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
-                    } ${flashProductId === product.id ? "bg-success-bg" : ""}`}
+                    } ${flashProductId === product.id ? "bg-success-bg" : ""} ${
+                      selectedResultIndex === index ? "ring-2 ring-inset ring-teal" : ""
+                    }`}
                   >
                     <div>
                       <p className="text-base font-medium text-dark-text">{product.name}</p>
@@ -881,8 +1033,9 @@ export default function PosCheckoutPage() {
               )}
 
               <label className="flex flex-col gap-1">
-                <span className="text-sm font-medium text-dark-text">Payment method</span>
+                <span className="text-sm font-medium text-dark-text">Payment method (F8)</span>
                 <select
+                  ref={paymentSelectRef}
                   value={paymentMethod}
                   onChange={(e) => setPaymentMethod(e.target.value as PaymentSelection)}
                   className="input py-2 text-base"
@@ -1039,6 +1192,42 @@ export default function PosCheckoutPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {isParkedListOpen && (
+        <Modal title="Parked sales" onClose={() => setIsParkedListOpen(false)}>
+          {parkedSales.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-text">No sales are parked right now.</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {parkedSales
+                .slice()
+                .sort((a, b) => b.createdAt - a.createdAt)
+                .map((parked) => {
+                  const parkedTotal = parked.cart.reduce(
+                    (sum, line) => sum + line.quantity * Number(line.product.unitPrice),
+                    0,
+                  );
+                  return (
+                    <button
+                      key={parked.id}
+                      onClick={() => handleRetrieveParkedSale(parked)}
+                      className="flex items-center justify-between rounded-md border border-zinc-200 px-4 py-3 text-left transition-colors duration-150 hover:border-teal hover:bg-light-grey"
+                    >
+                      <div>
+                        <p className="font-medium text-dark-text">{parked.label}</p>
+                        <p className="text-xs text-muted-text">
+                          {parked.cart.length} item{parked.cart.length === 1 ? "" : "s"} ·{" "}
+                          {new Date(parked.createdAt).toLocaleTimeString()}
+                        </p>
+                      </div>
+                      <span className="font-semibold text-navy">{formatCurrency(parkedTotal)}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+        </Modal>
       )}
     </div>
   );

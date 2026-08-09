@@ -18,6 +18,7 @@ import type { Customer, PaginatedCustomers } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import InlineEditableNumber from "@/components/InlineEditableNumber";
 
 export default function CustomersListPage() {
   const session = useRequireSession();
@@ -68,6 +69,15 @@ export default function CustomersListPage() {
     } finally {
       if (requestId === requestIdRef.current) setIsLoading(false);
     }
+  }
+
+  // UI-HIGH-05: updates the row in place rather than a full refetch.
+  async function handleInlineCreditLimitSave(customerId: string, creditLimit: number) {
+    const updated = await apiFetch<Customer>(`/customers/${customerId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ creditLimit }),
+    });
+    setCustomers((prev) => prev.map((c) => (c.id === customerId ? updated : c)));
   }
 
   // Initial load, and reload whenever the page changes (Prev/Next).
@@ -187,7 +197,18 @@ export default function CustomersListPage() {
                   <td className="px-4 py-3 text-muted-text">{c.phone || "—"}</td>
                   <td className="px-4 py-3 text-muted-text">{c.idNumber || "—"}</td>
                   <td className="px-4 py-3 text-right text-dark-text">
-                    {formatCurrency(c.creditLimit)}
+                    {canCreate ? (
+                      <div className="flex justify-end">
+                        <InlineEditableNumber
+                          value={Number(c.creditLimit)}
+                          formatDisplay={(n) => formatCurrency(n)}
+                          onSave={(n) => handleInlineCreditLimitSave(c.id, n)}
+                          label={`credit limit for ${c.name}`}
+                        />
+                      </div>
+                    ) : (
+                      formatCurrency(c.creditLimit)
+                    )}
                   </td>
                 </tr>
               ))}

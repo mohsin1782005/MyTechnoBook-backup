@@ -13,11 +13,13 @@ import {
   Minus,
   Pencil,
   Wrench,
+  Printer,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import { isFeatureEnabled } from "@/lib/features";
+import { recordRecentlyViewed } from "@/lib/recentlyViewed";
 import type {
   CustomerDetail,
   CustomerLedgerEntry,
@@ -53,7 +55,14 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
 
   async function loadCustomer() {
     try {
-      setCustomer(await apiFetch<CustomerDetail>(`/customers/${customerId}`));
+      const data = await apiFetch<CustomerDetail>(`/customers/${customerId}`);
+      setCustomer(data);
+      recordRecentlyViewed({
+        type: "customer",
+        id: data.id,
+        label: data.name,
+        href: `/customers/${data.id}`,
+      });
       setLoadError(null);
     } catch {
       setLoadError("Could not load this customer.");
@@ -204,6 +213,7 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
       {tab === "ledger" && (
         <LedgerTab
           customerId={customerId}
+          customerName={customer?.name ?? "Customer"}
           creditLimit={creditLimit}
           canEditCreditLimit={session.user.role === "ADMIN" || session.user.role === "MANAGER"}
           canCorrect={session.user.role === "ADMIN" || session.user.role === "MANAGER"}
@@ -279,6 +289,7 @@ function TabButton({
 
 function LedgerTab({
   customerId,
+  customerName,
   creditLimit,
   canEditCreditLimit,
   canCorrect,
@@ -287,6 +298,7 @@ function LedgerTab({
   onChanged,
 }: {
   customerId: string;
+  customerName: string;
   creditLimit: number;
   canEditCreditLimit: boolean;
   canCorrect: boolean;
@@ -422,6 +434,45 @@ function LedgerTab({
             Add correction
           </button>
         )}
+        {/* UI-CRIT-04: print-only, see globals.css's .printable-doc rule. */}
+        <button onClick={() => window.print()} className="btn-secondary ml-auto">
+          <Printer className="h-4 w-4" />
+          Print statement
+        </button>
+      </div>
+
+      <div className="printable-doc" style={{ display: "none" }}>
+        <p className="doc-title">Customer Statement</p>
+        <p className="doc-subtitle">
+          {customerName} · as of {new Date().toLocaleDateString()}
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Direction</th>
+              <th>Note</th>
+              <th>Amount</th>
+              <th>Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => (
+              <tr key={entry.id}>
+                <td>{new Date(entry.createdAt).toLocaleDateString()}</td>
+                <td>{entry.direction}</td>
+                <td>{entry.note ?? "—"}</td>
+                <td>{formatCurrency(entry.amount)}</td>
+                <td>{formatCurrency(entry.runningBalance)}</td>
+              </tr>
+            ))}
+            <tr className="doc-total-row">
+              <td colSpan={4}>Current balance</td>
+              <td>{formatCurrency(entries[0]?.runningBalance ?? 0)}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p className="doc-footer">Credit limit: {formatCurrency(creditLimit)}</p>
       </div>
 
       {mode === "creditLimit" && (

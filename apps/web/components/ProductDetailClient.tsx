@@ -18,6 +18,7 @@ import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
 import { formatMarginPct } from "@/lib/margin";
+import { recordRecentlyViewed } from "@/lib/recentlyViewed";
 
 export default function ProductDetailClient({ productId }: { productId: string }) {
   const session = useRequireSession();
@@ -63,6 +64,12 @@ export default function ProductDetailClient({ productId }: { productId: string }
           unitPrice: String(productData.unitPrice),
           costPrice: String(productData.costPrice ?? "0"),
           category: productData.category ?? "",
+        });
+        recordRecentlyViewed({
+          type: "product",
+          id: productData.id,
+          label: productData.name,
+          href: `/products/${productData.id}`,
         });
         setUnits(unitsData);
         setBatches(batchesData);

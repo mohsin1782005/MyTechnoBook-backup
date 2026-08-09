@@ -1,4 +1,4 @@
-import { Controller, Post, Body } from '@nestjs/common';
+import { Controller, Post, Body, Request } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   IsEmail,
@@ -10,6 +10,17 @@ import {
 } from 'class-validator';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
+
+// UI-MED-09: self-service password change.
+class ChangePasswordDto {
+  @IsString()
+  @MinLength(1)
+  currentPassword!: string;
+
+  @IsString()
+  @MinLength(8)
+  newPassword!: string;
+}
 
 // MED-01: these two endpoints are the highest-risk inputs in the app (public,
 // unauthenticated, directly touch Supabase Auth) so they get real DTO
@@ -85,5 +96,12 @@ export class AuthController {
       dto.currency,
       dto.captchaToken,
     );
+  }
+
+  // Not @Public() - this is a self-service action for the already-logged-in
+  // caller, using their own JWT's id, never a client-supplied one.
+  @Post('change-password')
+  async changePassword(@Request() req: any, @Body() dto: ChangePasswordDto) {
+    return this.authService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);
   }
 }

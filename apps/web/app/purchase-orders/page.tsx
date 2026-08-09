@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   ArrowLeft,
   Trash2,
+  Printer,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -76,6 +77,14 @@ export default function PurchaseOrdersPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+  // UI-CRIT-04: one shared printable-doc block rather than one hidden block
+  // per row - the target just swaps before window.print() fires.
+  const [printTarget, setPrintTarget] = useState<PurchaseOrderWithItems | null>(null);
+  function handlePrintPO(po: PurchaseOrderWithItems) {
+    setPrintTarget(po);
+    setTimeout(() => window.print(), 50);
+  }
 
   const isPinned = Boolean(session?.user.branchId);
   const canChooseBranch = !isPinned;
@@ -296,6 +305,16 @@ export default function PurchaseOrdersPage() {
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlePrintPO(po);
+                              }}
+                              className="btn-secondary !px-2 !py-1 text-xs"
+                            >
+                              <Printer className="h-3.5 w-3.5" />
+                              Print
+                            </button>
                             {po.status === "DRAFT" && (
                               <>
                                 <button
@@ -400,6 +419,44 @@ export default function PurchaseOrdersPage() {
               await load();
             }}
           />
+        )}
+
+        {/* UI-CRIT-04: print-only, see globals.css's .printable-doc rule. */}
+        {printTarget && (
+          <div className="printable-doc" style={{ display: "none" }}>
+            <p className="doc-title">Purchase Order</p>
+            <p className="doc-subtitle">
+              {new Date(printTarget.createdAt).toLocaleDateString()} · {printTarget.status}
+            </p>
+            <div className="doc-meta">
+              <span>Supplier: {printTarget.supplier?.name ?? "Unknown supplier"}</span>
+              <span>Branch: {printTarget.branch?.name ?? "—"}</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Qty</th>
+                  <th>Unit cost</th>
+                  <th>Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {printTarget.items.map((it) => (
+                  <tr key={it.id}>
+                    <td>{it.product?.name ?? "Unknown product"}</td>
+                    <td>{it.quantity}</td>
+                    <td>{formatCurrency(it.unitCost)}</td>
+                    <td>{formatCurrency(it.subtotal)}</td>
+                  </tr>
+                ))}
+                <tr className="doc-total-row">
+                  <td colSpan={3}>Total</td>
+                  <td>{formatCurrency(printTarget.totalAmount)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </DashboardLayout>

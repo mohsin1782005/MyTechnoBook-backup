@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   ShoppingCart,
+  User,
   Users,
   Truck,
   ArrowLeftRight,
@@ -23,8 +24,11 @@ import {
   LogOut,
   Store,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Calculator,
   Landmark,
+  History,
 } from "lucide-react";
 import { clearSession, dashboardPathForRole, roleLabel, type StoredSession } from "@/lib/auth";
 import { isFeatureEnabled } from "@/lib/features";
@@ -52,6 +56,21 @@ export default function Sidebar({ session }: { session: StoredSession }) {
   const router = useRouter();
   const { role } = session.user;
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
+  // UI-HIGH-04: icon-only collapse, persisted across sessions. Starts false
+  // on both server and client render (same hydration-safety reasoning as
+  // lib/useSession.ts) and is corrected from localStorage in an effect.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    if (localStorage.getItem("yourpos_sidebar_collapsed") === "true") setCollapsed(true);
+  }, []);
+  function toggleCollapsed() {
+    setCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("yourpos_sidebar_collapsed", String(next));
+      return next;
+    });
+  }
 
   function toggleGroup(label: string) {
     setCollapsedGroups((prev) => ({ ...prev, [label]: !prev[label] }));
@@ -138,7 +157,10 @@ export default function Sidebar({ session }: { session: StoredSession }) {
 
   const bottomLinks: NavLink[] =
     role === "SUPER_ADMIN"
-      ? [{ href: "/super-admin", label: "All Businesses", icon: ShieldCheck }]
+      ? [
+          { href: "/super-admin", label: "All Businesses", icon: ShieldCheck },
+          { href: "/audit-log", label: "Audit Log", icon: History },
+        ]
       : [
           { href: "/transfers", label: "Stock Transfers", icon: ArrowLeftRight },
           { href: "/customers", label: "Customers", icon: Users },
@@ -155,27 +177,48 @@ export default function Sidebar({ session }: { session: StoredSession }) {
           // fiscal periods, bank reconciliation, budgets, recurring transactions), not a
           // daily workflow even managers need.
           ...(role === "ADMIN"
-            ? [{ href: "/financial-tools", label: "Financial Tools", icon: Landmark }]
+            ? [
+                { href: "/financial-tools", label: "Financial Tools", icon: Landmark },
+                { href: "/audit-log", label: "Audit Log", icon: History },
+              ]
             : []),
         ];
 
   return (
-    <nav className="flex h-full w-56 shrink-0 flex-col border-r border-zinc-200 bg-white">
-      <div className="flex items-center gap-2 border-b border-zinc-100 px-4 py-4">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-navy">
+    <nav
+      className={`flex h-full shrink-0 flex-col border-r border-zinc-200 bg-white transition-[width] duration-150 ${
+        collapsed ? "w-16" : "w-56"
+      }`}
+    >
+      <div
+        className={`flex items-center gap-2 border-b border-zinc-100 px-4 py-4 ${collapsed ? "justify-center px-2" : ""}`}
+      >
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-navy">
           <Store className="h-4 w-4 text-white" />
         </span>
-        <span className="text-sm font-semibold text-navy">YourPOS</span>
+        {!collapsed && <span className="text-sm font-semibold text-navy">YourPOS</span>}
       </div>
 
       <div className="flex flex-1 flex-col gap-1 overflow-y-auto px-2 py-3">
         {topLinks.map((link) => (
-          <SidebarLink key={link.href} link={link} active={isActive(link.href)} />
+          <SidebarLink key={link.href} link={link} active={isActive(link.href)} collapsed={collapsed} />
         ))}
 
         {groups.map((group) => {
-          const collapsed = collapsedGroups[group.label];
+          const groupCollapsed = collapsedGroups[group.label];
           const groupActive = group.links.some((l) => isActive(l.href));
+          // Icon-only mode has no room for a group header - flatten straight to
+          // the links themselves (each still gets its own icon + tooltip) rather
+          // than a flyout submenu.
+          if (collapsed) {
+            return (
+              <div key={group.label} className="flex flex-col gap-1">
+                {group.links.map((link) => (
+                  <SidebarLink key={link.href} link={link} active={isActive(link.href)} collapsed />
+                ))}
+              </div>
+            );
+          }
           return (
             <div key={group.label} className="flex flex-col">
               <button
@@ -188,10 +231,10 @@ export default function Sidebar({ session }: { session: StoredSession }) {
                 <group.icon className="h-4 w-4" />
                 <span className="flex-1 text-left">{group.label}</span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 transition-transform duration-150 ${collapsed ? "-rotate-90" : ""}`}
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${groupCollapsed ? "-rotate-90" : ""}`}
                 />
               </button>
-              {!collapsed && (
+              {!groupCollapsed && (
                 <div className="ml-4 flex flex-col gap-0.5 border-l border-zinc-100 pl-2">
                   {group.links.map((link) => (
                     <SidebarLink key={link.href} link={link} active={isActive(link.href)} compact />
@@ -203,21 +246,51 @@ export default function Sidebar({ session }: { session: StoredSession }) {
         })}
 
         {bottomLinks.map((link) => (
-          <SidebarLink key={link.href} link={link} active={isActive(link.href)} />
+          <SidebarLink key={link.href} link={link} active={isActive(link.href)} collapsed={collapsed} />
         ))}
       </div>
 
       <div className="border-t border-zinc-100 p-2">
-        <div className="px-3 py-1.5">
-          <p className="truncate text-sm font-medium text-dark-text">{session.user.name}</p>
-          <p className="truncate text-xs text-muted-text">{roleLabel(session.user.role)}</p>
-        </div>
+        {/* UI-MED-09: the whole block is a link to /profile - no separate
+            "Profile" nav entry needed, this is exactly where a user looks
+            for "who am I signed in as" already. */}
+        <Link
+          href="/profile"
+          title={collapsed ? "Your profile" : undefined}
+          className={`block rounded-md px-3 py-1.5 transition-colors duration-150 hover:bg-light-grey ${
+            collapsed ? "flex justify-center px-2" : ""
+          } ${isActive("/profile") ? "bg-teal/10" : ""}`}
+        >
+          {collapsed ? (
+            <User className={`h-4 w-4 ${isActive("/profile") ? "text-teal" : "text-muted-text"}`} />
+          ) : (
+            <>
+              <p className={`truncate text-sm font-medium ${isActive("/profile") ? "text-teal" : "text-dark-text"}`}>
+                {session.user.name}
+              </p>
+              <p className="truncate text-xs text-muted-text">{roleLabel(session.user.role)}</p>
+            </>
+          )}
+        </Link>
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-text transition-colors duration-150 hover:bg-error-bg hover:text-error"
+          title={collapsed ? "Log out" : undefined}
+          className={`flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-text transition-colors duration-150 hover:bg-error-bg hover:text-error ${
+            collapsed ? "justify-center" : ""
+          }`}
         >
-          <LogOut className="h-4 w-4" />
-          Log out
+          <LogOut className="h-4 w-4 shrink-0" />
+          {!collapsed && "Log out"}
+        </button>
+        <button
+          onClick={toggleCollapsed}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className={`mt-1 flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-text transition-colors duration-150 hover:bg-light-grey hover:text-navy ${
+            collapsed ? "justify-center" : ""
+          }`}
+        >
+          {collapsed ? <ChevronRight className="h-4 w-4 shrink-0" /> : <ChevronLeft className="h-4 w-4 shrink-0" />}
+          {!collapsed && "Collapse"}
         </button>
       </div>
     </nav>
@@ -228,24 +301,27 @@ function SidebarLink({
   link,
   active,
   compact = false,
+  collapsed = false,
 }: {
   link: NavLink;
   active: boolean;
   compact?: boolean;
+  collapsed?: boolean;
 }) {
   return (
     <Link
       href={link.href}
+      title={collapsed ? link.label : undefined}
       className={`flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors duration-150 ${
         compact ? "py-1.5" : ""
-      } ${
+      } ${collapsed ? "justify-center px-2" : ""} ${
         active
           ? "bg-teal/10 text-teal"
           : "text-dark-text hover:bg-light-grey hover:text-navy"
       }`}
     >
       <link.icon className="h-4 w-4 shrink-0" />
-      <span className="truncate">{link.label}</span>
+      {!collapsed && <span className="truncate">{link.label}</span>}
     </Link>
   );
 }

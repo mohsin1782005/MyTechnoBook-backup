@@ -95,6 +95,71 @@ body {
     justify-content: space-between;
     gap: 8px;
   }
+  /* UI-CRIT-04: the same visibility-based approach, generalized to any full
+     document print (quotations, POs, returns, customer statements) rather
+     than the receipt's 80mm thermal width - normal page width, serif-free
+     body copy. Every printable-doc page renders exactly one of these two
+     blocks at a time, so a single generalized rule covers all of them. */
+  .printable-doc,
+  .printable-doc * {
+    visibility: visible;
+  }
+  .printable-doc {
+    display: block !important;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-width: 190mm;
+    font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    color: #000;
+    padding: 12mm;
+  }
+  .printable-doc .doc-title {
+    font-size: 20px;
+    font-weight: bold;
+    margin-bottom: 2px;
+  }
+  .printable-doc .doc-subtitle {
+    color: #444;
+    margin-bottom: 12px;
+  }
+  .printable-doc .doc-meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 24px;
+    margin-bottom: 16px;
+    font-size: 12px;
+  }
+  .printable-doc table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 16px;
+  }
+  .printable-doc th,
+  .printable-doc td {
+    border-bottom: 1px solid #ccc;
+    padding: 6px 4px;
+    text-align: left;
+    font-size: 12px;
+  }
+  .printable-doc th {
+    font-weight: bold;
+    border-bottom: 2px solid #000;
+  }
+  .printable-doc .doc-total-row td {
+    border-top: 2px solid #000;
+    border-bottom: none;
+    font-weight: bold;
+  }
+  .printable-doc .doc-footer {
+    margin-top: 24px;
+    font-size: 10px;
+    color: #666;
+    text-align: center;
+  }
+
   #printable-receipt .receipt-total {
     font-weight: bold;
     font-size: 13px;
