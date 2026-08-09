@@ -1,5 +1,5 @@
 import { Worker, Job } from 'bullmq';
-import { PrismaClient, Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import * as fs from 'fs';
 import csv = require('csv-parser');
 import {
@@ -8,8 +8,6 @@ import {
   QUOTA_EXCEEDED_PATTERN,
   QUOTA_EXCEEDED_COOLDOWN_MS,
 } from '../common/redis-connection.constants';
-
-const prisma = new PrismaClient();
 
 // The screen's own documented column name is "price", but "unitPrice" - the actual
 // Prisma/API field name used everywhere else a product's price appears (Add Product's
@@ -21,7 +19,16 @@ function parseRowPrice(row: Record<string, string>): number {
   return parseFloat(raw) || 0;
 }
 
-export function createCsvImportWorker(redisUrl: string) {
+// Bug fix (production "max clients reached in session mode - pool_size: 15"
+// from Supabase): this worker previously did `new PrismaClient()` at module
+// scope, opening a second, independent connection pool alongside the
+// NestJS-DI-managed PrismaService - both against the same pooler URL, both
+// counting against Supabase's hard-capped session-mode pool_size. Since
+// start:prod runs this worker in the same process as the rest of the app
+// (not a separate deployment), it can and now does just reuse the one
+// PrismaService instance main.ts already resolves at bootstrap - no new
+// pool, no DI graph needed here since it's passed in directly.
+export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
   const connection = { url: redisUrl, retryStrategy: boundedRedisRetryStrategy };
 
   const worker = new Worker(

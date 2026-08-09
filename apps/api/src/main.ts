@@ -65,8 +65,10 @@ async function bootstrap() {
     new FeatureGuard(reflector, prisma),
   );
 
-  // Start the CSV import background worker
-  createCsvImportWorker(process.env.REDIS_URL!);
+  // Start the CSV import background worker - reuses the same PrismaService
+  // instance as the rest of the app (see csv-import.worker.ts) rather than
+  // opening a second connection pool.
+  createCsvImportWorker(process.env.REDIS_URL!, prisma);
 
   await app.listen(process.env.PORT ?? 3000);
 }
