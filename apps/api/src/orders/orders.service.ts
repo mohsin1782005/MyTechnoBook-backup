@@ -593,7 +593,12 @@ export class OrdersService {
     const [data, total] = await Promise.all([
       this.prisma.order.findMany({
         where,
-        include: { items: { include: { product: true } } },
+        // "Processed by" (Order History) - just the name, kept minimal.
+        // cashierId is required and users are never hard-deleted (soft
+        // delete via deletedAt - see the Ex-Staff work), so this relation
+        // always resolves, even for a since-deactivated/deleted staff
+        // member.
+        include: { items: { include: { product: true } }, cashier: { select: { name: true } } },
         orderBy: { createdAt: 'desc' },
         skip: (safePage - 1) * safePageSize,
         take: safePageSize,

@@ -467,6 +467,11 @@ export interface Order {
   branchId: string;
   tillId: string;
   cashierId: string;
+  /** "Processed by" (Order History) - just the name, kept minimal. Always
+   *  present (cashierId is required and users are never hard-deleted),
+   *  but only returned by GET /orders, not every endpoint that returns
+   *  an Order - optional so those callers don't need a fake value. */
+  cashier?: { name: string };
   customerId: string | null;
   status: string;
   paymentMethod: RealPaymentMethod;

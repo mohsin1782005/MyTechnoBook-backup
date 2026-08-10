@@ -109,6 +109,20 @@ function collectBranchIds(source: unknown): FoundBranch[] {
   return found;
 }
 
+// POS branch/till accountability: tillId was never in BRANCH_KEYS, so
+// nothing validated that a submitted till actually belongs to the branch
+// the request claims - only the POS dropdown's own scoping (till list
+// filtered to the selected branch) prevented a mismatch, and a direct API
+// call could bypass that entirely. Currently appears in two request
+// bodies: POST /orders and POST /quotations/:id/convert - generic by key
+// name (same pattern as collectBranchIds), not hardcoded per-route, so any
+// future endpoint accepting tillId is covered automatically too.
+function collectTillId(source: unknown): string | undefined {
+  if (!source || typeof source !== 'object') return undefined;
+  const value = (source as Record<string, unknown>).tillId;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 @Injectable()
 export class BranchScopeGuard implements CanActivate {
   constructor(
@@ -179,6 +193,28 @@ export class BranchScopeGuard implements CanActivate {
       throw new ForbiddenException(
         'You can only access data for your own branch',
       );
+    }
+
+    // POS branch/till accountability: same "look it up, verify it belongs
+    // to your branch" shape as assertOwnsTargetRecord below, but for a
+    // tillId named directly in this request rather than an existing
+    // record being written to. A missing/other-tenant's till is left
+    // alone so the endpoint answers with its own error, same philosophy
+    // as everywhere else in this guard.
+    const tillId =
+      collectTillId(request.params) ??
+      collectTillId(request.query) ??
+      collectTillId(request.body);
+    if (tillId) {
+      const till = await this.prisma.till.findFirst({
+        where: { id: tillId, tenantId: user.tenantId },
+        select: { branchId: true },
+      });
+      if (till && till.branchId !== assigned) {
+        throw new ForbiddenException(
+          'You can only use a till belonging to your own branch',
+        );
+      }
     }
 
     if (request.method !== 'GET') {

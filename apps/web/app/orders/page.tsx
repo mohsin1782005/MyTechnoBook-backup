@@ -81,6 +81,13 @@ export default function OrderHistoryPage() {
   // "Void/reversal authority" - the backend rejects this from anyone else too, this
   // just avoids showing a cashier a button that would 403.
   const canVoid = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  // "Processed by" column - same ADMIN/MANAGER-only visibility as canVoid
+  // above, but a separate concept kept as its own const rather than
+  // reusing it, since they could diverge later even though they're
+  // identical today. A Cashier already only ever sees their own branch's
+  // orders (BranchScopeGuard), but this column is about who else at that
+  // branch processed a shared till's sales, not something they need.
+  const canSeeProcessedBy = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
   const [voidTarget, setVoidTarget] = useState<OrderWithItems | null>(null);
   const [voidPassword, setVoidPassword] = useState("");
   const [voidReason, setVoidReason] = useState("");
@@ -291,6 +298,7 @@ export default function OrderHistoryPage() {
               <th className="w-8 px-4 py-3" />
               <th className="px-4 py-3">Order</th>
               <th className="px-4 py-3">Date &amp; time</th>
+              {canSeeProcessedBy && <th className="px-4 py-3">Processed by</th>}
               <th className="px-4 py-3">Payment</th>
               <th className="px-4 py-3">Items</th>
               <th className="px-4 py-3 text-right">Total</th>
@@ -299,14 +307,14 @@ export default function OrderHistoryPage() {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={6} className="px-4 py-8">
+                <td colSpan={canSeeProcessedBy ? 7 : 6} className="px-4 py-8">
                   <Spinner label="Loading orders..." />
                 </td>
               </tr>
             )}
             {!isLoading && !error && orders.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-muted-text">
+                <td colSpan={canSeeProcessedBy ? 7 : 6} className="px-4 py-8 text-center text-muted-text">
                   No sales in this range.
                 </td>
               </tr>
@@ -336,6 +344,9 @@ export default function OrderHistoryPage() {
                       <td className="px-4 py-3 text-muted-text">
                         {new Date(o.createdAt).toLocaleString()}
                       </td>
+                      {canSeeProcessedBy && (
+                        <td className="px-4 py-3 text-muted-text">{o.cashier?.name ?? "—"}</td>
+                      )}
                       <td className="px-4 py-3">
                         <span className="badge-neutral">{o.paymentMethod}</span>{" "}
                         {o.status === "VOIDED" && <span className="badge-error">Voided</span>}
@@ -348,7 +359,7 @@ export default function OrderHistoryPage() {
                     {isOpen && (
                       <tr className="border-t border-zinc-100 bg-light-grey/40">
                         <td />
-                        <td colSpan={5} className="px-4 py-3">
+                        <td colSpan={canSeeProcessedBy ? 6 : 5} className="px-4 py-3">
                           <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-text">
                             Line items
                           </p>
