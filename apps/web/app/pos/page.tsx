@@ -1421,6 +1421,21 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
     window.print();
   }
 
+  // Section 1.5: Enter resets straight to a fresh POS screen for the next
+  // transaction - no text input exists on this screen to conflict with, so
+  // it fires unconditionally, same as the other POS shortcuts that work
+  // regardless of focus.
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onNewSale();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onNewSale]);
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center gap-6 px-4 py-12">
       <div className="flex h-20 w-20 items-center justify-center rounded-full bg-success-bg">
