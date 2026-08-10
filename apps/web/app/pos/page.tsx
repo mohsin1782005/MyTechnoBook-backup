@@ -639,10 +639,6 @@ export default function PosCheckoutPage() {
 
   if (!session) return null;
 
-  if (receipt) {
-    return <ReceiptView receipt={receipt} onNewSale={() => setReceipt(null)} />;
-  }
-
   return (
     <div className="mx-auto flex h-screen w-full max-w-7xl flex-col overflow-hidden px-4 py-3">
       {/* Slim header - fixed height, never competes with the checkout area for space */}
@@ -1417,11 +1413,24 @@ export default function PosCheckoutPage() {
           </div>
         </Modal>
       )}
+
+      {/* Section 1.8: popup on top of the POS screen instead of a full-page
+          navigation - the cart/search underneath are already reset and
+          ready for the next sale (resetForNextSale() ran before this was
+          set), so dismissing just clears this overlay, no route change. */}
+      {receipt && <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />}
     </div>
   );
 }
 
-function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: () => void }) {
+// Section 1.8: popup on top of POS instead of a full-page navigation - see
+// the {receipt && <ReceiptModal .../>} call site above, rendered alongside
+// the already-reset POS screen rather than replacing it. Reuses the shared
+// Modal component (size="xl", since a receipt with several line items needs
+// more room than a plain confirm dialog) rather than a one-off overlay, so
+// it gets Escape/backdrop/X-close for free from the same place every other
+// modal in the app does.
+function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () => void }) {
   const total = Math.max(
     0,
     receipt.cartTotal - (receipt.giftCard?.amount ?? 0) - (receipt.loyalty?.value ?? 0),
@@ -1434,29 +1443,30 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
   // Section 1.5: Enter resets straight to a fresh POS screen for the next
   // transaction - no text input exists on this screen to conflict with, so
   // it fires unconditionally, same as the other POS shortcuts that work
-  // regardless of focus.
+  // regardless of focus. Modal's own Escape/backdrop/X handle dismissal the
+  // other ways; this just adds Enter as a faster equivalent.
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Enter") {
         e.preventDefault();
-        onNewSale();
+        onClose();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onNewSale]);
+  }, [onClose]);
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center gap-6 px-4 py-12">
-      <div className="flex h-20 w-20 items-center justify-center rounded-full bg-success-bg">
-        <CheckCircle2 className="h-10 w-10 text-success" />
-      </div>
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-navy">Sale Complete</h1>
-        <p className="text-lg text-muted-text">
-          Order #{receipt.order.id.slice(0, 8)} · {new Date(receipt.order.createdAt).toLocaleString()}
-        </p>
-      </div>
+    <Modal title="Sale Complete" onClose={onClose} size="xl">
+      <div className="flex flex-col items-center gap-6">
+        <div className="flex flex-col items-center gap-2 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-success-bg">
+            <CheckCircle2 className="h-7 w-7 text-success" />
+          </div>
+          <p className="text-sm text-muted-text">
+            Order #{receipt.order.id.slice(0, 8)} · {new Date(receipt.order.createdAt).toLocaleString()}
+          </p>
+        </div>
 
       {/* Print-only receipt (Quick win / UI-CRIT-04 basic flow) - hidden on
           screen, shown via the #printable-receipt rule in globals.css when
@@ -1557,11 +1567,12 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
           <Printer className="h-5 w-5" />
           Print Receipt <span className="text-muted-text">(Ctrl+P)</span>
         </button>
-        <button onClick={onNewSale} className="btn-primary py-4 px-10 text-xl font-semibold">
+        <button onClick={onClose} className="btn-primary py-4 px-10 text-xl font-semibold">
           <Plus className="h-5 w-5" />
           New Sale
         </button>
       </div>
-    </div>
+      </div>
+    </Modal>
   );
 }

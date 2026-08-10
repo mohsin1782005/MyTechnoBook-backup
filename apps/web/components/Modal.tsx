@@ -3,6 +3,16 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 
+const SIZE_CLASSES = {
+  md: "max-w-md",
+  // Section 1.8: the post-sale receipt popup needs more room than a plain
+  // confirm dialog (line items, totals) and can grow tall with several
+  // items - "xl" adds that width plus an internal scroll cap so it can
+  // never overflow the viewport. Additive: every existing caller omits
+  // `size` and keeps the original max-w-md, unchanged.
+  xl: "max-w-2xl max-h-[85vh]",
+} as const;
+
 /**
  * Shared modal. First modal in the app, so it sets the pattern the design system
  * asks for: always closable via the X, a cancel action, backdrop click, or Escape.
@@ -11,10 +21,12 @@ export default function Modal({
   title,
   onClose,
   children,
+  size = "md",
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  size?: keyof typeof SIZE_CLASSES;
 }) {
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -31,9 +43,9 @@ export default function Modal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="card w-full max-w-md overflow-hidden shadow-xl"
+        className={`card flex w-full flex-col overflow-hidden shadow-xl ${SIZE_CLASSES[size]}`}
       >
-        <div className="flex items-center justify-between border-b border-zinc-100 bg-light-grey px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between border-b border-zinc-100 bg-light-grey px-5 py-3">
           <h2 className="text-lg font-semibold text-navy">{title}</h2>
           <button
             onClick={onClose}
@@ -43,7 +55,7 @@ export default function Modal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="overflow-y-auto p-5">{children}</div>
       </div>
     </div>
   );
