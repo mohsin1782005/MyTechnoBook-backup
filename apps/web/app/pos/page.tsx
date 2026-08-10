@@ -763,15 +763,18 @@ export default function PosCheckoutPage() {
                 onKeyDown={(e) => {
                   // Keyboard-wedge barcode scanners send Enter after the
                   // scanned code types in - on a single exact match, add it
-                  // straight to the cart. UI-HIGH-03: Up/Down (handled by the
-                  // window-level shortcut effect) highlights a result first,
-                  // in which case Enter adds *that* one instead.
+                  // straight to the cart and clear the box for the next scan.
+                  // UI-HIGH-03: Up/Down (handled by the window-level shortcut
+                  // effect) highlights a result first, in which case Enter
+                  // adds *that* one instead - Section 1.3: this path leaves
+                  // the search text and result list open afterward, so the
+                  // cashier can add several variants from the same result
+                  // set (e.g. "Hammer 1.0/2.0/3.0") without retyping, same
+                  // as clicking a result already does.
                   if (e.key === "Enter") {
                     if (selectedResultIndex >= 0 && results[selectedResultIndex]) {
                       e.preventDefault();
                       addToCart(results[selectedResultIndex]);
-                      setSearch("");
-                      setSelectedResultIndex(-1);
                     } else if (results.length === 1) {
                       e.preventDefault();
                       addToCart(results[0]);
