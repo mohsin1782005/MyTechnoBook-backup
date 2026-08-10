@@ -186,6 +186,12 @@ model User {
   // from isActive - Deactivate/Reactivate are unchanged and still work on
   // any non-deleted account regardless of this field.
   deletedAt DateTime?
+  // Section 2.3: true only for accounts created via the manual-credential
+  // (generated Staff ID) path - staff.service.ts sets it at creation.
+  // Checked on every request (jwt.strategy.ts) via MustChangePasswordGuard,
+  // which blocks everything except POST /auth/change-password until it's
+  // cleared - changePassword() clears it back to false on success.
+  mustChangePassword Boolean @default(false)
   branchId  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

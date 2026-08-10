@@ -20,6 +20,12 @@ export interface AuthUser {
    *  treats a missing key (or a missing object) as enabled, matching the backend's
    *  "absent key = on" default. */
   enabledFeatures?: Record<string, boolean> | null;
+  /** Section 2.3: true only for accounts created via the manual-credential
+   *  (generated Staff ID) path - useRequireSession() redirects to
+   *  /change-password whenever this is true, on every protected page.
+   *  Optional because sessions stored before this feature existed won't
+   *  have it - treated as falsy (no forced redirect) when missing. */
+  mustChangePassword?: boolean;
 }
 
 export interface StoredSession {

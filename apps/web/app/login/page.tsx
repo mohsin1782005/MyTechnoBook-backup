@@ -57,7 +57,12 @@ export default function LoginPage() {
       }
 
       saveSession({ accessToken, user });
-      router.push(dashboardPathForRole(user.role));
+      // Section 2.3: staff added via the manual-credential (generated
+      // Staff ID) path must change their temp password before anything
+      // else is reachable - useRequireSession() enforces this on every
+      // other page too (direct navigation, refresh), this is just the
+      // first, immediate redirect right after login.
+      router.push(user.mustChangePassword ? "/change-password" : dashboardPathForRole(user.role));
     } catch {
       // MED-02: the dev-mode "is the API running on port 3000?" hint leaked
       // infra detail in production. Keep it for local debugging only.

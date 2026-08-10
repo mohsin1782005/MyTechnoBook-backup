@@ -4,6 +4,7 @@ import {
   ExecutionContext,
   ForbiddenException,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /**
@@ -110,9 +111,23 @@ function collectBranchIds(source: unknown): FoundBranch[] {
 
 @Injectable()
 export class BranchScopeGuard implements CanActivate {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Section 2.3: POST /auth/change-password (@AllowBeforeAccountSetup())
+    // must stay reachable even for a MANAGER/CASHIER with no branch
+    // assigned - without this, a branch-less staff member has no
+    // endpoint left that isn't blocked, since there's no "assign a
+    // branch after creation" endpoint to fix it any other way either.
+    const isAllowed = this.reflector.getAllAndOverride<boolean>(
+      'allowBeforeAccountSetup',
+      [context.getHandler(), context.getClass()],
+    );
+    if (isAllowed) return true;
+
     const request = context.switchToHttp().getRequest();
     const user = request.user;
 

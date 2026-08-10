@@ -134,6 +134,12 @@ export class StaffService {
         authId: data.user.id,
         branchId: branchId || undefined,
         isActive: true,
+        // Section 2.3: manual-credential path only, per the confirmed
+        // scope - the admin hands over a temp password directly (no email
+        // confirming it was really them), so it must be rotated before
+        // anything else in the app is reachable. The real-email path is
+        // untouched (defaults to false).
+        mustChangePassword: !usedRealEmail,
       },
       include: { branch: true },
     });

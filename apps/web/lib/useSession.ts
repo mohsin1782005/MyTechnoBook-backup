@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { clearSession, getSession, type StoredSession } from "./auth";
 
 // LOW-03: idle session timeout, role-aware - a cashier's till is more likely
@@ -27,6 +27,7 @@ type SessionState =
  */
 export function useRequireSession(): StoredSession | null {
   const router = useRouter();
+  const pathname = usePathname();
   const [state, setState] = useState<SessionState>({ status: "loading" });
 
   // Deliberate exception: this reads a client-only external system
@@ -74,6 +75,19 @@ export function useRequireSession(): StoredSession | null {
       ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, resetTimer));
     };
   }, [role, router]);
+
+  // Section 2.3: every protected page calls this hook, so this is the one
+  // place that guarantees "nothing else is reachable until they set a new
+  // one" holds even on a direct URL/refresh, not just right after login
+  // (see app/login/page.tsx for that first redirect). The backend's
+  // MustChangePasswordGuard enforces the same thing server-side - this is
+  // the UX-level mirror of it, not the actual security boundary.
+  const mustChangePassword =
+    state.status === "authenticated" ? state.session.user.mustChangePassword : false;
+  useEffect(() => {
+    if (!mustChangePassword || pathname === "/change-password") return;
+    router.replace("/change-password");
+  }, [mustChangePassword, pathname, router]);
 
   return state.status === "authenticated" ? state.session : null;
 }

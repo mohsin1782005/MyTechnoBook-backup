@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { TenantStatusGuard } from './common/guards/tenant-status.guard';
+import { MustChangePasswordGuard } from './common/guards/must-change-password.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { BranchScopeGuard } from './common/guards/branch-scope.guard';
 import { FeatureGuard } from './common/guards/feature.guard';
@@ -56,10 +57,16 @@ async function bootstrap() {
   app.useGlobalGuards(
     new JwtAuthGuard(reflector),
     new TenantStatusGuard(reflector),
+    // Section 2.3: same account-state-gate tier as TenantStatusGuard just
+    // above, so it runs right after it and before role/branch/feature
+    // checks below.
+    new MustChangePasswordGuard(reflector),
     new RolesGuard(reflector),
     // Must run after JwtAuthGuard so req.user (and its branchId) is populated.
     // Takes Prisma so it can check the branch on records that writes target by id.
-    new BranchScopeGuard(prisma),
+    // Section 2.3: also takes reflector now, so it can respect the same
+    // @AllowBeforeAccountSetup() exemption as MustChangePasswordGuard.
+    new BranchScopeGuard(prisma, reflector),
     // Also needs req.user (tenantId) - order relative to BranchScopeGuard doesn't
     // matter, the two guards check unrelated things.
     new FeatureGuard(reflector, prisma),

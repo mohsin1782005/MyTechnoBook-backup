@@ -74,6 +74,12 @@ export class AuthService {
         // the frontend even renders - the backend guard is the real enforcement, this
         // just avoids showing a cashier a button that would 403.
         enabledFeatures: user.tenant?.enabledFeatures ?? null,
+        // Section 2.3: true only for accounts created via the manual-
+        // credential (generated Staff ID) path - the frontend redirects
+        // straight to /change-password instead of their normal dashboard
+        // when this is set, and MustChangePasswordGuard enforces the same
+        // thing server-side on every other request.
+        mustChangePassword: user.mustChangePassword,
       },
     };
   }
@@ -112,6 +118,17 @@ export class AuthService {
     });
     if (error) {
       throw new BadRequestException(error.message || 'Could not update the password');
+    }
+
+    // Section 2.3: clears the forced-change flag on success, whether it was
+    // ever set or not (a no-op update for everyone else) - without this, a
+    // staff member who changed their temp password would stay stuck in the
+    // redirect loop forever.
+    if (user.mustChangePassword) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: { mustChangePassword: false },
+      });
     }
 
     return { success: true };

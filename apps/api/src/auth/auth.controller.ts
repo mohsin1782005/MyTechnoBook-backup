@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
+import { AllowBeforeAccountSetup } from '../common/decorators/allow-before-account-setup.decorator';
 
 // UI-MED-09: self-service password change.
 class ChangePasswordDto {
@@ -100,6 +101,11 @@ export class AuthController {
 
   // Not @Public() - this is a self-service action for the already-logged-in
   // caller, using their own JWT's id, never a client-supplied one.
+  // Section 2.3: @AllowBeforeAccountSetup() so this is the one endpoint
+  // that stays reachable for a user MustChangePasswordGuard (or
+  // BranchScopeGuard, for a branch-less MANAGER/CASHIER) would otherwise
+  // block everywhere else - it's the only way they can ever get unstuck.
+  @AllowBeforeAccountSetup()
   @Post('change-password')
   async changePassword(@Request() req: any, @Body() dto: ChangePasswordDto) {
     return this.authService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);

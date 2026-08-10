@@ -65,6 +65,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       tenantId: user.tenantId,
       tenantStatus: user.tenant?.status,
       branchId: user.branchId,
+      // Section 2.3: read by MustChangePasswordGuard on every request, not
+      // just at login - so a stale-but-still-valid JWT can't route around
+      // the requirement by simply not hitting /auth/login again.
+      mustChangePassword: user.mustChangePassword,
     };
   }
 }
