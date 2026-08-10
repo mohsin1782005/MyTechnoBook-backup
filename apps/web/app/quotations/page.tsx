@@ -40,6 +40,13 @@ export default function QuotationsListPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Section 1.2: this list is ADMIN/MANAGER-only, so the only non-admin
+  // viewer is a branch-pinned Manager - the API pins their results to their
+  // branch when branchId is omitted, so give them no picker at all, same
+  // pattern as Orders/Transfers/Returns/Purchase Orders.
+  const isPinned = Boolean(session?.user.branchId);
+  const canChooseBranch = !isPinned;
+
   const loadBranches = useCallback(async () => {
     try {
       setBranches(await apiFetch<Branch[]>("/branches"));
@@ -126,24 +133,26 @@ export default function QuotationsListPage() {
       </div>
 
       <div className="card flex flex-wrap items-end gap-4 p-5">
-        <label className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-dark-text">Branch</span>
-          <select
-            value={branchId}
-            onChange={(e) => {
-              setIsLoading(true);
-              setBranchId(e.target.value);
-            }}
-            className="input"
-          >
-            <option value="">All branches</option>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {canChooseBranch && (
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-dark-text">Branch</span>
+            <select
+              value={branchId}
+              onChange={(e) => {
+                setIsLoading(true);
+                setBranchId(e.target.value);
+              }}
+              className="input"
+            >
+              <option value="">All branches</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Status</span>

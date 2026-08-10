@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   ShoppingCart,
   Printer,
+  Store,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -47,6 +48,12 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
   const session = useRequireSession();
   const router = useRouter();
   const isViewMode = Boolean(quotationId);
+  // Section 1.2: a Cashier or Manager builds quotations for their own branch
+  // only - the create form pre-fills it already (see the setup effect
+  // below), this locks it to a static label instead of an editable dropdown,
+  // same pattern as POS/Inventory by Branch. Admin (no assigned branch,
+  // normally) still gets the picker.
+  const isPinned = Boolean(session?.user.branchId);
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -322,18 +329,25 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
           <div className="grid grid-cols-2 gap-4">
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium text-dark-text">Branch</span>
-              <select
-                value={branchId}
-                onChange={(e) => setBranchId(e.target.value)}
-                className="input"
-              >
-                <option value="">Select branch...</option>
-                {branches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+              {isPinned ? (
+                <span className="inline-flex items-center gap-2 rounded-md bg-light-grey px-3 py-2 text-sm font-medium text-navy">
+                  <Store className="h-4 w-4 text-teal" />
+                  {branches.find((b) => b.id === branchId)?.name ?? "Your branch"}
+                </span>
+              ) : (
+                <select
+                  value={branchId}
+                  onChange={(e) => setBranchId(e.target.value)}
+                  className="input"
+                >
+                  <option value="">Select branch...</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium text-dark-text">Customer (optional)</span>
