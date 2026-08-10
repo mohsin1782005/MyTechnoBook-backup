@@ -66,6 +66,19 @@ export class StaffService {
       throw new BadRequestException(`Role must be one of: ${INVITABLE_ROLES.join(', ')}`);
     }
 
+    // Fix at the source: a Cashier/Manager with no branch assigned breaks
+    // POS ("Could not load branches") and is independently blocked from
+    // almost everything by BranchScopeGuard - enforced here, not just in
+    // the Add Staff form, since a direct API call could otherwise still
+    // create one. Applies regardless of which credential path (real
+    // email or generated Staff ID) is used below - the same rule either
+    // way, per the confirmed scope. ADMIN is untouched, same as today.
+    if ((role === 'CASHIER' || role === 'MANAGER') && !branchId) {
+      throw new BadRequestException(
+        'A branch is required for Cashier and Manager roles.',
+      );
+    }
+
     if (branchId) {
       const branch = await this.prisma.branch.findFirst({ where: { id: branchId, tenantId } });
       if (!branch) {

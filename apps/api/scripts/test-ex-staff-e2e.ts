@@ -44,8 +44,13 @@ function tokenFor(user: { id: string; email: string; role: string }, tenantId: s
 async function main() {
   console.log('=== Ex-Staff (Section 2) end-to-end test ===\n');
 
-  const tenant = await prisma.tenant.findFirst({ where: { status: 'ACTIVE' } });
+  const tenant = await prisma.tenant.findFirst({
+    where: { status: 'ACTIVE' },
+    include: { branches: true },
+  });
   if (!tenant) throw new Error('No ACTIVE tenant found');
+  const branch = tenant.branches[0];
+  if (!branch) throw new Error('No branch found for this tenant');
   const adminUser = await prisma.user.findFirst({ where: { tenantId: tenant.id, role: 'ADMIN' } });
   if (!adminUser) throw new Error('No ADMIN user found');
   const adminToken = tokenFor(adminUser, tenant.id);
@@ -58,6 +63,7 @@ async function main() {
     name: `Doomed Cashier ${suffix}`,
     email: sharedEmail,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   assert(created.status === 201 || created.status === 200, `staff created (got ${created.status})`);
   const doomedId = created.json.id;
@@ -104,6 +110,7 @@ async function main() {
     name: `Replacement Cashier ${suffix}`,
     email: sharedEmail,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   assert(
     reuse.status === 201 || reuse.status === 200,
@@ -130,6 +137,7 @@ async function main() {
     name: `Regression Check ${suffix}`,
     email: `regression-${suffix}@test.com`,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   const regressionId = regressionStaff.json.id;
   const deactivate = await api(adminToken, 'PATCH', `/staff/${regressionId}/deactivate`);

@@ -35,8 +35,13 @@ async function api(token: string, method: string, path: string, body?: any) {
 async function main() {
   console.log('=== Staff credential-delivery paths (Section 2.2) end-to-end test ===\n');
 
-  const tenant = await prisma.tenant.findFirst({ where: { status: 'ACTIVE' } });
+  const tenant = await prisma.tenant.findFirst({
+    where: { status: 'ACTIVE' },
+    include: { branches: true },
+  });
   if (!tenant) throw new Error('No ACTIVE tenant found');
+  const branch = tenant.branches[0];
+  if (!branch) throw new Error('No branch found for this tenant');
   const adminUser = await prisma.user.findFirst({ where: { tenantId: tenant.id, role: 'ADMIN' } });
   if (!adminUser) throw new Error('No ADMIN user found');
   const adminToken = jwt.sign(
@@ -52,6 +57,7 @@ async function main() {
     name: `Real Email Staff ${suffix}`,
     email: `real-email-${suffix}@test.com`,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   assert(withEmail.status === 201 || withEmail.status === 200, `staff created (got ${withEmail.status})`);
   assert(
@@ -65,6 +71,7 @@ async function main() {
   const noEmail = await api(adminToken, 'POST', '/staff', {
     name: `No Email Staff ${suffix}`,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   assert(noEmail.status === 201 || noEmail.status === 200, `staff created (got ${noEmail.status}: ${JSON.stringify(noEmail.json)})`);
   assert(noEmail.json?.usedGeneratedId === true, `usedGeneratedId is true (got ${noEmail.json?.usedGeneratedId})`);
@@ -89,6 +96,7 @@ async function main() {
   const noEmail2 = await api(adminToken, 'POST', '/staff', {
     name: `No Email Staff 2 ${suffix}`,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   assert(
     noEmail2.json?.email !== noEmail.json?.email,
@@ -100,6 +108,7 @@ async function main() {
     name: 'Duplicate Attempt',
     email: `real-email-${suffix}@test.com`,
     role: 'CASHIER',
+    branchId: branch.id,
   });
   assert(dupe.status === 409, `duplicate email rejected with 409 (got ${dupe.status})`);
 

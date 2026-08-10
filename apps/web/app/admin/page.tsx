@@ -1348,6 +1348,12 @@ function InviteStaffModal({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Fix at the source: a Cashier/Manager with no branch assigned breaks
+  // POS ("Could not load branches") and is independently blocked from
+  // almost everything by BranchScopeGuard. Admin stays branch-less as it
+  // already is - shown as "—" in the Staff table, which is correct there.
+  const branchRequired = form.role === "CASHIER" || form.role === "MANAGER";
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -1356,10 +1362,16 @@ function InviteStaffModal({
       setError("Name is required.");
       return;
     }
+    if (branchRequired && !form.branchId) {
+      setError("A branch is required for Cashier and Manager roles.");
+      return;
+    }
     // Section 2.2: email is optional now - branch staff at the target
     // business may not have one. Omitting it entirely (not sending an
     // empty string) is what tells the backend to generate a Staff ID
-    // instead of attempting a real invite email.
+    // instead of attempting a real invite email. Branch is required
+    // regardless of which credential path this ends up taking, same rule
+    // either way - checked above before either path is even reached.
 
     setIsSaving(true);
     try {
@@ -1424,19 +1436,27 @@ function InviteStaffModal({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-dark-text">Branch</span>
+          <span className="font-medium text-dark-text">
+            Branch{!branchRequired && " (optional)"}
+          </span>
           <select
             value={form.branchId}
             onChange={(e) => setForm({ ...form, branchId: e.target.value })}
             className="input"
           >
-            <option value="">No specific branch</option>
+            <option value="">{branchRequired ? "Select a branch..." : "No specific branch"}</option>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
               </option>
             ))}
           </select>
+          {branchRequired && (
+            <span className="text-xs text-muted-text">
+              Required for Cashier and Manager - POS and other branch-scoped screens
+              depend on it.
+            </span>
+          )}
         </label>
 
         {error && (
