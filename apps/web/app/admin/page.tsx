@@ -25,6 +25,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { saveSession, roleLabel } from "@/lib/auth";
+import { runWithConcurrencyLimit } from "@/lib/concurrency";
 import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 import { exportToCsv } from "@/lib/csvExport";
 import type { FeatureKey } from "@/lib/features";
@@ -66,6 +67,10 @@ const PRESET_LABELS: Record<Preset, string> = {
 
 const INVITABLE_ROLES: UserRoleName[] = ["ADMIN", "MANAGER", "CASHIER"];
 const LOW_STOCK_THRESHOLD = 10;
+// Connection-pool fix: caps how many of the per-branch low-stock requests
+// (see loadOverview below) are in flight at once, regardless of how many
+// branches this tenant has. See lib/concurrency.ts for the full reasoning.
+const LOW_STOCK_FANOUT_CONCURRENCY = 3;
 
 const FEATURE_TOGGLES: { key: FeatureKey; label: string; description: string }[] = [
   { key: "loyalty", label: "Loyalty Program", description: "Earning and redeeming points" },
@@ -271,12 +276,17 @@ export default function AdminDashboardPage() {
       // UI-CRIT-06: COGS/gross profit/margin, same range/branch filters as everything else.
       const cogsPromise = apiFetch<CogsSummary>(`/orders/cogs?${params.toString()}`);
 
-      // Low stock is per-branch on the backend. With "all branches" selected, fan out in
-      // parallel (not serially) so this costs one round-trip's latency, and tag each row
-      // with its branch name so the owner can see where the shortage is.
+      // Low stock is per-branch on the backend. With "all branches" selected, fan out
+      // rather than going serially, and tag each row with its branch name so the owner
+      // can see where the shortage is - but capped at LOW_STOCK_FANOUT_CONCURRENCY
+      // in-flight at a time (lib/concurrency.ts), not all branches at once. This is
+      // the one request count in this load that scales with data (branch count) rather
+      // than staying fixed - uncapped, a 10-branch business firing 10 simultaneous
+      // requests from one page load, on top of the fixed calls below, could burst past
+      // Supabase's shared session-mode pool_size:15 ceiling on its own.
       const targetBranches = branchId ? branches.filter((b) => b.id === branchId) : branches;
-      const lowStockPromise = Promise.all(
-        targetBranches.map((b) =>
+      const lowStockPromise = runWithConcurrencyLimit(
+        targetBranches.map((b) => () =>
           apiFetch<LowStockItem[]>(`/inventory/${b.id}/low-stock?threshold=${LOW_STOCK_THRESHOLD}`)
             .then((items) => ({
               ok: true,
@@ -286,6 +296,7 @@ export default function AdminDashboardPage() {
             // reads as "nothing is running low", which is the opposite of "we don't know".
             .catch(() => ({ ok: false, items: [] as (LowStockItem & { branchName: string })[] })),
         ),
+        LOW_STOCK_FANOUT_CONCURRENCY,
       );
 
       const [summaryData, lowStockGroups, revenueTrendData, topProductsData, hourlySalesData, branchRevenueData, cogsData] =
