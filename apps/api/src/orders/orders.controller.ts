@@ -28,6 +28,11 @@ export class OrdersController {
       giftCardAmount?: number;
       loyaltyPointsRedeemed?: number;
       awardLoyaltyPoints?: boolean;
+      // UI-POS-1.4: a Cashier completing a credit sale, gift card
+      // redemption, or loyalty point redemption at the till needs a
+      // manager/admin to approve it - their credentials, re-verified
+      // server-side the same way Order Void's step-up is.
+      managerStepUp?: { email: string; password: string };
     },
   ) {
     return this.ordersService.createOrder(
@@ -41,6 +46,8 @@ export class OrdersController {
       body.giftCardAmount,
       body.loyaltyPointsRedeemed,
       body.awardLoyaltyPoints,
+      req.user.role,
+      body.managerStepUp,
     );
   }
 

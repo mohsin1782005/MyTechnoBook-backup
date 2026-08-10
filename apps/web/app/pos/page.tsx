@@ -27,6 +27,7 @@ import {
   PauseCircle,
   FolderOpen,
   Keyboard,
+  ShieldCheck,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -166,6 +167,18 @@ export default function PosCheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+
+  // Section 1.4: a Cashier needs a Manager/Admin to approve a credit sale,
+  // gift card redemption, or loyalty point redemption at the till - a
+  // Manager/Admin completing the sale themselves already is the required
+  // authority and never sees this. Same step-up mechanism as Order Void
+  // (password re-verified server-side, never trusted from the frontend
+  // alone), but against a *different* person's credentials since the
+  // cashier isn't themselves authorized for these.
+  const [isStepUpModalOpen, setIsStepUpModalOpen] = useState(false);
+  const [stepUpEmail, setStepUpEmail] = useState("");
+  const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!session) return;
@@ -414,6 +427,10 @@ export default function PosCheckoutPage() {
     setSubmitError(null);
     setSearch("");
     setResults([]);
+    setIsStepUpModalOpen(false);
+    setStepUpEmail("");
+    setStepUpPassword("");
+    setStepUpError(null);
   }
 
   // UI-MED-08: saves the active cart client-side and clears the till for the
@@ -440,7 +457,11 @@ export default function PosCheckoutPage() {
     setIsParkedListOpen(false);
   }
 
-  async function handleCompleteSale() {
+  // Section 1.4: stepUpCreds is only passed when this is being called from
+  // the manager-approval modal's own Approve button (see the modal below) -
+  // a plain call (button click, F12) never has it, so a required-but-
+  // missing step-up opens the modal and stops here instead of submitting.
+  async function handleCompleteSale(stepUpCreds?: { email: string; password: string }) {
     setSubmitError(null);
 
     if (cart.length === 0) {
@@ -467,6 +488,18 @@ export default function PosCheckoutPage() {
     // Clamped the same way the input itself is clamped - defends against the balance
     // or cart total having changed since the last render.
     const pointsToRedeem = Math.max(0, Math.min(loyaltyPointsToRedeem, maxRedeemablePoints));
+
+    const needsManagerStepUp =
+      session?.user.role === "CASHIER" &&
+      (finalMethod === "CREDIT" ||
+        (paymentMethod === "GIFT_CARD" && giftCardAmount > 0) ||
+        pointsToRedeem > 0);
+
+    if (needsManagerStepUp && !stepUpCreds) {
+      setStepUpError(null);
+      setIsStepUpModalOpen(true);
+      return;
+    }
 
     setIsSubmitting(true);
     let giftCardRedeemed = 0;
@@ -504,6 +537,7 @@ export default function PosCheckoutPage() {
           ...(giftCardRedeemed > 0 && { giftCardAmount: giftCardRedeemed }),
           ...(loyaltyEnabled &&
             customerId && { awardLoyaltyPoints, ...(pointsToRedeem > 0 && { loyaltyPointsRedeemed: pointsToRedeem }) }),
+          ...(stepUpCreds && { managerStepUp: stepUpCreds }),
         }),
       });
 
@@ -522,14 +556,18 @@ export default function PosCheckoutPage() {
       });
       resetForNextSale();
     } catch (e) {
+      const message = e instanceof ApiError ? e.message : "Could not complete the sale.";
       if (giftCardRedeemed > 0) {
         setSubmitError(
-          `Gift card ${giftCardCodeUsed} was already redeemed for ${formatCurrency(giftCardRedeemed)}, but creating the order failed (${
-            e instanceof ApiError ? e.message : "unknown error"
-          }). Do not redeem it again - have an admin reconcile this sale.`,
+          `Gift card ${giftCardCodeUsed} was already redeemed for ${formatCurrency(giftCardRedeemed)}, but creating the order failed (${message}). Do not redeem it again - have an admin reconcile this sale.`,
         );
+      } else if (stepUpCreds) {
+        // Failed after an explicit manager-approval attempt - most likely
+        // wrong credentials or not a manager/admin. Keep the modal open so
+        // they can retry without losing the cart or payment selection.
+        setStepUpError(message);
       } else {
-        setSubmitError(e instanceof ApiError ? e.message : "Could not complete the sale.");
+        setSubmitError(message);
       }
     } finally {
       setIsSubmitting(false);
@@ -566,6 +604,8 @@ export default function PosCheckoutPage() {
       if (e.key === "Escape") {
         if (isParkedListOpen) {
           setIsParkedListOpen(false);
+        } else if (isStepUpModalOpen) {
+          setIsStepUpModalOpen(false);
         } else if (!isTyping && cart.length > 0) {
           setCart([]);
         }
@@ -594,7 +634,7 @@ export default function PosCheckoutPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cart, results, isSubmitting, isParkedListOpen]);
+  }, [cart, results, isSubmitting, isParkedListOpen, isStepUpModalOpen]);
 
   if (!session) return null;
 
@@ -1220,7 +1260,7 @@ export default function PosCheckoutPage() {
               )}
 
               <button
-                onClick={handleCompleteSale}
+                onClick={() => handleCompleteSale()}
                 disabled={isSubmitting || cart.length === 0}
                 className="btn-primary py-3.5 text-lg font-semibold shadow-md hover:shadow-lg"
               >
@@ -1274,6 +1314,97 @@ export default function PosCheckoutPage() {
                 })}
             </div>
           )}
+        </Modal>
+      )}
+
+      {/* Section 1.4: manager/admin step-up for CASHIER-initiated credit
+          sales, gift card redemption, or loyalty point redemption. Password
+          is verified server-side against Supabase directly (POST /orders'
+          managerStepUp field) - never trust the frontend alone. */}
+      {isStepUpModalOpen && (
+        <Modal title="Manager approval required" onClose={() => setIsStepUpModalOpen(false)}>
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-3 rounded-lg border border-teal/30 bg-teal/5 p-3">
+              <ShieldCheck className="h-5 w-5 shrink-0 text-teal" />
+              <p className="text-sm text-dark-text">
+                This sale includes{" "}
+                {[
+                  (paymentMethod === "CREDIT" ||
+                    (paymentMethod === "GIFT_CARD" && fallbackMethod === "CREDIT")) &&
+                    "a credit sale",
+                  paymentMethod === "GIFT_CARD" && giftCardAmount > 0 && "a gift card redemption",
+                  loyaltyPointsToRedeem > 0 && "loyalty point redemption",
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                , which needs a manager or admin to approve. Have them enter their own login
+                below.
+              </p>
+            </div>
+
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Manager/admin email</span>
+              <input
+                type="email"
+                autoFocus
+                value={stepUpEmail}
+                onChange={(e) => setStepUpEmail(e.target.value)}
+                className="input"
+              />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-sm font-medium text-dark-text">Password</span>
+              <input
+                type="password"
+                value={stepUpPassword}
+                onChange={(e) => setStepUpPassword(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && stepUpEmail.trim() && stepUpPassword && !isSubmitting) {
+                    e.preventDefault();
+                    handleCompleteSale({ email: stepUpEmail.trim(), password: stepUpPassword });
+                  }
+                }}
+                className="input"
+              />
+            </label>
+
+            {stepUpError && (
+              <p className="banner-error text-sm">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {stepUpError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsStepUpModalOpen(false)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleCompleteSale({ email: stepUpEmail.trim(), password: stepUpPassword })
+                }
+                disabled={isSubmitting || !stepUpEmail.trim() || !stepUpPassword}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Verifying...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4" />
+                    Approve & complete sale
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
     </div>

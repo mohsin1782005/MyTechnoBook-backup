@@ -52,6 +52,12 @@ export class OrdersService {
     // attached - undefined (no caller opinion, e.g. older scripts/tests) defaults to
     // true so existing behavior is unchanged; the POS checkbox sends an explicit value.
     awardLoyaltyPoints?: boolean,
+    // UI-POS-1.4: only a CASHIER caller needs step-up below - a Manager/Admin
+    // completing the sale themselves already is the required authority.
+    // Both params are optional so every existing caller (test scripts hitting
+    // this via HTTP without them) is unaffected.
+    callerRole?: string,
+    managerStepUp?: { email: string; password: string },
   ) {
     if (paymentMethod === 'CREDIT' && !customerId) {
       throw new BadRequestException(
@@ -67,6 +73,44 @@ export class OrdersService {
       throw new BadRequestException(
         'A customerId is required to redeem loyalty points',
       );
+    }
+
+    // UI-POS-1.4: same step-up *mechanism* as voidOrder() below (re-verify a
+    // password against Supabase directly, never trust the frontend alone),
+    // but this checks a *different* person's credentials - the cashier
+    // isn't themselves the required authority for these three actions.
+    const requiresManagerStepUp =
+      callerRole === 'CASHIER' &&
+      (paymentMethod === 'CREDIT' ||
+        (giftCardAmount !== undefined && giftCardAmount > 0) ||
+        (loyaltyPointsRedeemed !== undefined && loyaltyPointsRedeemed > 0));
+
+    if (requiresManagerStepUp) {
+      if (!managerStepUp?.email || !managerStepUp?.password) {
+        throw new BadRequestException(
+          'Manager approval is required for credit sales, gift card redemption, or loyalty point redemption.',
+        );
+      }
+      const credentialsValid = await this.authService.verifyPassword(
+        managerStepUp.email,
+        managerStepUp.password,
+      );
+      if (!credentialsValid) {
+        throw new BadRequestException(
+          'Manager approval failed - incorrect email or password.',
+        );
+      }
+      const approver = await this.prisma.user.findFirst({
+        where: { tenantId, email: managerStepUp.email, isActive: true },
+      });
+      if (
+        !approver ||
+        (approver.role !== 'MANAGER' && approver.role !== 'ADMIN')
+      ) {
+        throw new BadRequestException(
+          'Manager approval failed - that account is not an active manager or admin for this business.',
+        );
+      }
     }
 
     const totalAmount = items.reduce(
