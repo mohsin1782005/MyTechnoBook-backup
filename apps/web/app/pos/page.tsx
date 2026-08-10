@@ -28,6 +28,7 @@ import {
   FolderOpen,
   Keyboard,
   ShieldCheck,
+  User,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -652,7 +653,16 @@ export default function PosCheckoutPage() {
           </div>
           <div>
             <h1 className="text-xl font-semibold leading-tight text-navy">Point of Sale</h1>
-            <p className="text-sm leading-tight text-muted-text">{session.user.name}</p>
+            {/* Section 1.7: persistent tag identifying who's operating this
+                till - always visible in the header, not just shown once on
+                load, so it stays true across parked/retrieved sales too. */}
+            <span
+              className="inline-flex items-center gap-1 text-sm leading-tight text-muted-text"
+              title={`Operating this till as ${session.user.name}`}
+            >
+              <User className="h-3.5 w-3.5" />
+              {session.user.name}
+            </span>
           </div>
         </div>
 

@@ -11,6 +11,7 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   AlertCircle,
+  User,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
@@ -211,7 +212,13 @@ export default function ManagerDashboardPage() {
           </div>
           <div>
             <h1 className="text-2xl font-semibold text-navy">Manager Dashboard</h1>
-            <p className="text-sm text-muted-text">
+            {/* Section 1.7: persistent tag identifying who's signed in,
+                same pattern as POS's header. */}
+            <p
+              className="flex items-center gap-1.5 text-sm text-muted-text"
+              title={`Signed in as ${session.user.name}`}
+            >
+              <User className="h-3.5 w-3.5" />
               {session.user.name} · {isPinned ? branchName : "All branches available"}
             </p>
           </div>
