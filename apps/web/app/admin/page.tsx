@@ -936,9 +936,12 @@ export default function AdminDashboardPage() {
             <p className="text-sm text-muted-text">
               Deactivating keeps a staff member&apos;s full history — accounts are never deleted.
             </p>
+            {/* Section 2.1: renamed from "Invite staff" - the underlying
+                handler/state names (isInviteOpen, InviteStaffModal, etc.)
+                are unchanged internals, not user-facing, left alone. */}
             <button onClick={() => setIsInviteOpen(true)} className="btn-primary">
               <UserPlus className="h-4 w-4" />
-              Invite staff
+              Add Staff
             </button>
           </div>
 
@@ -1114,18 +1117,18 @@ function InviteStaffModal({
       });
       onInvited(
         created.tempPassword
-          ? `${created.name} invited. Temporary password: ${created.tempPassword}`
-          : `${created.name} invited.`,
+          ? `${created.name} added. Temporary password: ${created.tempPassword}`
+          : `${created.name} added.`,
       );
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not invite this staff member.");
+      setError(e instanceof ApiError ? e.message : "Could not add this staff member.");
     } finally {
       setIsSaving(false);
     }
   }
 
   return (
-    <Modal title="Invite staff" onClose={onClose}>
+    <Modal title="Add Staff" onClose={onClose}>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-dark-text">Name</span>
@@ -1194,12 +1197,12 @@ function InviteStaffModal({
             {isSaving ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Inviting...
+                Adding...
               </>
             ) : (
               <>
                 <UserPlus className="h-4 w-4" />
-                Send invite
+                Add Staff
               </>
             )}
           </button>
