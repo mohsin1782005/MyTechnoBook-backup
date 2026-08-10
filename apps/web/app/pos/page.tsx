@@ -801,37 +801,81 @@ export default function PosCheckoutPage() {
                 </div>
               )}
               {!isSearching &&
-                results.map((product, index) => (
-                  <button
-                    key={product.id}
-                    onClick={() => addToCart(product)}
-                    className={`flex w-full items-center justify-between border-t border-zinc-100 px-4 py-3 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
-                      index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
-                    } ${flashProductId === product.id ? "bg-success-bg" : ""} ${
-                      selectedResultIndex === index ? "ring-2 ring-inset ring-teal" : ""
-                    }`}
-                  >
-                    <div>
-                      <p className="text-base font-medium text-dark-text">{product.name}</p>
-                      <p className="text-sm text-muted-text">
-                        {product.sku || "No SKU"} {product.category && `· ${product.category}`}
-                      </p>
-                      {typeof product.stockQuantity === "number" && (
-                        <span className={stockBadgeClass(product.stockQuantity)}>
-                          {Math.max(0, product.stockQuantity)} in stock
+                results.map((product, index) => {
+                  // Section 1.1: how many of this product are already in the cart, if
+                  // any - drives the inline "-" control below.
+                  const qtyInCart = cart.find((line) => line.product.id === product.id)?.quantity ?? 0;
+                  return (
+                    <div
+                      key={product.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => addToCart(product)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          addToCart(product);
+                        }
+                      }}
+                      className={`flex w-full cursor-pointer items-center justify-between border-t border-zinc-100 px-4 py-3 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
+                        index % 2 === 1 ? "bg-light-grey/40" : "bg-white"
+                      } ${flashProductId === product.id ? "bg-success-bg" : ""} ${
+                        selectedResultIndex === index ? "ring-2 ring-inset ring-teal" : ""
+                      }`}
+                    >
+                      <div>
+                        <p className="text-base font-medium text-dark-text">{product.name}</p>
+                        <p className="text-sm text-muted-text">
+                          {product.sku || "No SKU"} {product.category && `· ${product.category}`}
+                        </p>
+                        {typeof product.stockQuantity === "number" && (
+                          <span className={stockBadgeClass(product.stockQuantity)}>
+                            {Math.max(0, product.stockQuantity)} in stock
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="text-lg font-semibold text-navy">
+                          {formatCurrency(product.unitPrice)}
                         </span>
-                      )}
+                        {/* Section 1.1: once this product has a quantity in the cart, a
+                            "-" appears right here so the cashier can decrement/remove it
+                            without a trip to the cart panel. The row itself stays
+                            click-to-add (unchanged); each control below stops
+                            propagation so it doesn't also fire the row's own click. */}
+                        {qtyInCart > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateQuantity(product.id, -1);
+                              }}
+                              aria-label={`Remove one ${product.name}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-300 text-dark-text transition-colors duration-150 hover:border-error hover:text-error"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="w-5 text-center text-sm font-semibold text-navy">
+                              {qtyInCart}
+                            </span>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToCart(product);
+                          }}
+                          aria-label={`Add ${product.name}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-full bg-teal text-white transition-transform duration-150 hover:scale-105"
+                        >
+                          <Plus className="h-5 w-5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-lg font-semibold text-navy">
-                        {formatCurrency(product.unitPrice)}
-                      </span>
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-teal text-white transition-transform duration-150 group-hover:scale-105">
-                        <Plus className="h-5 w-5" />
-                      </span>
-                    </div>
-                  </button>
-                ))}
+                  );
+                })}
             </div>
           </div>
 
