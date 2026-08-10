@@ -21,6 +21,8 @@ import {
   Download,
   Percent,
   Wallet,
+  Trash2,
+  UserX,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -43,6 +45,7 @@ import type {
 } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
+import Toast from "@/components/Toast";
 import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
 import LiveClock from "@/components/LiveClock";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -146,6 +149,29 @@ export default function AdminDashboardPage() {
   const [staffNotice, setStaffNotice] = useState<string | null>(null);
   const [pendingStaffId, setPendingStaffId] = useState<string | null>(null);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+
+  // Section 2.2: shown instead of staffNotice specifically for the
+  // generated-Staff-ID credential display - the one time these
+  // credentials are ever shown, so it must not auto-dismiss.
+  const [credentialToast, setCredentialToast] = useState<{
+    name: string;
+    staffId: string;
+    tempPassword: string;
+  } | null>(null);
+
+  // Section 2 (Ex-Staff): separate list/loading/error state from the
+  // active Staff tab above, same lazy-per-tab-load pattern as staff.
+  const [exStaff, setExStaff] = useState<StaffMember[]>([]);
+  const [isLoadingExStaff, setIsLoadingExStaff] = useState(true);
+  const [exStaffError, setExStaffError] = useState<string | null>(null);
+
+  // Section 2 (Ex-Staff): Delete is a distinct, separate action from
+  // Deactivate/Reactivate above (which are completely unchanged) - it
+  // needs its own confirm step since it's a stronger, harder-to-undo
+  // action, same confirm-modal pattern as every other destructive action
+  // in this app (no window.confirm anywhere in the codebase).
+  const [deleteTarget, setDeleteTarget] = useState<StaffMember | null>(null);
+  const [isDeletingStaff, setIsDeletingStaff] = useState(false);
 
   const [isBranchModalOpen, setIsBranchModalOpen] = useState(false);
   const [tillModalBranch, setTillModalBranch] = useState<{ id: string; name: string } | null>(
@@ -352,12 +378,32 @@ export default function AdminDashboardPage() {
     }
   }, []);
 
+  // Layout change: Ex-Staff is no longer its own tab - it's a second
+  // section on this same Staff tab, so it loads alongside loadStaff below
+  // rather than on a separate tab condition. Kept as its own function/
+  // state (not merged into loadStaff) since it's a different endpoint with
+  // its own loading/error state - only the *trigger* is now shared.
+  const loadExStaff = useCallback(async () => {
+    try {
+      setExStaff(await apiFetch<StaffMember[]>("/staff/ex-staff"));
+      setExStaffError(null);
+    } catch (e) {
+      setExStaffError(
+        e instanceof ApiError && e.status === 403
+          ? "Only a business admin can view Ex-Staff."
+          : "Could not load Ex-Staff.",
+      );
+    } finally {
+      setIsLoadingExStaff(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!session || tab !== "staff") return;
     (async () => {
-      await loadStaff();
+      await Promise.all([loadStaff(), loadExStaff()]);
     })();
-  }, [session, tab, loadStaff]);
+  }, [session, tab, loadStaff, loadExStaff]);
 
   async function handleToggleActive(member: StaffMember) {
     setPendingStaffId(member.id);
@@ -372,6 +418,27 @@ export default function AdminDashboardPage() {
       setStaffError(e instanceof ApiError ? e.message : `Could not ${action} this staff member.`);
     } finally {
       setPendingStaffId(null);
+    }
+  }
+
+  // Section 2 (Ex-Staff): distinct from handleToggleActive above - a
+  // separate action, own confirm step (deleteTarget), own endpoint.
+  async function handleDeleteStaff() {
+    if (!deleteTarget) return;
+    setIsDeletingStaff(true);
+    setStaffError(null);
+    try {
+      await apiFetch(`/staff/${deleteTarget.id}/delete`, { method: "PATCH" });
+      setStaffNotice(`${deleteTarget.name} has been deleted and moved to Ex-Staff.`);
+      setDeleteTarget(null);
+      // Layout change: Ex-Staff is now on the same page, not a separate
+      // tab - reload both so the deleted member shows up immediately
+      // without needing to navigate anywhere.
+      await Promise.all([loadStaff(), loadExStaff()]);
+    } catch (e) {
+      setStaffError(e instanceof ApiError ? e.message : "Could not delete this staff member.");
+    } finally {
+      setIsDeletingStaff(false);
     }
   }
 
@@ -931,108 +998,205 @@ export default function AdminDashboardPage() {
       )}
 
       {tab === "staff" && (
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-text">
-              Deactivating keeps a staff member&apos;s full history — accounts are never deleted.
-            </p>
-            {/* Section 2.1: renamed from "Invite staff" - the underlying
-                handler/state names (isInviteOpen, InviteStaffModal, etc.)
-                are unchanged internals, not user-facing, left alone. */}
-            <button onClick={() => setIsInviteOpen(true)} className="btn-primary">
-              <UserPlus className="h-4 w-4" />
-              Add Staff
-            </button>
+        <div className="flex flex-col gap-8">
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-muted-text">
+                Deactivating keeps a staff member&apos;s full history — accounts are never deleted.
+              </p>
+              {/* Section 2.1: renamed from "Invite staff" - the underlying
+                  handler/state names (isInviteOpen, InviteStaffModal, etc.)
+                  are unchanged internals, not user-facing, left alone. */}
+              <button onClick={() => setIsInviteOpen(true)} className="btn-primary">
+                <UserPlus className="h-4 w-4" />
+                Add Staff
+              </button>
+            </div>
+
+            {staffError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {staffError}
+              </p>
+            )}
+            {staffNotice && (
+              <p className="banner-success">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                {staffNotice}
+              </p>
+            )}
+
+            {/* Layout change: capped to ~8 visible rows, scrollable beyond
+                that, with a sticky header so it stays readable while
+                scrolling - was a separate tab's full-height table before. */}
+            <div className="card overflow-hidden">
+              <div className="max-h-[400px] overflow-y-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="sticky top-0 z-10 bg-navy text-xs uppercase tracking-wide text-white">
+                    <tr>
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Email</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Branch</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {isLoadingStaff && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-8">
+                          <Spinner label="Loading staff..." />
+                        </td>
+                      </tr>
+                    )}
+                    {!isLoadingStaff && staff.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-6 text-center text-muted-text">
+                          No staff yet.
+                        </td>
+                      </tr>
+                    )}
+                    {!isLoadingStaff &&
+                      staff.map((member, i) => (
+                        <tr
+                          key={member.id}
+                          className={`border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
+                            i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
+                          } ${!member.isActive ? "opacity-60" : ""}`}
+                        >
+                          <td className="px-4 py-3 font-medium text-dark-text">{member.name}</td>
+                          <td className="px-4 py-3 text-muted-text">{member.email}</td>
+                          <td className="px-4 py-3">
+                            <span className="badge-neutral">{roleLabel(member.role)}</span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-text">{member.branch?.name ?? "—"}</td>
+                          <td className="px-4 py-3">
+                            <span className={member.isActive ? "badge-success" : "badge-error"}>
+                              {member.isActive ? "Active" : "Deactivated"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            {member.id === session.user.id ? (
+                              <span className="text-xs text-muted-text">You</span>
+                            ) : (
+                              <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => handleToggleActive(member)}
+                                  disabled={pendingStaffId === member.id}
+                                  className={member.isActive ? "btn-danger" : "btn-secondary"}
+                                >
+                                  {pendingStaffId === member.id ? (
+                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                  ) : member.isActive ? (
+                                    <>
+                                      <Ban className="h-4 w-4" />
+                                      Deactivate
+                                    </>
+                                  ) : (
+                                    <>
+                                      <RotateCcw className="h-4 w-4" />
+                                      Reactivate
+                                    </>
+                                  )}
+                                </button>
+                                {/* Section 2 (Ex-Staff): separate from Deactivate above -
+                                    own confirm modal (deleteTarget), moves this member
+                                    into the Ex-Staff section below instead of toggling
+                                    isActive. */}
+                                <button
+                                  onClick={() => setDeleteTarget(member)}
+                                  className="btn-secondary"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                  Delete
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
 
-          {staffError && (
-            <p className="banner-error">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              {staffError}
+          {/* Layout change: Ex-Staff is a second section on this same page
+              now, not a separate tab - permanently-deleted staff, capped to
+              ~3 visible rows with its own scroll area below that. Full
+              history (orders, audit log entries) stays intact - this is a
+              status change (deletedAt), never a hard delete, so every FK
+              reference to these accounts is unaffected. */}
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <UserX className="h-4 w-4 text-muted-text" />
+              <h2 className="text-sm font-semibold text-navy">Ex-Staff</h2>
+            </div>
+            <p className="text-sm text-muted-text">
+              Deleted staff move here permanently - their full history stays intact, and
+              they can no longer log in. Adding a new staff member with the same name or
+              email later creates a completely separate account; it does not reactivate
+              or merge with the entry below.
             </p>
-          )}
-          {staffNotice && (
-            <p className="banner-success">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              {staffNotice}
-            </p>
-          )}
 
-          <div className="card overflow-hidden">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-navy text-xs uppercase tracking-wide text-white">
-                <tr>
-                  <th className="px-4 py-3">Name</th>
-                  <th className="px-4 py-3">Email</th>
-                  <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Branch</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {isLoadingStaff && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-8">
-                      <Spinner label="Loading staff..." />
-                    </td>
-                  </tr>
-                )}
-                {!isLoadingStaff && staff.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-6 text-center text-muted-text">
-                      No staff yet.
-                    </td>
-                  </tr>
-                )}
-                {!isLoadingStaff &&
-                  staff.map((member, i) => (
-                    <tr
-                      key={member.id}
-                      className={`border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
-                        i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
-                      } ${!member.isActive ? "opacity-60" : ""}`}
-                    >
-                      <td className="px-4 py-3 font-medium text-dark-text">{member.name}</td>
-                      <td className="px-4 py-3 text-muted-text">{member.email}</td>
-                      <td className="px-4 py-3">
-                        <span className="badge-neutral">{roleLabel(member.role)}</span>
-                      </td>
-                      <td className="px-4 py-3 text-muted-text">{member.branch?.name ?? "—"}</td>
-                      <td className="px-4 py-3">
-                        <span className={member.isActive ? "badge-success" : "badge-error"}>
-                          {member.isActive ? "Active" : "Deactivated"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {member.id === session.user.id ? (
-                          <span className="text-xs text-muted-text">You</span>
-                        ) : (
-                          <button
-                            onClick={() => handleToggleActive(member)}
-                            disabled={pendingStaffId === member.id}
-                            className={member.isActive ? "btn-danger" : "btn-secondary"}
-                          >
-                            {pendingStaffId === member.id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : member.isActive ? (
-                              <>
-                                <Ban className="h-4 w-4" />
-                                Deactivate
-                              </>
-                            ) : (
-                              <>
-                                <RotateCcw className="h-4 w-4" />
-                                Reactivate
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </td>
+            {exStaffError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {exStaffError}
+              </p>
+            )}
+
+            <div className="card overflow-hidden">
+              <div className="max-h-[180px] overflow-y-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="sticky top-0 z-10 bg-navy text-xs uppercase tracking-wide text-white">
+                    <tr>
+                      <th className="px-4 py-3">Name</th>
+                      <th className="px-4 py-3">Email</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Branch</th>
+                      <th className="px-4 py-3">Deleted</th>
                     </tr>
-                  ))}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody>
+                    {isLoadingExStaff && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8">
+                          <Spinner label="Loading Ex-Staff..." />
+                        </td>
+                      </tr>
+                    )}
+                    {!isLoadingExStaff && exStaff.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-6 text-center text-muted-text">
+                          No Ex-Staff yet.
+                        </td>
+                      </tr>
+                    )}
+                    {!isLoadingExStaff &&
+                      exStaff.map((member, i) => (
+                        <tr
+                          key={member.id}
+                          className={`border-t border-zinc-100 opacity-75 ${
+                            i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
+                          }`}
+                        >
+                          <td className="px-4 py-3 font-medium text-dark-text">{member.name}</td>
+                          <td className="px-4 py-3 text-muted-text">{member.email}</td>
+                          <td className="px-4 py-3">
+                            <span className="badge-neutral">{roleLabel(member.role)}</span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-text">{member.branch?.name ?? "—"}</td>
+                          <td className="px-4 py-3 text-muted-text">
+                            {member.deletedAt ? new Date(member.deletedAt).toLocaleString() : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1066,12 +1230,102 @@ export default function AdminDashboardPage() {
         <InviteStaffModal
           branches={branches}
           onClose={() => setIsInviteOpen(false)}
-          onInvited={(message) => {
+          onInvited={(created) => {
             setIsInviteOpen(false);
-            setStaffNotice(message);
+            // Section 2.2/2 UX refinement: the generated-Staff-ID credential
+            // display moves to a corner toast that never auto-dismisses -
+            // this is the only time those credentials are ever shown.
+            // Everything else (a real-email add, or any other staffNotice
+            // use like deactivate/reactivate) stays the existing inline
+            // banner, unchanged.
+            if (created.usedGeneratedId && created.tempPassword) {
+              setCredentialToast({
+                name: created.name,
+                staffId: created.email,
+                tempPassword: created.tempPassword,
+              });
+            } else {
+              setStaffNotice(
+                created.tempPassword
+                  ? `${created.name} added. Temporary password: ${created.tempPassword}`
+                  : `${created.name} added.`,
+              );
+            }
             loadStaff();
           }}
         />
+      )}
+
+      {/* Section 2 (Ex-Staff): Delete confirm - separate from Deactivate,
+          which has no confirm step at all (it's easily reversible via
+          Reactivate). Delete is stronger, so it gets one. */}
+      {deleteTarget && (
+        <Modal title="Delete staff member" onClose={() => setDeleteTarget(null)}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-dark-text">
+              Delete <span className="font-semibold">{deleteTarget.name}</span>? They&apos;ll move
+              to the Ex-Staff tab and lose access immediately. Their full order/audit history
+              stays intact - this cannot be undone from here, unlike Deactivate.
+            </p>
+            {staffError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {staffError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteStaff}
+                disabled={isDeletingStaff}
+                className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isDeletingStaff ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Delete
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Section 2.2/2 UX refinement: corner toast, does not auto-dismiss -
+          see components/Toast.tsx. */}
+      {credentialToast && (
+        <Toast title="Staff added - save these credentials" onClose={() => setCredentialToast(null)}>
+          <div className="flex flex-col gap-2 text-sm">
+            <p className="text-dark-text">
+              <span className="font-medium">{credentialToast.name}</span> has no email, so
+              there&apos;s nowhere else these are ever shown. Give them directly to the staff
+              member.
+            </p>
+            <div className="flex flex-col gap-1 rounded-md bg-light-grey p-2.5">
+              <span className="text-xs text-muted-text">Staff ID (used as their login)</span>
+              <span className="break-all font-mono text-dark-text">{credentialToast.staffId}</span>
+            </div>
+            <div className="flex flex-col gap-1 rounded-md bg-light-grey p-2.5">
+              <span className="text-xs text-muted-text">Temporary password</span>
+              <span className="break-all font-mono text-dark-text">
+                {credentialToast.tempPassword}
+              </span>
+            </div>
+          </div>
+        </Toast>
       )}
     </div>
     </DashboardLayout>
@@ -1085,7 +1339,10 @@ function InviteStaffModal({
 }: {
   branches: Branch[];
   onClose: () => void;
-  onInvited: (message: string) => void;
+  // Section 2.2/2 UX refinement: passes the created record up rather than
+  // a pre-built message string, so the parent can decide toast (generated
+  // Staff ID credentials) vs. the existing inline banner (everything else).
+  onInvited: (created: StaffMember) => void;
 }) {
   const [form, setForm] = useState({ name: "", email: "", role: "CASHIER", branchId: "" });
   const [error, setError] = useState<string | null>(null);
@@ -1099,10 +1356,10 @@ function InviteStaffModal({
       setError("Name is required.");
       return;
     }
-    if (!form.email.trim()) {
-      setError("Email is required.");
-      return;
-    }
+    // Section 2.2: email is optional now - branch staff at the target
+    // business may not have one. Omitting it entirely (not sending an
+    // empty string) is what tells the backend to generate a Staff ID
+    // instead of attempting a real invite email.
 
     setIsSaving(true);
     try {
@@ -1110,16 +1367,12 @@ function InviteStaffModal({
         method: "POST",
         body: JSON.stringify({
           name: form.name.trim(),
-          email: form.email.trim(),
+          ...(form.email.trim() && { email: form.email.trim() }),
           role: form.role,
           ...(form.branchId && { branchId: form.branchId }),
         }),
       });
-      onInvited(
-        created.tempPassword
-          ? `${created.name} added. Temporary password: ${created.tempPassword}`
-          : `${created.name} added.`,
-      );
+      onInvited(created);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not add this staff member.");
     } finally {
@@ -1141,7 +1394,7 @@ function InviteStaffModal({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-dark-text">Email</span>
+          <span className="font-medium text-dark-text">Email (optional)</span>
           <input
             type="email"
             value={form.email}
@@ -1149,6 +1402,10 @@ function InviteStaffModal({
             className="input"
             placeholder="jane@example.com"
           />
+          <span className="text-xs text-muted-text">
+            No email? Leave this blank - a Staff ID and temporary password will be
+            generated instead, shown on-screen for you to hand over directly.
+          </span>
         </label>
 
         <label className="flex flex-col gap-1 text-sm">

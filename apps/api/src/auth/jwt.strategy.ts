@@ -51,6 +51,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('This account has been deactivated');
     }
 
+    // Section 2 (Ex-Staff): rejects a still-valid JWT issued before the
+    // account was deleted, on the very next request - same defense this
+    // guard already provides for deactivation.
+    if (user.deletedAt) {
+      throw new UnauthorizedException('This account no longer exists');
+    }
+
     return {
       id: user.id,
       email: user.email,

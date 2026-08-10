@@ -43,6 +43,13 @@ export class AuthService {
       throw new UnauthorizedException('This account has been deactivated');
     }
 
+    // Section 2 (Ex-Staff): a deleted staff member's login must stop
+    // working too, not just disappear from the Staff list - same pattern
+    // as the isActive check just above.
+    if (user.deletedAt) {
+      throw new UnauthorizedException('This account no longer exists');
+    }
+
     const payload = {
       sub: user.id,
       email: user.email,

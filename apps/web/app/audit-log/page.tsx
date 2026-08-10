@@ -23,6 +23,8 @@ const ACTION_LABELS: Record<string, string> = {
   TENANT_SUSPENDED: "Business suspended",
   ORDER_VOIDED: "Order voided",
   STAFF_DEACTIVATED: "Staff deactivated",
+  // Section 2 (Ex-Staff): distinct from STAFF_DEACTIVATED above.
+  STAFF_DELETED: "Staff deleted",
   JOURNAL_CORRECTION: "Journal correction posted",
 };
 
@@ -31,6 +33,7 @@ const ACTION_BADGE: Record<string, string> = {
   TENANT_SUSPENDED: "badge-error",
   ORDER_VOIDED: "badge-error",
   STAFF_DEACTIVATED: "badge-warning",
+  STAFF_DELETED: "badge-error",
   JOURNAL_CORRECTION: "badge-neutral",
 };
 

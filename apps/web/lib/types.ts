@@ -336,6 +336,12 @@ export interface StaffMember {
   createdAt: string;
   /** Only present on the response from inviting a new staff member. */
   tempPassword?: string;
+  /** Section 2.2: true when `email` above is a generated Staff ID
+   *  (no real email was given), not an actual email address. */
+  usedGeneratedId?: boolean;
+  /** Section 2 (Ex-Staff): non-null = permanently deleted, shown in the
+   *  Ex-Staff tab instead of the active Staff list. */
+  deletedAt: string | null;
 }
 
 export type UserRoleName = "SUPER_ADMIN" | "ADMIN" | "MANAGER" | "CASHIER";

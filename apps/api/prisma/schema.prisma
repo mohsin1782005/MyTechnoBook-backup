@@ -169,11 +169,23 @@ model Tenant {
 model User {
   id        String   @id @default(uuid())
   tenantId  String?
-  email     String   @unique
+  // Section 2 (Ex-Staff): deliberately NOT @unique here anymore - enforced
+  // instead via a partial unique index (email) WHERE "deletedAt" IS NULL,
+  // applied by scripts/migrate-ex-staff.ts (Prisma's schema DSL can't
+  // express a partial/filtered unique constraint). This lets a genuinely
+  // new hire reuse a permanently-deleted Ex-Staff member's email without a
+  // DB-level conflict, while that old record's email stays exactly as it
+  // was for the Ex-Staff view - no mangling.
+  email     String
   name      String
   role      UserRole
   authId    String   @unique
   isActive  Boolean  @default(true)
+  // Section 2 (Ex-Staff): non-null = permanently removed from the active
+  // Staff list, shown in Ex-Staff instead, blocked from login. Separate
+  // from isActive - Deactivate/Reactivate are unchanged and still work on
+  // any non-deleted account regardless of this field.
+  deletedAt DateTime?
   branchId  String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
