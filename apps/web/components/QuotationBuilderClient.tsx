@@ -83,31 +83,53 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
   const [isConverting, setIsConverting] = useState(false);
   const [convertedOrderId, setConvertedOrderId] = useState<string | null>(null);
 
+  // Section 1.2 perf fix: this used to Promise.all branches + up to 100
+  // customers and gate the entire form behind both resolving, with no
+  // loading indicator at all in between - a blank screen for however long
+  // the slower of the two took. Only the branch is actually required to
+  // start building a quotation (customer is optional / defaults to
+  // walk-in), so branches now loads on its own and unblocks the form the
+  // moment it resolves; customers loads independently right after and only
+  // disables its own dropdown while in flight, matching the searchable-
+  // customer-picker precedent already on POS (see lib/api.ts callers).
   useEffect(() => {
     if (!session) return;
     (async () => {
       try {
-        const [branchData, customerData] = await Promise.all([
-          apiFetch<Branch[]>("/branches"),
-          // GET /customers now returns a {data,total,page,pageSize} envelope
-          // (UI-HIGH-02) - pageSize=100 (the max) keeps this dropdown's prior
-          // near-complete coverage rather than the new 50-row default.
-          apiFetch<PaginatedCustomers>("/customers?pageSize=100"),
-        ]);
+        const branchData = await apiFetch<Branch[]>("/branches");
         setBranches(branchData);
-        setCustomers(customerData.data);
         if (!isViewMode && session.user.branchId) {
           setBranchId(session.user.branchId);
         } else if (!isViewMode && branchData[0]) {
           setBranchId(branchData[0].id);
         }
       } catch {
-        setSetupError("Could not load branches or customers.");
+        setSetupError("Could not load branches.");
       } finally {
         setSetupLoaded(true);
       }
     })();
   }, [session, isViewMode]);
+
+  const [customersLoading, setCustomersLoading] = useState(true);
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      setCustomersLoading(true);
+      try {
+        // GET /customers now returns a {data,total,page,pageSize} envelope
+        // (UI-HIGH-02) - pageSize=100 (the max) keeps this dropdown's prior
+        // near-complete coverage rather than the new 50-row default.
+        const customerData = await apiFetch<PaginatedCustomers>("/customers?pageSize=100");
+        setCustomers(customerData.data);
+      } catch {
+        // Non-fatal, unlike a failed branch load - the customer field just
+        // stays on "Walk-in / no customer" instead of blocking the form.
+      } finally {
+        setCustomersLoading(false);
+      }
+    })();
+  }, [session]);
 
   useEffect(() => {
     if (!session || !isViewMode || !quotationId) return;
@@ -317,6 +339,16 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
         </div>
       )}
 
+      {/* Section 1.2 perf fix: this state previously had no loading
+          indicator at all - the header would render, then the whole body
+          stayed blank until branches finished loading, which read as the
+          screen being frozen/slow even when the fetch itself was quick. */}
+      {!isViewMode && !quotation && !setupLoaded && (
+        <div className="flex items-center justify-center py-16">
+          <Spinner label="Loading..." />
+        </div>
+      )}
+
       {isViewMode && loadError && (
         <p className="banner-error">
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -354,9 +386,12 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
               <select
                 value={customerId}
                 onChange={(e) => setCustomerId(e.target.value)}
-                className="input"
+                disabled={customersLoading}
+                className="input disabled:cursor-not-allowed disabled:opacity-60"
               >
-                <option value="">Walk-in / no customer</option>
+                <option value="">
+                  {customersLoading ? "Loading customers..." : "Walk-in / no customer"}
+                </option>
                 {customers.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
