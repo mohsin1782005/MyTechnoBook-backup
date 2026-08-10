@@ -1533,9 +1533,19 @@ function ReceiptView({ receipt, onNewSale }: { receipt: ReceiptData; onNewSale: 
       </div>
 
       <div className="flex gap-3">
-        <button onClick={handlePrint} className="btn-secondary py-3 px-6 text-base">
+        {/* Section 1.6: no custom Ctrl+P handling needed - the browser's own
+            Ctrl+P already opens the print dialog, and globals.css's
+            #printable-receipt @media print rule (unconditional, not gated
+            behind this button) already isolates just the receipt for it.
+            This button is a mouse-friendly equivalent, not the only path -
+            the hint here just makes the shortcut discoverable. */}
+        <button
+          onClick={handlePrint}
+          title="Ctrl+P also prints the receipt"
+          className="btn-secondary py-3 px-6 text-base"
+        >
           <Printer className="h-5 w-5" />
-          Print Receipt
+          Print Receipt <span className="text-muted-text">(Ctrl+P)</span>
         </button>
         <button onClick={onNewSale} className="btn-primary py-4 px-10 text-xl font-semibold">
           <Plus className="h-5 w-5" />
