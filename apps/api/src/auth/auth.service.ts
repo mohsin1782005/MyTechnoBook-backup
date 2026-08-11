@@ -3,10 +3,11 @@ import {
   UnauthorizedException,
   ConflictException,
   BadRequestException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 
 @Injectable()
 export class AuthService {
@@ -26,7 +27,24 @@ export class AuthService {
       password,
     });
 
-    if (error || !data.user) {
+    if (error) {
+      // A network/connectivity failure reaching Supabase (DNS, connect
+      // timeout, a 5xx from Supabase itself) surfaces here as an error too -
+      // the auth-js SDK wraps exactly that case in AuthRetryableFetchError,
+      // distinct from a genuine bad-credentials response. Conflating the two
+      // into the same "Invalid email or password" message hides a real
+      // infra problem as a credentials problem - same instinct as the
+      // earlier port-leak fix (don't leak infra detail to the user), just
+      // pointed the other way: don't blame the user's password for
+      // something that isn't their password's fault either.
+      if (isAuthRetryableFetchError(error)) {
+        throw new ServiceUnavailableException(
+          'Service temporarily unavailable, please try again.',
+        );
+      }
+      throw new UnauthorizedException('Invalid email or password');
+    }
+    if (!data.user) {
       throw new UnauthorizedException('Invalid email or password');
     }
 
@@ -94,6 +112,17 @@ export class AuthService {
       email,
       password,
     });
+    // Same distinction as login() above - a network/connectivity failure
+    // reaching Supabase isn't "wrong password," it's infra, and neither
+    // caller (order-void step-up, change-password's current-password
+    // check) wraps this call in a try/catch, so throwing here propagates
+    // cleanly as a 503 instead of being folded into their own "incorrect
+    // password" BadRequestException.
+    if (error && isAuthRetryableFetchError(error)) {
+      throw new ServiceUnavailableException(
+        'Service temporarily unavailable, please try again.',
+      );
+    }
     return !error && !!data.user;
   }
 
