@@ -180,6 +180,8 @@ export interface Supplier {
   phone: string | null;
   email: string | null;
   address: string | null;
+  contactPerson: string | null;
+  paymentTerms: string | null;
   isActive: boolean;
   createdAt: string;
 }

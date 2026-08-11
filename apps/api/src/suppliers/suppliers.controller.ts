@@ -10,7 +10,15 @@ export class SuppliersController {
   @Roles('ADMIN', 'MANAGER')
   async createSupplier(
     @Request() req: any,
-    @Body() body: { name: string; phone?: string; email?: string; address?: string },
+    @Body()
+    body: {
+      name: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+      contactPerson?: string;
+      paymentTerms?: string;
+    },
   ) {
     return this.suppliersService.createSupplier(
       req.user.tenantId,
@@ -18,6 +26,8 @@ export class SuppliersController {
       body.phone,
       body.email,
       body.address,
+      body.contactPerson,
+      body.paymentTerms,
     );
   }
 

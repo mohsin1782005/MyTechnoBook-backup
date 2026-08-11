@@ -190,6 +190,8 @@ function CreateSupplierModal({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [contactPerson, setContactPerson] = useState("");
+  const [paymentTerms, setPaymentTerms] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -209,6 +211,8 @@ function CreateSupplierModal({
           ...(phone.trim() && { phone: phone.trim() }),
           ...(email.trim() && { email: email.trim() }),
           ...(address.trim() && { address: address.trim() }),
+          ...(contactPerson.trim() && { contactPerson: contactPerson.trim() }),
+          ...(paymentTerms.trim() && { paymentTerms: paymentTerms.trim() }),
         }),
       });
       onCreated(name.trim());
@@ -248,6 +252,24 @@ function CreateSupplierModal({
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Address (optional)</span>
           <input value={address} onChange={(e) => setAddress(e.target.value)} className="input" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Contact person (optional)</span>
+          <input
+            value={contactPerson}
+            onChange={(e) => setContactPerson(e.target.value)}
+            className="input"
+            placeholder="Who to call about an order"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Payment terms (optional)</span>
+          <input
+            value={paymentTerms}
+            onChange={(e) => setPaymentTerms(e.target.value)}
+            className="input"
+            placeholder="e.g. Net 30"
+          />
         </label>
 
         {error && (

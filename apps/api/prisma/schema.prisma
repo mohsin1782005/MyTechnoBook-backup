@@ -593,6 +593,8 @@ model Supplier {
   phone     String?
   email     String?
   address   String?
+  contactPerson String?
+  paymentTerms  String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
 

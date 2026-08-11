@@ -19,9 +19,11 @@ export class SuppliersService {
     phone?: string,
     email?: string,
     address?: string,
+    contactPerson?: string,
+    paymentTerms?: string,
   ) {
     return this.prisma.supplier.create({
-      data: { tenantId, name, phone, email, address },
+      data: { tenantId, name, phone, email, address, contactPerson, paymentTerms },
     });
   }
 

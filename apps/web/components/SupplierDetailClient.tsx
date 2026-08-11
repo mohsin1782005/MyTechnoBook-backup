@@ -132,7 +132,15 @@ export default function SupplierDetailClient({ supplierId }: { supplierId: strin
               <p className="text-sm text-muted-text">
                 {supplier.phone || "No phone"}
                 {supplier.email && ` · ${supplier.email}`}
+                {supplier.address && ` · ${supplier.address}`}
               </p>
+              {(supplier.contactPerson || supplier.paymentTerms) && (
+                <p className="text-sm text-muted-text">
+                  {supplier.contactPerson && `Contact: ${supplier.contactPerson}`}
+                  {supplier.contactPerson && supplier.paymentTerms && " · "}
+                  {supplier.paymentTerms && `Terms: ${supplier.paymentTerms}`}
+                </p>
+              )}
             </div>
           </div>
         </div>
