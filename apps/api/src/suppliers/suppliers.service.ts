@@ -57,18 +57,22 @@ export class SuppliersService {
     purchaseOrderId?: string,
     note?: string,
     tx?: PrismaTx,
+    // Section 3.1: the receiving branch, from the purchase order itself -
+    // trailing/optional so callers that don't have one (none currently
+    // do, but future ones might) are unaffected.
+    branchId?: string,
   ) {
     if (amount <= 0) {
       throw new BadRequestException('Amount must be greater than zero');
     }
 
     if (tx) {
-      return this.writePurchase(tx, tenantId, supplierId, amount, createdBy, purchaseOrderId, note);
+      return this.writePurchase(tx, tenantId, supplierId, amount, createdBy, purchaseOrderId, note, branchId);
     }
 
     return this.prisma.$transaction(
       (innerTx) =>
-        this.writePurchase(innerTx, tenantId, supplierId, amount, createdBy, purchaseOrderId, note),
+        this.writePurchase(innerTx, tenantId, supplierId, amount, createdBy, purchaseOrderId, note, branchId),
       TRANSACTION_OPTIONS,
     );
   }
@@ -81,6 +85,7 @@ export class SuppliersService {
     createdBy: string,
     purchaseOrderId: string | undefined,
     note: string | undefined,
+    branchId?: string,
   ) {
     const supplier = await tx.supplier.findFirst({ where: { id: supplierId, tenantId } });
     if (!supplier) {
@@ -119,6 +124,7 @@ export class SuppliersService {
         { accountCode: '2000', direction: 'CREDIT', amount },
       ],
       tx,
+      branchId,
     );
 
     return ledgerEntry;

@@ -239,6 +239,7 @@ model Branch {
   returns Return[]
   productSerials ProductSerial[]
   fixedAssets FixedAsset[]
+  journalEntries JournalEntry[]
 
   @@index([tenantId])
   @@map("branches")
@@ -527,13 +528,23 @@ model JournalEntry {
   description   String
   createdBy     String
   createdAt     DateTime             @default(now())
+  // Section 3.1: nullable, not every entry has a branch to belong to
+  // (cheques, recurring transactions, manual corrections are genuinely
+  // tenant-wide) - populated only where the originating record already
+  // has one (orders, returns, purchase orders, fixed asset depreciation).
+  // Chart of Accounts stays tenant-wide on purpose (standard practice is
+  // one consolidated chart, transactions tagged with a branch dimension,
+  // not a chart per branch) - this is that dimension.
+  branchId      String?
 
   creator User               @relation(fields: [createdBy], references: [id])
+  branch  Branch?            @relation(fields: [branchId], references: [id])
   lines   JournalEntryLine[]
   matchedBankEntries BankStatementEntry[]
 
   @@index([tenantId])
   @@index([referenceType, referenceId])
+  @@index([branchId])
   @@map("journal_entries")
 }
 

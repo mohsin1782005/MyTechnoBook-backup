@@ -175,6 +175,7 @@ export class PurchaseOrdersService {
         po.id,
         undefined,
         tx,
+        po.branchId,
       );
 
       return tx.purchaseOrder.update({

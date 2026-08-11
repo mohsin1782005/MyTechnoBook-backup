@@ -349,6 +349,7 @@ export class OrdersService {
           { accountCode: '4000', direction: 'CREDIT', amount: totalAmount },
         ],
         tx,
+        branchId,
       );
 
       return newOrder;
@@ -470,6 +471,7 @@ export class OrdersService {
           performedBy,
           flippedLines,
           tx,
+          order.branchId,
         );
       }
 

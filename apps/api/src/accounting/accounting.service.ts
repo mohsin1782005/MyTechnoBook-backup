@@ -73,11 +73,19 @@ export class AccountingService {
     });
   }
 
-  async getJournalEntries(tenantId: string, referenceType?: string) {
+  // Section 3.1: branchId comes from the controller, which - for a
+  // MANAGER - is auto-pinned to their own branch by BranchScopeGuard when
+  // omitted (same mechanism every other branch-filterable GET in this app
+  // already uses). ADMIN never gets auto-pinned, so branchId stays
+  // undefined for them and this returns tenant-wide, unchanged. Entries
+  // with no branch (cheques, recurring transactions, manual corrections)
+  // are excluded when branchId is set - not "their branch's data".
+  async getJournalEntries(tenantId: string, referenceType?: string, branchId?: string) {
     return this.prisma.journalEntry.findMany({
       where: {
         tenantId,
         ...(referenceType && { referenceType: referenceType as any }),
+        ...(branchId && { branchId }),
       },
       include: { lines: { include: { account: true } } },
       orderBy: { createdAt: 'desc' },
@@ -118,6 +126,13 @@ export class AccountingService {
     createdBy: string,
     lines: JournalLineInput[],
     tx?: PrismaTx,
+    // Section 3.1: optional, trailing so every existing call site is
+    // unaffected - only passed by callers whose originating record
+    // actually has a branch (orders, returns, purchase orders, fixed
+    // asset depreciation). Left undefined (-> null) for genuinely
+    // tenant-wide entries (cheques, recurring transactions, manual
+    // corrections) - nothing forces a branch onto those.
+    branchId?: string,
   ) {
     const client = tx ?? this.prisma;
 
@@ -159,6 +174,7 @@ export class AccountingService {
         referenceId,
         description,
         createdBy,
+        branchId,
         lines: {
           create: lines.map((line) => ({
             accountId: accountsByCode.get(line.accountCode)!.id,
@@ -265,7 +281,16 @@ export class AccountingService {
   // Income Statement / P&L: Revenue - COGS - Operating Expenses = Net Profit.
   // fromDate/toDate default to the last 30 days, same convention as the
   // orders.service.ts analytics endpoints.
-  async getIncomeStatement(tenantId: string, fromDate?: string, toDate?: string) {
+  // Section 3.1: branchId - see getJournalEntries's comment for how a
+  // MANAGER ends up scoped here automatically. Income Statement (P&L) is
+  // naturally attributable per branch, unlike Trial Balance/Balance
+  // Sheet/Cash Flow below, which stay tenant-wide regardless of role.
+  async getIncomeStatement(
+    tenantId: string,
+    fromDate?: string,
+    toDate?: string,
+    branchId?: string,
+  ) {
     const { from, to } = resolveRange(fromDate, toDate);
 
     const accounts = await this.prisma.chartOfAccount.findMany({
@@ -276,6 +301,7 @@ export class AccountingService {
       accountIds: accounts.map((a) => a.id),
       createdAtGte: from,
       createdAtLte: to,
+      branchId,
     });
 
     const revenueLines: { code: string; name: string; amount: number }[] = [];
@@ -302,7 +328,7 @@ export class AccountingService {
       }
     }
 
-    const cogs = await this.computeCogs(tenantId, from, to);
+    const cogs = await this.computeCogs(tenantId, from, to, branchId);
     const grossProfit = totalRevenue - cogs;
     const netProfit = grossProfit - totalExpenses;
 
@@ -482,7 +508,17 @@ export class AccountingService {
   // account, split by direction, over an optional date window.
   private async sumLinesByAccount(
     tenantId: string,
-    opts: { accountIds: string[]; createdAtGte?: Date; createdAtLte?: Date },
+    opts: {
+      accountIds: string[];
+      createdAtGte?: Date;
+      createdAtLte?: Date;
+      // Section 3.1: only ever passed by getIncomeStatement - Trial
+      // Balance/Balance Sheet/Cash Flow's calls to this helper stay
+      // tenant-wide, since those reflect the whole company's financial
+      // position (shared bank account, etc.), not something that makes
+      // sense to slice per branch.
+      branchId?: string;
+    },
   ) {
     const grouped = await this.prisma.journalEntryLine.groupBy({
       by: ['accountId', 'direction'],
@@ -490,6 +526,7 @@ export class AccountingService {
         accountId: { in: opts.accountIds },
         journalEntry: {
           tenantId,
+          ...(opts.branchId && { branchId: opts.branchId }),
           ...(opts.createdAtGte || opts.createdAtLte
             ? {
                 createdAt: {

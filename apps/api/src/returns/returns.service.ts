@@ -233,6 +233,7 @@ export class ReturnsService {
           { accountCode: creditAccountCode, direction: 'CREDIT', amount: totalAmount },
         ],
         tx,
+        returnRecord.branchId,
       );
 
       if (returnRecord.order.paymentMethod === 'CREDIT' && returnRecord.order.customerId) {

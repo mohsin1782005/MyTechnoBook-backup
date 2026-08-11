@@ -35,13 +35,19 @@ export class AccountingController {
     return this.accountingService.getChartOfAccounts(req.user.tenantId);
   }
 
+  // Section 3.1: branchId is auto-pinned to a MANAGER's own branch by
+  // BranchScopeGuard whenever it's omitted from the query - same
+  // mechanism every other branch-filterable GET in this app already
+  // uses, so nothing MANAGER-specific needed here. ADMIN never gets
+  // auto-pinned, so this stays tenant-wide for them, unchanged.
   @Get('journal-entries')
   @Roles('ADMIN', 'MANAGER')
   async getJournalEntries(
     @Request() req: any,
     @Query('referenceType') referenceType?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.accountingService.getJournalEntries(req.user.tenantId, referenceType);
+    return this.accountingService.getJournalEntries(req.user.tenantId, referenceType, branchId);
   }
 
   @Get('trial-balance')
@@ -51,14 +57,19 @@ export class AccountingController {
   }
 
   // UI-CRIT-02: financial statements.
+  // Section 3.1: branchId - same auto-pin-for-MANAGER mechanism as
+  // getJournalEntries above. Trial Balance/Balance Sheet/Cash Flow below
+  // deliberately don't take a branchId at all - they reflect the whole
+  // company's financial position and stay tenant-wide for every role.
   @Get('income-statement')
   @Roles('ADMIN', 'MANAGER')
   async getIncomeStatement(
     @Request() req: any,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
+    @Query('branchId') branchId?: string,
   ) {
-    return this.accountingService.getIncomeStatement(req.user.tenantId, fromDate, toDate);
+    return this.accountingService.getIncomeStatement(req.user.tenantId, fromDate, toDate, branchId);
   }
 
   @Get('balance-sheet')

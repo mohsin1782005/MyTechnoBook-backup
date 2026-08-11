@@ -18,6 +18,7 @@ import {
   Wrench,
   CheckCircle2,
   FileBarChart2,
+  Info,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -330,6 +331,24 @@ export default function AccountingDashboardPage() {
             </p>
           </div>
         </div>
+
+        {/* Section 3.1: Journal Entries and the Income Statement (in
+            Financial Statements) are scoped to a Manager's own branch -
+            everything else on this page (Chart of Accounts, Trial
+            Balance, Balance Sheet, Cash Flow) stays tenant-wide, since
+            those reflect the whole company's financial position. Called
+            out explicitly so a Manager doesn't read the narrower views as
+            missing data. */}
+        {session.user.role === "MANAGER" && (
+          <div className="flex items-start gap-2 rounded-lg border border-teal/30 bg-teal/5 p-3 text-sm text-dark-text">
+            <Info className="h-4 w-4 shrink-0 text-teal" />
+            <p>
+              Journal Entries and the Income Statement below show only your branch&apos;s
+              activity. Chart of Accounts, Trial Balance, Balance Sheet, and Cash Flow
+              reflect the whole business.
+            </p>
+          </div>
+        )}
 
         <div className="flex gap-1 border-b border-zinc-200">
           <TabButton

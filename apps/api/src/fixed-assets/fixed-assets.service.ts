@@ -93,6 +93,7 @@ export class FixedAssetsService {
           { accountCode: '1040', direction: 'CREDIT', amount },
         ],
         tx,
+        asset.branchId,
       );
 
       return updated;
