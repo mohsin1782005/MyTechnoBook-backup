@@ -25,6 +25,7 @@ import type {
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import CustomerSelect from "@/components/CustomerSelect";
 
 const STATUS_LABELS: Record<"" | GiftCardStatus, string> = {
   "": "All statuses",
@@ -288,7 +289,6 @@ export default function GiftCardsPage() {
 
         {isIssueOpen && (
           <IssueGiftCardModal
-            customers={customers}
             onClose={() => setIsIssueOpen(false)}
             onIssued={async () => {
               setIsIssueOpen(false);
@@ -529,17 +529,16 @@ function GiftCardExpandedRow({
 }
 
 function IssueGiftCardModal({
-  customers,
   onClose,
   onIssued,
 }: {
-  customers: Customer[];
   onClose: () => void;
   onIssued: () => Promise<void>;
 }) {
   const [code, setCode] = useState(() => `GIFT-${Math.floor(100000 + Math.random() * 900000)}`);
   const [initialValue, setInitialValue] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  // Section 4.3: CustomerSelect owns its own search now.
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [expiryDate, setExpiryDate] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -563,7 +562,7 @@ function IssueGiftCardModal({
         body: JSON.stringify({
           code: code.trim(),
           initialValue: value,
-          ...(customerId && { customerId }),
+          ...(selectedCustomer && { customerId: selectedCustomer.id }),
           ...(expiryDate && { expiryDate: new Date(expiryDate).toISOString() }),
         }),
       });
@@ -600,18 +599,11 @@ function IssueGiftCardModal({
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Customer (optional)</span>
-          <select
-            value={customerId}
-            onChange={(e) => setCustomerId(e.target.value)}
-            className="input"
-          >
-            <option value="">No customer</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <CustomerSelect
+            selected={selectedCustomer}
+            onSelect={setSelectedCustomer}
+            placeholder="No customer - search to add one..."
+          />
         </label>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Expiry date (optional)</span>

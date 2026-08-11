@@ -21,7 +21,6 @@ import { apiFetch, ApiError } from "@/lib/api";
 import type {
   Branch,
   Customer,
-  PaginatedCustomers,
   PaginatedProducts,
   Product,
   QuotationWithItems,
@@ -30,6 +29,7 @@ import type {
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
+import CustomerSelect from "@/components/CustomerSelect";
 
 interface CartLine {
   product: Product;
@@ -56,12 +56,14 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
   const isPinned = Boolean(session?.user.branchId);
 
   const [branches, setBranches] = useState<Branch[]>([]);
-  const [customers, setCustomers] = useState<Customer[]>([]);
   const [setupLoaded, setSetupLoaded] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
 
   const [branchId, setBranchId] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  // Section 4.3: CustomerSelect owns its own search now - no more
+  // page-level fetch of the first 100 customers just to feed a <select>.
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const customerId = selectedCustomer?.id ?? "";
 
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Product[]>([]);
@@ -110,26 +112,6 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
       }
     })();
   }, [session, isViewMode]);
-
-  const [customersLoading, setCustomersLoading] = useState(true);
-  useEffect(() => {
-    if (!session) return;
-    (async () => {
-      setCustomersLoading(true);
-      try {
-        // GET /customers now returns a {data,total,page,pageSize} envelope
-        // (UI-HIGH-02) - pageSize=100 (the max) keeps this dropdown's prior
-        // near-complete coverage rather than the new 50-row default.
-        const customerData = await apiFetch<PaginatedCustomers>("/customers?pageSize=100");
-        setCustomers(customerData.data);
-      } catch {
-        // Non-fatal, unlike a failed branch load - the customer field just
-        // stays on "Walk-in / no customer" instead of blocking the form.
-      } finally {
-        setCustomersLoading(false);
-      }
-    })();
-  }, [session]);
 
   useEffect(() => {
     if (!session || !isViewMode || !quotationId) return;
@@ -247,7 +229,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
       });
       setQuotation({
         ...created,
-        customer: customers.find((c) => c.id === customerId) ?? null,
+        customer: selectedCustomer,
         items: created.items.map((it) => ({
           ...it,
           product: cart.find((l) => l.product.id === it.productId)?.product ?? null,
@@ -383,21 +365,11 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
             </label>
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium text-dark-text">Customer (optional)</span>
-              <select
-                value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                disabled={customersLoading}
-                className="input disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <option value="">
-                  {customersLoading ? "Loading customers..." : "Walk-in / no customer"}
-                </option>
-                {customers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+              <CustomerSelect
+                selected={selectedCustomer}
+                onSelect={setSelectedCustomer}
+                placeholder="Walk-in / no customer - search to add one..."
+              />
             </label>
           </div>
 
@@ -684,7 +656,7 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
                 onClick={() => {
                   setQuotation(null);
                   setCart([]);
-                  setCustomerId("");
+                  setSelectedCustomer(null);
                   setConvertedOrderId(null);
                 }}
                 className="btn-secondary"

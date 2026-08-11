@@ -20,7 +20,6 @@ import {
   FileText,
   Users,
   Star,
-  X,
   LogOut,
   Boxes,
   Printer,
@@ -43,7 +42,6 @@ import type {
   LoyaltyAccount,
   LoyaltyRates,
   Order,
-  PaginatedCustomers,
   PaginatedProducts,
   Product,
   RealPaymentMethod,
@@ -52,6 +50,7 @@ import Spinner from "@/components/Spinner";
 import LiveClock from "@/components/LiveClock";
 import AppBrand from "@/components/AppBrand";
 import Modal from "@/components/Modal";
+import CustomerSelect from "@/components/CustomerSelect";
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -106,16 +105,10 @@ export default function PosCheckoutPage() {
   const [isLoadingSetup, setIsLoadingSetup] = useState(true);
   const [setupError, setSetupError] = useState<string | null>(null);
 
-  // --- Customers (for credit sales and loyalty redemption) - debounced live search,
-  // same pattern as product search, rather than a dropdown loading every customer up
-  // front (doesn't scale to a business with thousands of them). ---
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [customerResults, setCustomerResults] = useState<Customer[]>([]);
-  const [isSearchingCustomers, setIsSearchingCustomers] = useState(false);
+  // --- Customers (for credit sales and loyalty redemption) - Section 4.3:
+  // shared CustomerSelect now owns its own debounced search internally. ---
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const customerId = selectedCustomer?.id ?? "";
-  const customerRequestIdRef = useRef(0);
-  const customerAbortControllerRef = useRef<AbortController | null>(null);
 
   // --- Loyalty ---
   const [loyaltyRates, setLoyaltyRates] = useState<LoyaltyRates | null>(null);
@@ -287,60 +280,6 @@ export default function PosCheckoutPage() {
 
   }, [search, session]);
 
-  async function fetchCustomerResults(query: string) {
-    if (!query.trim()) {
-      setCustomerResults([]);
-      return;
-    }
-    const requestId = ++customerRequestIdRef.current;
-    customerAbortControllerRef.current?.abort();
-    const controller = new AbortController();
-    customerAbortControllerRef.current = controller;
-
-    setIsSearchingCustomers(true);
-    try {
-      // GET /customers now returns a {data,total,page,pageSize} envelope (UI-HIGH-02).
-      const result = await apiFetch<PaginatedCustomers>(
-        `/customers?search=${encodeURIComponent(query)}&pageSize=8`,
-        { signal: controller.signal },
-      );
-      if (requestId !== customerRequestIdRef.current) return;
-      setCustomerResults(result.data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      if (requestId !== customerRequestIdRef.current) return;
-    } finally {
-      if (requestId === customerRequestIdRef.current) setIsSearchingCustomers(false);
-    }
-  }
-
-  // Same debounce + sequence-guard pattern as product search above.
-  const skipNextCustomerDebounce = useRef(true);
-  useEffect(() => {
-    if (!session) return;
-    if (skipNextCustomerDebounce.current) {
-      skipNextCustomerDebounce.current = false;
-      return;
-    }
-    const timeoutId = setTimeout(() => {
-      fetchCustomerResults(customerSearch);
-    }, 300);
-    return () => clearTimeout(timeoutId);
-
-  }, [customerSearch, session]);
-
-  function handleSelectCustomer(customer: Customer) {
-    setSelectedCustomer(customer);
-    setCustomerSearch("");
-    setCustomerResults([]);
-  }
-
-  function handleClearCustomer() {
-    setSelectedCustomer(null);
-    setCustomerSearch("");
-    setCustomerResults([]);
-  }
-
   function addToCart(product: Product) {
     setCart((prev) => {
       const existing = prev.find((line) => line.product.id === product.id);
@@ -420,8 +359,6 @@ export default function PosCheckoutPage() {
     setGiftCardAmount(0);
     setGiftCardError(null);
     setSelectedCustomer(null);
-    setCustomerSearch("");
-    setCustomerResults([]);
     setLoyaltyAccount(null);
     setLoyaltyPointsToRedeem(0);
     setAwardLoyaltyPoints(true);
@@ -1001,64 +938,11 @@ export default function PosCheckoutPage() {
             <div className="card flex max-h-[45%] shrink-0 flex-col gap-3 overflow-y-auto p-3">
               <div className="flex flex-col gap-1">
                 <span className="text-sm font-medium text-dark-text">Customer (optional)</span>
-                {selectedCustomer ? (
-                  <div className="flex items-center justify-between gap-2 rounded-md border border-zinc-300 bg-light-grey px-3 py-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-dark-text">
-                        {selectedCustomer.name}
-                      </p>
-                      {selectedCustomer.phone && (
-                        <p className="truncate text-xs text-muted-text">{selectedCustomer.phone}</p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleClearCustomer}
-                      aria-label="Clear customer"
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-text transition-colors duration-150 hover:bg-white hover:text-error"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
-                    <input
-                      value={customerSearch}
-                      onChange={(e) => setCustomerSearch(e.target.value)}
-                      placeholder="Search a customer by name or phone..."
-                      className="input w-full py-2 pl-9 text-base"
-                    />
-                  </div>
-                )}
-
-                {!selectedCustomer && customerSearch.trim() && (
-                  <div className="card mt-1 overflow-hidden">
-                    {isSearchingCustomers ? (
-                      <div className="px-3 py-3">
-                        <Spinner label="Searching..." />
-                      </div>
-                    ) : customerResults.length === 0 ? (
-                      <div className="px-3 py-3 text-center text-sm text-muted-text">
-                        No customers found for &ldquo;{customerSearch}&rdquo;.
-                      </div>
-                    ) : (
-                      customerResults.map((c, i) => (
-                        <button
-                          type="button"
-                          key={c.id}
-                          onClick={() => handleSelectCustomer(c)}
-                          className={`flex w-full items-center justify-between border-t border-zinc-100 px-3 py-2 text-left transition-colors duration-150 first:border-t-0 hover:bg-light-grey ${
-                            i % 2 === 1 ? "bg-light-grey/40" : "bg-white"
-                          }`}
-                        >
-                          <span className="text-sm font-medium text-dark-text">{c.name}</span>
-                          <span className="text-xs text-muted-text">{c.phone || "No phone"}</span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
+                <CustomerSelect
+                  selected={selectedCustomer}
+                  onSelect={setSelectedCustomer}
+                  placeholder="Search a customer by name, phone, or ID number..."
+                />
               </div>
 
               {customerId && loyaltyEnabled && (

@@ -51,12 +51,16 @@ export class CustomersService {
     const safePageSize = Math.min(Math.max(pageSize, 1), CUSTOMERS_MAX_PAGE_SIZE);
     const safePage = Math.max(page, 1);
 
+    // Section 4.3: idNumber added to the OR so the shared CustomerSelect's
+    // "search by name AND customer ID" requirement is actually satisfied
+    // server-side, not just name/phone as before.
     const where = {
       tenantId,
       ...(search && {
         OR: [
           { name: { contains: search, mode: 'insensitive' as const } },
           { phone: { contains: search, mode: 'insensitive' as const } },
+          { idNumber: { contains: search, mode: 'insensitive' as const } },
         ],
       }),
     };

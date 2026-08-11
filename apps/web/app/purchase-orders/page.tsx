@@ -32,6 +32,7 @@ import type {
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import SupplierSelect from "@/components/SupplierSelect";
 
 interface CartLine {
   product: Product;
@@ -476,9 +477,9 @@ function CreatePurchaseOrderModal({
   onClose: () => void;
   onCreated: () => Promise<void>;
 }) {
-  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [suppliersLoaded, setSuppliersLoaded] = useState(false);
-  const [supplierId, setSupplierId] = useState("");
+  // Section 4.4: SupplierSelect fetches/searches its own supplier list now -
+  // no page-level fetch needed just to feed a <select>.
+  const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [branchId, setBranchId] = useState(defaultBranchId);
 
   const [search, setSearch] = useState("");
@@ -490,18 +491,6 @@ function CreatePurchaseOrderModal({
   const [cart, setCart] = useState<CartLine[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setSuppliers(await apiFetch<Supplier[]>("/suppliers"));
-      } catch {
-        // Non-fatal: the select just shows empty; the form still validates on submit.
-      } finally {
-        setSuppliersLoaded(true);
-      }
-    })();
-  }, []);
 
   async function fetchResults(query: string) {
     if (!query.trim()) {
@@ -571,7 +560,7 @@ function CreatePurchaseOrderModal({
     e.preventDefault();
     setError(null);
 
-    if (!supplierId) {
+    if (!selectedSupplier) {
       setError("Select a supplier.");
       return;
     }
@@ -594,7 +583,7 @@ function CreatePurchaseOrderModal({
         method: "POST",
         body: JSON.stringify({
           branchId,
-          supplierId,
+          supplierId: selectedSupplier.id,
           items: cart.map((l) => ({
             productId: l.product.id,
             quantity: l.quantity,
@@ -616,19 +605,7 @@ function CreatePurchaseOrderModal({
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">Supplier</span>
-            <select
-              value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
-              className="input"
-              disabled={!suppliersLoaded}
-            >
-              <option value="">Select a supplier...</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <SupplierSelect selected={selectedSupplier} onSelect={setSelectedSupplier} />
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">Branch</span>

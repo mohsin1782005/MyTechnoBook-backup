@@ -26,6 +26,8 @@ import type {
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import CustomerSelect from "@/components/CustomerSelect";
+import SupplierSelect from "@/components/SupplierSelect";
 
 const STATUS_LABELS: Record<"" | ChequeStatus, string> = {
   "": "All statuses",
@@ -308,8 +310,6 @@ export default function ChequesPage() {
 
         {isCreateOpen && (
           <RecordChequeModal
-            customers={customers}
-            suppliers={suppliers}
             onClose={() => setIsCreateOpen(false)}
             onCreated={async () => {
               setIsCreateOpen(false);
@@ -323,13 +323,9 @@ export default function ChequesPage() {
 }
 
 function RecordChequeModal({
-  customers,
-  suppliers,
   onClose,
   onCreated,
 }: {
-  customers: Customer[];
-  suppliers: Supplier[];
   onClose: () => void;
   onCreated: () => Promise<void>;
 }) {
@@ -337,8 +333,9 @@ function RecordChequeModal({
   const [bankName, setBankName] = useState("");
   const [amount, setAmount] = useState("");
   const [relatedType, setRelatedType] = useState<ChequeRelatedType>("CUSTOMER_PAYMENT");
-  const [customerId, setCustomerId] = useState("");
-  const [supplierId, setSupplierId] = useState("");
+  // Section 4.3/4.4: CustomerSelect/SupplierSelect own their own search now.
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [issuedDate, setIssuedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -356,11 +353,11 @@ function RecordChequeModal({
       setError("Enter an amount greater than zero.");
       return;
     }
-    if (relatedType === "CUSTOMER_PAYMENT" && !customerId) {
+    if (relatedType === "CUSTOMER_PAYMENT" && !selectedCustomer) {
       setError("Select a customer.");
       return;
     }
-    if (relatedType === "SUPPLIER_PAYMENT" && !supplierId) {
+    if (relatedType === "SUPPLIER_PAYMENT" && !selectedSupplier) {
       setError("Select a supplier.");
       return;
     }
@@ -375,7 +372,9 @@ function RecordChequeModal({
           amount: value,
           relatedType,
           issuedDate: new Date(issuedDate).toISOString(),
-          ...(relatedType === "CUSTOMER_PAYMENT" ? { customerId } : { supplierId }),
+          ...(relatedType === "CUSTOMER_PAYMENT"
+            ? { customerId: selectedCustomer!.id }
+            : { supplierId: selectedSupplier!.id }),
         }),
       });
       await onCreated();
@@ -438,8 +437,8 @@ function RecordChequeModal({
             value={relatedType}
             onChange={(e) => {
               setRelatedType(e.target.value as ChequeRelatedType);
-              setCustomerId("");
-              setSupplierId("");
+              setSelectedCustomer(null);
+              setSelectedSupplier(null);
             }}
             className="input"
           >
@@ -451,34 +450,12 @@ function RecordChequeModal({
         {relatedType === "CUSTOMER_PAYMENT" ? (
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">Customer</span>
-            <select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              className="input"
-            >
-              <option value="">Select a customer...</option>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <CustomerSelect selected={selectedCustomer} onSelect={setSelectedCustomer} />
           </label>
         ) : (
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">Supplier</span>
-            <select
-              value={supplierId}
-              onChange={(e) => setSupplierId(e.target.value)}
-              className="input"
-            >
-              <option value="">Select a supplier...</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <SupplierSelect selected={selectedSupplier} onSelect={setSelectedSupplier} />
           </label>
         )}
 
