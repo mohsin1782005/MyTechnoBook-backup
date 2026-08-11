@@ -13,7 +13,7 @@ export class PurchaseOrdersController {
     @Body() body: {
       branchId: string;
       supplierId: string;
-      items: { productId: string; quantity: number; unitCost: number }[];
+      items: { productId: string; quantity: number; unitCost?: number }[];
     },
   ) {
     return this.purchaseOrdersService.createPurchaseOrder(
@@ -49,8 +49,19 @@ export class PurchaseOrdersController {
 
   @Post(':id/receive')
   @Roles('ADMIN', 'MANAGER')
-  async receivePurchaseOrder(@Request() req: any, @Param('id') id: string) {
-    return this.purchaseOrdersService.receivePurchaseOrder(req.user.tenantId, id, req.user.id);
+  async receivePurchaseOrder(
+    @Request() req: any,
+    @Param('id') id: string,
+    // Section 4.5: optional - only needed when some line was left without a
+    // cost at creation time.
+    @Body() body?: { costOverrides?: { itemId: string; unitCost: number }[] },
+  ) {
+    return this.purchaseOrdersService.receivePurchaseOrder(
+      req.user.tenantId,
+      id,
+      req.user.id,
+      body?.costOverrides,
+    );
   }
 
   @Post(':id/cancel')

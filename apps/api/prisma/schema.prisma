@@ -628,12 +628,15 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderItem {
-  id              String  @id @default(uuid())
+  id              String   @id @default(uuid())
   purchaseOrderId String
   productId       String
   quantity        Int
-  unitCost        Decimal @db.Decimal(12, 2)
-  subtotal        Decimal @db.Decimal(12, 2)
+  // Section 4.5: nullable - cost is sometimes unknown at creation time and
+  // gets filled in later, at receive time (see receivePurchaseOrder, which
+  // blocks receiving until every item has a resolved cost).
+  unitCost        Decimal? @db.Decimal(12, 2)
+  subtotal        Decimal? @db.Decimal(12, 2)
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   product       Product       @relation(fields: [productId], references: [id])

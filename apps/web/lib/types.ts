@@ -207,8 +207,10 @@ export interface PurchaseOrderWithItems {
     id: string;
     productId: string;
     quantity: number;
-    unitCost: string;
-    subtotal: string;
+    // Section 4.5: cost may be left blank at creation time, filled in later
+    // at receive time.
+    unitCost: string | null;
+    subtotal: string | null;
     product: Product | null;
   }[];
 }

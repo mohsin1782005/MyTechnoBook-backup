@@ -37,7 +37,9 @@ import SupplierSelect from "@/components/SupplierSelect";
 interface CartLine {
   product: Product;
   quantity: number;
-  unitCost: number;
+  // Section 4.5: raw input string, not a number - "" is a genuinely blank/
+  // unknown cost, not zero. Resolved to a number (or omitted) on submit.
+  unitCost: string;
 }
 
 const STATUS_LABELS: Record<"" | PurchaseOrderStatus, string> = {
@@ -78,6 +80,9 @@ export default function PurchaseOrdersPage() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  // Section 4.5: only opened when the PO actually has a line still missing
+  // a cost - otherwise Receive behaves exactly as before, no extra click.
+  const [receivingPO, setReceivingPO] = useState<PurchaseOrderWithItems | null>(null);
 
   // UI-CRIT-04: one shared printable-doc block rather than one hidden block
   // per row - the target just swaps before window.print() fires.
@@ -139,6 +144,18 @@ export default function PurchaseOrdersPage() {
       setActionError(e instanceof ApiError ? e.message : "That action could not be completed.");
     } finally {
       setActioningId(null);
+    }
+  }
+
+  // Section 4.5: a line left without a cost at creation must be resolved
+  // before it can be received - if any is still missing, collect it first
+  // instead of letting the plain receive call 400.
+  function handleReceiveClick(po: PurchaseOrderWithItems) {
+    const missing = po.items.some((it) => it.unitCost == null);
+    if (missing) {
+      setReceivingPO(po);
+    } else {
+      handleAction(po.id, "receive");
     }
   }
 
@@ -275,6 +292,11 @@ export default function PurchaseOrdersPage() {
                 orders.map((po, i) => {
                   const isOpen = expanded === po.id;
                   const itemCount = po.items.reduce((s, it) => s + it.quantity, 0);
+                  // Section 4.5: a DRAFT/SENT PO's totalAmount can still be
+                  // partial if some line has no cost yet - flag that here so
+                  // it's never misread as final. Never true once RECEIVED,
+                  // since receiving resolves every line's cost.
+                  const hasUnresolvedCost = po.items.some((it) => it.unitCost == null);
                   return (
                     <Fragment key={po.id}>
                       <tr
@@ -297,6 +319,14 @@ export default function PurchaseOrdersPage() {
                         <td className="px-4 py-3 text-muted-text">{itemCount}</td>
                         <td className="px-4 py-3 text-right font-medium text-navy">
                           {formatCurrency(po.totalAmount)}
+                          {hasUnresolvedCost && (
+                            <span
+                              className="ml-1 text-xs font-normal text-muted-text"
+                              title="Some lines have no cost yet - this total will change once they're resolved at receive time."
+                            >
+                              (partial)
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <span className={statusBadgeClass(po.status)}>{po.status}</span>
@@ -348,7 +378,7 @@ export default function PurchaseOrdersPage() {
                                   disabled={actioningId === po.id}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    handleAction(po.id, "receive");
+                                    handleReceiveClick(po);
                                   }}
                                   className="btn-secondary !px-2 !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                                 >
@@ -390,11 +420,18 @@ export default function PurchaseOrdersPage() {
                                   <span className="text-dark-text">
                                     {it.product?.name ?? "Unknown product"}{" "}
                                     <span className="text-muted-text">
-                                      ×{it.quantity} @ {formatCurrency(it.unitCost)}
+                                      ×{it.quantity} @{" "}
+                                      {it.unitCost != null ? (
+                                        formatCurrency(it.unitCost)
+                                      ) : (
+                                        <span className="badge-warning !py-0 text-xs">
+                                          Cost not set
+                                        </span>
+                                      )}
                                     </span>
                                   </span>
                                   <span className="text-dark-text">
-                                    {formatCurrency(it.subtotal)}
+                                    {it.subtotal != null ? formatCurrency(it.subtotal) : "—"}
                                   </span>
                                 </div>
                               ))}
@@ -417,6 +454,17 @@ export default function PurchaseOrdersPage() {
             onClose={() => setIsCreateOpen(false)}
             onCreated={async () => {
               setIsCreateOpen(false);
+              await load();
+            }}
+          />
+        )}
+
+        {receivingPO && (
+          <ReceiveCostsModal
+            po={receivingPO}
+            onClose={() => setReceivingPO(null)}
+            onReceived={async () => {
+              setReceivingPO(null);
               await load();
             }}
           />
@@ -447,8 +495,8 @@ export default function PurchaseOrdersPage() {
                   <tr key={it.id}>
                     <td>{it.product?.name ?? "Unknown product"}</td>
                     <td>{it.quantity}</td>
-                    <td>{formatCurrency(it.unitCost)}</td>
-                    <td>{formatCurrency(it.subtotal)}</td>
+                    <td>{it.unitCost != null ? formatCurrency(it.unitCost) : "Not set"}</td>
+                    <td>{it.subtotal != null ? formatCurrency(it.subtotal) : "—"}</td>
                   </tr>
                 ))}
                 <tr className="doc-total-row">
@@ -461,6 +509,100 @@ export default function PurchaseOrdersPage() {
         )}
       </div>
     </DashboardLayout>
+  );
+}
+
+// Section 4.5: only shown when receiving a PO that has at least one line
+// still missing a cost - collects just those lines, then retries receive
+// with costOverrides. Lines that already had a cost are untouched/not shown.
+function ReceiveCostsModal({
+  po,
+  onClose,
+  onReceived,
+}: {
+  po: PurchaseOrderWithItems;
+  onClose: () => void;
+  onReceived: () => Promise<void>;
+}) {
+  const missingItems = po.items.filter((it) => it.unitCost == null);
+  const [costs, setCosts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(missingItems.map((it) => [it.id, ""])),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const entries = Object.entries(costs);
+    if (entries.some(([, v]) => v.trim() === "" || Number(v) < 0 || Number.isNaN(Number(v)))) {
+      setError("Enter a valid cost (0 or more) for every line.");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await apiFetch(`/purchase-orders/${po.id}/receive`, {
+        method: "POST",
+        body: JSON.stringify({
+          costOverrides: entries.map(([itemId, unitCost]) => ({
+            itemId,
+            unitCost: Number(unitCost),
+          })),
+        }),
+      });
+      await onReceived();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not receive this purchase order.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal title="Enter missing costs to receive" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <p className="text-sm text-muted-text">
+          These lines had no cost entered when this order was created. Enter a cost for each
+          before it can be received - inventory value and the supplier ledger both depend on it.
+        </p>
+        <div className="flex flex-col gap-2">
+          {missingItems.map((it, i) => (
+            <label key={it.id} className="flex items-center justify-between gap-3">
+              <span className="min-w-0 flex-1 truncate text-sm text-dark-text">
+                {it.product?.name ?? "Unknown product"}{" "}
+                <span className="text-muted-text">×{it.quantity}</span>
+              </span>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                autoFocus={i === 0}
+                value={costs[it.id]}
+                onChange={(e) => setCosts((prev) => ({ ...prev, [it.id]: e.target.value }))}
+                className="input w-28 !py-1 text-right text-sm"
+                aria-label={`Unit cost for ${it.product?.name ?? "product"}`}
+              />
+            </label>
+          ))}
+        </div>
+
+        {error && (
+          <p className="banner-error">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-secondary">
+            Cancel
+          </button>
+          <button type="submit" disabled={isSubmitting} className="btn-primary">
+            {isSubmitting ? "Receiving..." : "Receive purchase order"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -532,7 +674,16 @@ function CreatePurchaseOrderModal({
           l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l,
         );
       }
-      return [...prev, { product, quantity: 1, unitCost: Number(product.unitPrice) }];
+      // Section 4.5: cost is optional now - pre-fill with the product's
+      // last-known cost as a starting guess if one exists, otherwise leave
+      // it genuinely blank rather than defaulting to the sale price (cost
+      // isn't price, and forcing a guess defeats the point of this being
+      // optional).
+      const knownCost = Number(product.costPrice);
+      return [
+        ...prev,
+        { product, quantity: 1, unitCost: knownCost > 0 ? String(knownCost) : "" },
+      ];
     });
     setSearch("");
     setResults([]);
@@ -544,7 +695,7 @@ function CreatePurchaseOrderModal({
     );
   }
 
-  function updateCost(productId: string, unitCost: number) {
+  function updateCost(productId: string, unitCost: string) {
     setCart((prev) =>
       prev.map((l) => (l.product.id === productId ? { ...l, unitCost } : l)),
     );
@@ -554,7 +705,10 @@ function CreatePurchaseOrderModal({
     setCart((prev) => prev.filter((l) => l.product.id !== productId));
   }
 
-  const cartTotal = cart.reduce((sum, l) => sum + l.quantity * l.unitCost, 0);
+  // Blank lines count as 0 toward this running total - it's a "so far"
+  // figure, not a promise every line is costed (see the banner in the JSX).
+  const cartTotal = cart.reduce((sum, l) => sum + l.quantity * (Number(l.unitCost) || 0), 0);
+  const hasBlankCost = cart.some((l) => l.unitCost.trim() === "");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -587,7 +741,7 @@ function CreatePurchaseOrderModal({
           items: cart.map((l) => ({
             productId: l.product.id,
             quantity: l.quantity,
-            unitCost: l.unitCost,
+            ...(l.unitCost.trim() !== "" && { unitCost: Number(l.unitCost) }),
           })),
         }),
       });
@@ -682,12 +836,15 @@ function CreatePurchaseOrderModal({
                   min={0}
                   step="0.01"
                   value={line.unitCost}
-                  onChange={(e) => updateCost(line.product.id, Number(e.target.value) || 0)}
-                  className="input w-24 !py-1 text-right text-sm"
+                  onChange={(e) => updateCost(line.product.id, e.target.value)}
+                  placeholder="Cost unknown"
+                  className="input w-28 !py-1 text-right text-sm"
                   aria-label={`Unit cost for ${line.product.name}`}
                 />
                 <span className="w-20 text-right text-sm font-medium text-navy">
-                  {formatCurrency(line.quantity * line.unitCost)}
+                  {line.unitCost.trim() === ""
+                    ? "—"
+                    : formatCurrency(line.quantity * Number(line.unitCost))}
                 </span>
                 <button
                   type="button"
@@ -703,9 +860,19 @@ function CreatePurchaseOrderModal({
 
         {cart.length > 0 && (
           <div className="flex items-center justify-between border-t border-zinc-200 pt-3">
-            <span className="text-sm font-medium text-dark-text">Total</span>
+            <span className="text-sm font-medium text-dark-text">
+              {hasBlankCost ? "Total so far" : "Total"}
+            </span>
             <span className="text-lg font-bold text-navy">{formatCurrency(cartTotal)}</span>
           </div>
+        )}
+
+        {hasBlankCost && (
+          <p className="banner-warning">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            Some lines have no cost yet - that&apos;s fine to save as a draft, but every line
+            will need a cost before this order can be received.
+          </p>
         )}
 
         {error && (
