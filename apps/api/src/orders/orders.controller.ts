@@ -53,20 +53,27 @@ export class OrdersController {
 
   // "Void/reversal authority" - deliberately not CASHIER. BranchScopeGuard still pins
   // a MANAGER to voiding only their own branch's orders via the owned-write-route table.
+  // Section 5.2/5.3: body no longer carries the caller's own password - a
+  // MANAGER now supplies adminStepUp (an Admin's credentials) instead of
+  // re-verifying themselves; ADMIN needs neither.
   @Post(':id/void')
   @Roles('ADMIN', 'MANAGER')
   async voidOrder(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { password: string; reason?: string },
+    @Body()
+    body: {
+      reason?: string;
+      adminStepUp?: { email?: string; password?: string };
+    },
   ) {
     return this.ordersService.voidOrder(
       req.user.tenantId,
       id,
       req.user.id,
-      req.user.email,
-      body.password,
+      req.user.role,
       body.reason,
+      body.adminStepUp,
     );
   }
 

@@ -89,7 +89,12 @@ export default function OrderHistoryPage() {
   // branch processed a shared till's sales, not something they need.
   const canSeeProcessedBy = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
   const [voidTarget, setVoidTarget] = useState<OrderWithItems | null>(null);
-  const [voidPassword, setVoidPassword] = useState("");
+  // Section 5.2/5.3: an ADMIN caller needs neither of these (top of the
+  // chain, no step-up at all now); a MANAGER caller needs an Admin's
+  // credentials instead of their own - these two replace the old single
+  // "your password" field.
+  const [voidAdminEmail, setVoidAdminEmail] = useState("");
+  const [voidAdminPassword, setVoidAdminPassword] = useState("");
   const [voidReason, setVoidReason] = useState("");
   const [isVoiding, setIsVoiding] = useState(false);
   const [voidError, setVoidError] = useState<string | null>(null);
@@ -149,7 +154,8 @@ export default function OrderHistoryPage() {
 
   function openVoidModal(order: OrderWithItems) {
     setVoidTarget(order);
-    setVoidPassword("");
+    setVoidAdminEmail("");
+    setVoidAdminPassword("");
     setVoidReason("");
     setVoidError(null);
   }
@@ -163,9 +169,15 @@ export default function OrderHistoryPage() {
     setIsVoiding(true);
     setVoidError(null);
     try {
+      const isManager = session?.user.role === "MANAGER";
       await apiFetch(`/orders/${voidTarget.id}/void`, {
         method: "POST",
-        body: JSON.stringify({ password: voidPassword, reason: voidReason || undefined }),
+        body: JSON.stringify({
+          reason: voidReason || undefined,
+          ...(isManager && {
+            adminStepUp: { email: voidAdminEmail, password: voidAdminPassword },
+          }),
+        }),
       });
       setVoidTarget(null);
       await load();
@@ -468,24 +480,41 @@ export default function OrderHistoryPage() {
             </p>
           )}
 
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-dark-text">
-              Confirm your password to continue
-            </span>
-            <input
-              type="password"
-              autoFocus
-              value={voidPassword}
-              onChange={(e) => setVoidPassword(e.target.value)}
-              className="input"
-              placeholder="Your account password"
-            />
-          </label>
+          {/* Section 5.2/5.3: Admin needs no step-up at all to void - Manager
+              needs an Admin's approval instead of their own password. */}
+          {session?.user.role === "MANAGER" && (
+            <>
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-medium text-dark-text">
+                  Admin approval required - admin email
+                </span>
+                <input
+                  type="email"
+                  autoFocus
+                  value={voidAdminEmail}
+                  onChange={(e) => setVoidAdminEmail(e.target.value)}
+                  className="input"
+                  placeholder="admin@business.com"
+                />
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-medium text-dark-text">Admin password</span>
+                <input
+                  type="password"
+                  value={voidAdminPassword}
+                  onChange={(e) => setVoidAdminPassword(e.target.value)}
+                  className="input"
+                  placeholder="That admin's account password"
+                />
+              </label>
+            </>
+          )}
 
           <label className="flex flex-col gap-1">
             <span className="text-sm font-medium text-dark-text">Reason (optional)</span>
             <input
               type="text"
+              autoFocus={session?.user.role === "ADMIN"}
               value={voidReason}
               onChange={(e) => setVoidReason(e.target.value)}
               className="input"
@@ -499,7 +528,10 @@ export default function OrderHistoryPage() {
             </button>
             <button
               onClick={handleConfirmVoid}
-              disabled={isVoiding || !voidPassword}
+              disabled={
+                isVoiding ||
+                (session?.user.role === "MANAGER" && (!voidAdminEmail || !voidAdminPassword))
+              }
               className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isVoiding ? "Voiding..." : "Void sale"}

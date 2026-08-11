@@ -1,10 +1,14 @@
 import { Controller, Post, Get, Body, Param, Request } from '@nestjs/common';
 import { SuppliersService } from './suppliers.service';
+import { AuthService } from '../auth/auth.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
 @Controller('suppliers')
 export class SuppliersController {
-  constructor(private suppliersService: SuppliersService) {}
+  constructor(
+    private suppliersService: SuppliersService,
+    private authService: AuthService,
+  ) {}
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
@@ -60,13 +64,26 @@ export class SuppliersController {
     );
   }
 
+  // Section 5.2: real cash leaving the business to a supplier on a
+  // Manager's word alone - now needs Admin approval instead.
   @Post(':id/ledger/payment')
   @Roles('ADMIN', 'MANAGER')
   async recordPayment(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: { amount: number; paymentMethod: string; note?: string },
+    @Body()
+    body: {
+      amount: number;
+      paymentMethod: string;
+      note?: string;
+      adminStepUp?: { email?: string; password?: string };
+    },
   ) {
+    await this.authService.requireStepUpForManager(
+      req.user.role,
+      req.user.tenantId,
+      body.adminStepUp,
+    );
     return this.suppliersService.recordPayment(
       req.user.tenantId,
       id,

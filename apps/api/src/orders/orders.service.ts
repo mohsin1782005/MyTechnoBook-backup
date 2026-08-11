@@ -362,27 +362,30 @@ export class OrdersService {
   // and unwinds every ledger side-effect the original sale created (customer credit,
   // loyalty earn/redeem, gift-card redemption) - all append-only, mirroring the same
   // pattern Returns already uses, rather than editing or deleting the original rows.
-  // Requires step-up password re-verification, enforced here (not trusted from the
-  // frontend), before any of it runs.
+  // Requires step-up re-verification for a MANAGER caller (Admin approval -
+  // see below), enforced here (not trusted from the frontend), before any
+  // of it runs. An ADMIN caller needs none at all (Section 5.3).
   async voidOrder(
     tenantId: string,
     orderId: string,
     performedBy: string,
-    performedByEmail: string,
-    password: string,
+    callerRole: string,
     reason?: string,
+    adminStepUp?: { email?: string; password?: string },
   ) {
-    // BadRequestException (400), not Unauthorized (401): the caller's JWT session is
-    // still perfectly valid here - only the re-typed password was wrong. The frontend's
-    // apiFetch treats every 401 as "session expired" and force-logs the user out, which
-    // would be exactly the wrong reaction to a mistyped confirmation password.
-    const passwordValid = await this.authService.verifyPassword(
-      performedByEmail,
-      password,
+    // Section 5.2/5.3: replaces the old unconditional self-password-
+    // re-verification. Admin is the top of the chain and no longer proves
+    // anything to void an order (5.3 - was previously required to re-type
+    // their own password too, with no role exemption at all). A Manager
+    // now needs Admin approval instead of self-verifying (5.2's "tier
+    // above" - a Manager could otherwise void a sale and pocket the cash
+    // with nobody else's sign-off). CASHIER can't reach this endpoint at
+    // all (@Roles on the controller), so no third branch is needed here.
+    await this.authService.requireStepUpForManager(
+      callerRole,
+      tenantId,
+      adminStepUp,
     );
-    if (!passwordValid) {
-      throw new BadRequestException('Password is incorrect');
-    }
 
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, tenantId },
@@ -403,154 +406,156 @@ export class OrdersService {
       );
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      for (const item of order.items) {
-        const existing = await tx.branchInventory.findUnique({
-          where: {
-            branchId_productId: {
-              branchId: order.branchId,
-              productId: item.productId,
-            },
-          },
-        });
-
-        if (existing) {
-          await tx.branchInventory.update({
+    return this.prisma
+      .$transaction(async (tx) => {
+        for (const item of order.items) {
+          const existing = await tx.branchInventory.findUnique({
             where: {
               branchId_productId: {
                 branchId: order.branchId,
                 productId: item.productId,
               },
             },
-            data: { quantity: { increment: item.quantity } },
           });
-        } else {
-          await tx.branchInventory.create({
+
+          if (existing) {
+            await tx.branchInventory.update({
+              where: {
+                branchId_productId: {
+                  branchId: order.branchId,
+                  productId: item.productId,
+                },
+              },
+              data: { quantity: { increment: item.quantity } },
+            });
+          } else {
+            await tx.branchInventory.create({
+              data: {
+                tenantId,
+                branchId: order.branchId,
+                productId: item.productId,
+                quantity: item.quantity,
+              },
+            });
+          }
+
+          await tx.inventoryMovement.create({
             data: {
               tenantId,
               branchId: order.branchId,
               productId: item.productId,
+              movementType: 'VOID',
               quantity: item.quantity,
+              referenceId: order.id,
+              createdBy: performedBy,
             },
           });
         }
 
-        await tx.inventoryMovement.create({
-          data: {
-            tenantId,
-            branchId: order.branchId,
-            productId: item.productId,
-            movementType: 'VOID',
-            quantity: item.quantity,
-            referenceId: order.id,
-            createdBy: performedBy,
-          },
+        // Reversing entry: same accounts as the original sale, direction flipped -
+        // standard bookkeeping practice, and it keeps the original entry untouched.
+        const originalEntry = await tx.journalEntry.findFirst({
+          where: { tenantId, referenceType: 'ORDER', referenceId: order.id },
+          include: { lines: { include: { account: true } } },
         });
-      }
-
-      // Reversing entry: same accounts as the original sale, direction flipped -
-      // standard bookkeeping practice, and it keeps the original entry untouched.
-      const originalEntry = await tx.journalEntry.findFirst({
-        where: { tenantId, referenceType: 'ORDER', referenceId: order.id },
-        include: { lines: { include: { account: true } } },
-      });
-      if (originalEntry) {
-        const flippedLines = originalEntry.lines.map((line) => ({
-          accountCode: line.account.code,
-          direction:
-            line.direction === 'DEBIT'
-              ? ('CREDIT' as const)
-              : ('DEBIT' as const),
-          amount: Number(line.amount),
-        }));
-        await this.accountingService.createJournalEntry(
-          tenantId,
-          'ORDER_VOID',
-          order.id,
-          `Void of order ${order.id}`,
-          performedBy,
-          flippedLines,
-          tx,
-          order.branchId,
-        );
-      }
-
-      if (order.paymentMethod === 'CREDIT' && order.customerId) {
-        await this.customersService.recordCreditRefund(
-          tenantId,
-          order.customerId,
-          Number(order.totalAmount),
-          performedBy,
-          order.id,
-          'Order voided',
-          tx,
-        );
-      }
-
-      const loyaltyTxns = await tx.loyaltyTransaction.findMany({
-        where: { tenantId, orderId: order.id },
-      });
-      for (const loyaltyTxn of loyaltyTxns) {
-        const account = await tx.loyaltyAccount.findUnique({
-          where: { id: loyaltyTxn.loyaltyAccountId },
-        });
-        if (!account) continue;
-
-        if (loyaltyTxn.points > 0) {
-          // Was an earn - reverse it by redeeming the same points back out. Fails
-          // (and rolls back the whole void) if the customer already spent them
-          // elsewhere, since there'd be nothing left to take back.
-          await this.loyaltyService.redeemPoints(
+        if (originalEntry) {
+          const flippedLines = originalEntry.lines.map((line) => ({
+            accountCode: line.account.code,
+            direction:
+              line.direction === 'DEBIT'
+                ? ('CREDIT' as const)
+                : ('DEBIT' as const),
+            amount: Number(line.amount),
+          }));
+          await this.accountingService.createJournalEntry(
             tenantId,
-            account.customerId,
-            loyaltyTxn.points,
-            `Reversed - order ${order.id} voided`,
+            'ORDER_VOID',
             order.id,
+            `Void of order ${order.id}`,
+            performedBy,
+            flippedLines,
             tx,
+            order.branchId,
           );
-        } else if (loyaltyTxn.points < 0) {
-          // Was a redemption - give the points back.
-          await this.loyaltyService.earnPoints(
+        }
+
+        if (order.paymentMethod === 'CREDIT' && order.customerId) {
+          await this.customersService.recordCreditRefund(
             tenantId,
-            account.customerId,
-            -loyaltyTxn.points,
-            `Reversed - order ${order.id} voided`,
+            order.customerId,
+            Number(order.totalAmount),
+            performedBy,
             order.id,
+            'Order voided',
             tx,
           );
         }
-      }
 
-      await this.giftCardsService.reverseRedemptionsForOrder(
-        tenantId,
-        order.id,
-        performedBy,
-        tx,
-      );
+        const loyaltyTxns = await tx.loyaltyTransaction.findMany({
+          where: { tenantId, orderId: order.id },
+        });
+        for (const loyaltyTxn of loyaltyTxns) {
+          const account = await tx.loyaltyAccount.findUnique({
+            where: { id: loyaltyTxn.loyaltyAccountId },
+          });
+          if (!account) continue;
 
-      return tx.order.update({
-        where: { id: order.id },
-        data: {
-          status: 'VOIDED',
-          voidedAt: new Date(),
-          voidedBy: performedBy,
-          voidReason: reason,
-        },
+          if (loyaltyTxn.points > 0) {
+            // Was an earn - reverse it by redeeming the same points back out. Fails
+            // (and rolls back the whole void) if the customer already spent them
+            // elsewhere, since there'd be nothing left to take back.
+            await this.loyaltyService.redeemPoints(
+              tenantId,
+              account.customerId,
+              loyaltyTxn.points,
+              `Reversed - order ${order.id} voided`,
+              order.id,
+              tx,
+            );
+          } else if (loyaltyTxn.points < 0) {
+            // Was a redemption - give the points back.
+            await this.loyaltyService.earnPoints(
+              tenantId,
+              account.customerId,
+              -loyaltyTxn.points,
+              `Reversed - order ${order.id} voided`,
+              order.id,
+              tx,
+            );
+          }
+        }
+
+        await this.giftCardsService.reverseRedemptionsForOrder(
+          tenantId,
+          order.id,
+          performedBy,
+          tx,
+        );
+
+        return tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: 'VOIDED',
+            voidedAt: new Date(),
+            voidedBy: performedBy,
+            voidReason: reason,
+          },
+        });
+      }, TRANSACTION_OPTIONS)
+      .then(async (voidedOrder) => {
+        // LOW-01: logged after the transaction commits, not inside it - this is a
+        // best-effort side record of the outcome, not part of the atomic void itself.
+        await this.auditLogService.log({
+          tenantId,
+          userId: performedBy,
+          action: 'ORDER_VOIDED',
+          tableName: 'orders',
+          recordId: order.id,
+          oldData: { status: order.status },
+          newData: { status: 'VOIDED', reason: reason ?? null },
+        });
+        return voidedOrder;
       });
-    }, TRANSACTION_OPTIONS).then(async (voidedOrder) => {
-      // LOW-01: logged after the transaction commits, not inside it - this is a
-      // best-effort side record of the outcome, not part of the atomic void itself.
-      await this.auditLogService.log({
-        tenantId,
-        userId: performedBy,
-        action: 'ORDER_VOIDED',
-        tableName: 'orders',
-        recordId: order.id,
-        oldData: { status: order.status },
-        newData: { status: 'VOIDED', reason: reason ?? null },
-      });
-      return voidedOrder;
-    });
   }
 
   // UI-HIGH-01: was hard-capped at the most recent 50 orders with no way to
@@ -600,7 +605,10 @@ export class OrdersService {
         // delete via deletedAt - see the Ex-Staff work), so this relation
         // always resolves, even for a since-deactivated/deleted staff
         // member.
-        include: { items: { include: { product: true } }, cashier: { select: { name: true } } },
+        include: {
+          items: { include: { product: true } },
+          cashier: { select: { name: true } },
+        },
         orderBy: { createdAt: 'desc' },
         skip: (safePage - 1) * safePageSize,
         take: safePageSize,
@@ -824,7 +832,10 @@ export class OrdersService {
     `);
 
     const byHour = new Map(
-      rows.map((r) => [r.hour, { revenue: Number(r.revenue ?? 0), transactionCount: Number(r.count) }]),
+      rows.map((r) => [
+        r.hour,
+        { revenue: Number(r.revenue ?? 0), transactionCount: Number(r.count) },
+      ]),
     );
     return Array.from({ length: 24 }, (_, hour) => ({
       hour,
@@ -838,7 +849,11 @@ export class OrdersService {
   // Order, no raw SQL needed), then a follow-up query for branch names -
   // the same two-query pattern products.service.ts's searchProducts uses
   // for attaching branch stock, not a single joined query.
-  async getRevenueByBranch(tenantId: string, fromDate?: string, toDate?: string) {
+  async getRevenueByBranch(
+    tenantId: string,
+    fromDate?: string,
+    toDate?: string,
+  ) {
     const range = resolveDateRange(fromDate, toDate);
 
     const grouped = await this.prisma.order.groupBy({
@@ -878,7 +893,12 @@ export class OrdersService {
   // report exists yet to feed this into (that's feature/financial-statements,
   // not built) - this is a standalone, ready-to-consume figure for whenever
   // a P&L view is built on top of it.
-  async getCogs(tenantId: string, branchId?: string, fromDate?: string, toDate?: string) {
+  async getCogs(
+    tenantId: string,
+    branchId?: string,
+    fromDate?: string,
+    toDate?: string,
+  ) {
     const range = resolveDateRange(fromDate, toDate);
     const where = {
       order: {
@@ -905,7 +925,10 @@ export class OrdersService {
       }),
     ]);
 
-    const cogs = items.reduce((sum, i) => sum + i.quantity * Number(i.product.costPrice), 0);
+    const cogs = items.reduce(
+      (sum, i) => sum + i.quantity * Number(i.product.costPrice),
+      0,
+    );
     const revenue = Number(revenueAgg._sum.totalAmount ?? 0);
     const grossProfit = revenue - cogs;
 
@@ -920,7 +943,10 @@ export class OrdersService {
 
 // Shared by the four analytics endpoints above: defaults to the last 30 days
 // when no range is given, so a chart never runs an unbounded full-table scan.
-function resolveDateRange(fromDate?: string, toDate?: string): { from: Date; to: Date } {
+function resolveDateRange(
+  fromDate?: string,
+  toDate?: string,
+): { from: Date; to: Date } {
   if (fromDate && toDate) {
     return { from: new Date(fromDate), to: new Date(toDate) };
   }

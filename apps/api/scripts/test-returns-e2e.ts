@@ -53,10 +53,10 @@ async function main() {
 
   console.log('--- Setup ---');
   const tenant = await prisma.tenant.findFirst({
-    where: { status: 'ACTIVE' },
+    where: { status: 'ACTIVE', branches: { some: {} } },
     include: { branches: { include: { tills: true } } },
   });
-  if (!tenant) throw new Error('No ACTIVE tenant found - cannot run test');
+  if (!tenant) throw new Error('No ACTIVE tenant with a branch found - cannot run test');
 
   const branch = tenant.branches.find((b) => b.tills.length > 0) ?? tenant.branches[0];
   if (!branch) throw new Error('Tenant has no branch - cannot run test');

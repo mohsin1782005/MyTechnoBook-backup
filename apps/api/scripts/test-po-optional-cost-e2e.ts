@@ -44,12 +44,11 @@ async function main() {
   console.log('=== Purchase Order optional cost at creation (4.5) - end-to-end test ===\n');
 
   const tenant = await prisma.tenant.findFirst({
-    where: { status: 'ACTIVE' },
+    where: { status: 'ACTIVE', branches: { some: {} } },
     include: { branches: true },
   });
-  if (!tenant) throw new Error('No ACTIVE tenant found');
+  if (!tenant) throw new Error('No ACTIVE tenant with a branch found');
   const branch = tenant.branches[0];
-  if (!branch) throw new Error('Need a branch for this test');
 
   const adminUser = await prisma.user.findFirst({ where: { tenantId: tenant.id, role: 'ADMIN' } });
   if (!adminUser) throw new Error('No ADMIN user found');

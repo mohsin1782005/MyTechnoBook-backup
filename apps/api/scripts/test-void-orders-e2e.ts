@@ -148,36 +148,26 @@ async function main() {
   });
   assert(stockAfterSale?.quantity === 7, `Stock decremented to 7 after sale (got ${stockAfterSale?.quantity})`);
 
-  console.log('\n--- Test 2: wrong password rejected, nothing changed ---');
-  const wrongPwRes = await api(adminToken, 'POST', `/orders/${order1Id}/void`, {
-    password: 'definitely-wrong-password',
-    reason: 'testing wrong password',
-  });
-  // 400, not 401 - a mistyped confirmation password must never trigger the frontend's
-  // "session expired" auto-logout, which is hardwired to any 401 response.
-  assert(wrongPwRes.status === 400, `Wrong password rejected - status ${wrongPwRes.status}`);
-  const orderStillActive = await prisma.order.findUnique({ where: { id: order1Id } });
-  assert(orderStillActive?.status === 'COMPLETED', 'Order still COMPLETED after wrong-password attempt');
-  const stockUnchanged = await prisma.branchInventory.findUnique({
-    where: { branchId_productId: { branchId: branchA.id, productId: product1.id } },
-  });
-  assert(stockUnchanged?.quantity === 7, 'Stock unchanged after wrong-password attempt');
-
   console.log('\n--- Test 3: CASHIER cannot void (role guard) ---');
-  const cashierVoidRes = await api(cashierToken, 'POST', `/orders/${order1Id}/void`, {
-    password: TEST_PASSWORD,
-  });
+  const cashierVoidRes = await api(cashierToken, 'POST', `/orders/${order1Id}/void`, {});
   assert(cashierVoidRes.status === 403, `Cashier void rejected - status ${cashierVoidRes.status}`);
 
   console.log('\n--- Test 4: MANAGER on a different branch cannot void (branch scope guard) ---');
-  const wrongBranchVoidRes = await api(managerToken, 'POST', `/orders/${order1Id}/void`, {
-    password: TEST_PASSWORD,
-  });
+  const wrongBranchVoidRes = await api(managerToken, 'POST', `/orders/${order1Id}/void`, {});
   assert(wrongBranchVoidRes.status === 403, `Manager (Branch B) void of Branch A order rejected - status ${wrongBranchVoidRes.status}`);
 
-  console.log('\n--- Test 5: correct password voids successfully ---');
+  // Section 5.2/5.3: void's step-up mechanism changed - an ADMIN caller no
+  // longer proves anything at all (previously had to re-type their own
+  // password unconditionally; that self-verification is gone), and a
+  // MANAGER caller now needs an *Admin's* approval instead of their own
+  // password. The Manager->Admin-approval path (wrong password, self-
+  // approve rejection, valid approval) is covered end-to-end by
+  // test-manager-stepup-e2e.ts; this script stays focused on what it
+  // already covers well (branch scoping, credit/loyalty/gift-card
+  // reversal), so only the ADMIN-exemption half is re-proven here since
+  // every remaining void call in this file uses adminToken.
+  console.log('\n--- Test 5: Admin void succeeds with NO step-up fields at all (Section 5.3) ---');
   const voidRes = await api(adminToken, 'POST', `/orders/${order1Id}/void`, {
-    password: TEST_PASSWORD,
     reason: 'Customer changed their mind',
   });
   assert(voidRes.status === 201 || voidRes.status === 200, `Void succeeded - status ${voidRes.status}`);
@@ -217,7 +207,7 @@ async function main() {
   assert(!!originalSaleJournal, 'Original ORDER journal entry still exists untouched (append-only)');
 
   console.log('\n--- Test 6: cannot void an already-voided order ---');
-  const reVoidRes = await api(adminToken, 'POST', `/orders/${order1Id}/void`, { password: TEST_PASSWORD });
+  const reVoidRes = await api(adminToken, 'POST', `/orders/${order1Id}/void`, {});
   assert(reVoidRes.status === 400, `Re-voiding rejected - status ${reVoidRes.status}`);
 
   console.log('\n--- Test 7: CREDIT order void reverses the customer ledger ---');
@@ -243,7 +233,7 @@ async function main() {
   });
   assert(Number(balanceAfterCreditSale?.runningBalance) === 100, `Customer owes 100 after credit sale (got ${balanceAfterCreditSale?.runningBalance})`);
 
-  const voidCreditRes = await api(adminToken, 'POST', `/orders/${creditOrderId}/void`, { password: TEST_PASSWORD });
+  const voidCreditRes = await api(adminToken, 'POST', `/orders/${creditOrderId}/void`, {});
   assert(voidCreditRes.status === 201 || voidCreditRes.status === 200, `Credit order void succeeded - status ${voidCreditRes.status}`);
 
   const balanceAfterVoid = await prisma.customerLedgerEntry.findFirst({
@@ -272,7 +262,7 @@ async function main() {
   const loyaltyAccountBefore = await prisma.loyaltyAccount.findUnique({ where: { customerId: customer.id } });
   assert((loyaltyAccountBefore?.pointsBalance ?? 0) === 20, `20 points earned on $200 sale at default 0.1 rate (got ${loyaltyAccountBefore?.pointsBalance})`);
 
-  const voidEarnRes = await api(adminToken, 'POST', `/orders/${earnOrderId}/void`, { password: TEST_PASSWORD });
+  const voidEarnRes = await api(adminToken, 'POST', `/orders/${earnOrderId}/void`, {});
   assert(voidEarnRes.status === 201 || voidEarnRes.status === 200, `Loyalty-earning order void succeeded - status ${voidEarnRes.status}`);
 
   const loyaltyAccountAfter = await prisma.loyaltyAccount.findUnique({ where: { customerId: customer.id } });
@@ -305,7 +295,7 @@ async function main() {
   const afterRedeem = await prisma.loyaltyAccount.findUnique({ where: { customerId: customer.id } });
   assert(afterRedeem?.pointsBalance === 10, `10 points left after redeeming 10 of 20 (got ${afterRedeem?.pointsBalance})`);
 
-  const voidRedeemRes = await api(adminToken, 'POST', `/orders/${redeemOrderId}/void`, { password: TEST_PASSWORD });
+  const voidRedeemRes = await api(adminToken, 'POST', `/orders/${redeemOrderId}/void`, {});
   assert(voidRedeemRes.status === 201 || voidRedeemRes.status === 200, `Redemption order void succeeded - status ${voidRedeemRes.status}`);
 
   const afterVoidRedeem = await prisma.loyaltyAccount.findUnique({ where: { customerId: customer.id } });
@@ -347,7 +337,7 @@ async function main() {
   const cardBeforeVoid = await prisma.giftCard.findUnique({ where: { id: giftCardId } });
   assert(Number(cardBeforeVoid?.currentBalance) === 50, `Gift card balance is 50 before void (got ${cardBeforeVoid?.currentBalance})`);
 
-  const voidGcRes = await api(adminToken, 'POST', `/orders/${gcOrderId}/void`, { password: TEST_PASSWORD });
+  const voidGcRes = await api(adminToken, 'POST', `/orders/${gcOrderId}/void`, {});
   assert(voidGcRes.status === 201 || voidGcRes.status === 200, `Gift-card order void succeeded - status ${voidGcRes.status}`);
 
   const cardAfterVoid = await prisma.giftCard.findUnique({ where: { id: giftCardId } });
@@ -376,7 +366,7 @@ async function main() {
   });
   assert(returnRes.status === 201, `Return created against the order - status ${returnRes.status}`);
 
-  const blockedVoidRes = await api(adminToken, 'POST', `/orders/${returnableOrderId}/void`, { password: TEST_PASSWORD });
+  const blockedVoidRes = await api(adminToken, 'POST', `/orders/${returnableOrderId}/void`, {});
   assert(blockedVoidRes.status === 400, `Voiding an order with an active return is blocked - status ${blockedVoidRes.status}`);
 
   console.log('\n=== Results:', passed, 'passed,', failed, 'failed ===');

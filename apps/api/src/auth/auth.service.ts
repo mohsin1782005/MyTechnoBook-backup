@@ -137,11 +137,18 @@ export class AuthService {
   // call this at all stays with each controller/service; this only does the
   // actual verification once it's been decided one is needed. Returns the
   // approving user so a caller that wants to log/attribute the approval can.
+  // Section 5.2: approverLabel is a trailing optional param, defaulting to
+  // 'Manager' - this preserves 5.1's exact existing message text (already
+  // shipped, already tested) for every call site that doesn't pass it, while
+  // letting requireStepUpForManager below get accurate "Admin approval..."
+  // wording for the Manager->Admin tier instead of a misleading "Manager
+  // approval failed" when it's actually an Admin's credentials being checked.
   async verifyStepUpApproval(
     tenantId: string,
     approverEmail: string,
     approverPassword: string,
     requiredRoles: string[],
+    approverLabel: string = 'Manager',
   ) {
     const credentialsValid = await this.verifyPassword(
       approverEmail,
@@ -149,7 +156,7 @@ export class AuthService {
     );
     if (!credentialsValid) {
       throw new BadRequestException(
-        'Manager approval failed - incorrect email or password.',
+        `${approverLabel} approval failed - incorrect email or password.`,
       );
     }
     const approver = await this.prisma.user.findFirst({
@@ -157,7 +164,7 @@ export class AuthService {
     });
     if (!approver || !requiredRoles.includes(approver.role)) {
       throw new BadRequestException(
-        'Manager approval failed - that account is not an active manager or admin for this business.',
+        `${approverLabel} approval failed - that account is not an active ${requiredRoles.join(' or ').toLowerCase()} for this business.`,
       );
     }
     return approver;
@@ -184,6 +191,34 @@ export class AuthService {
       managerStepUp.email,
       managerStepUp.password,
       ['MANAGER', 'ADMIN'],
+    );
+  }
+
+  // Section 5.2: the Manager->Admin tier - same shape as
+  // requireStepUpForCashier above (deliberately a sibling, not a rewrite of
+  // it, since that one's already shipped and tested), triggering on MANAGER
+  // instead of CASHIER and requiring ADMIN specifically rather than
+  // MANAGER-or-ADMIN. Reuses the exact same verifyStepUpApproval core -
+  // confirms the mechanism from 5.1 extends to a new tier with zero
+  // duplicated verification logic, just a different trigger role and
+  // required-approver set.
+  async requireStepUpForManager(
+    callerRole: string,
+    tenantId: string,
+    adminStepUp: { email?: string; password?: string } | undefined,
+  ): Promise<void> {
+    if (callerRole !== 'MANAGER') return;
+    if (!adminStepUp?.email || !adminStepUp?.password) {
+      throw new BadRequestException(
+        'Admin approval is required for this action.',
+      );
+    }
+    await this.verifyStepUpApproval(
+      tenantId,
+      adminStepUp.email,
+      adminStepUp.password,
+      ['ADMIN'],
+      'Admin',
     );
   }
 

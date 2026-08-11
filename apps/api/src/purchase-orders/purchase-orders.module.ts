@@ -2,9 +2,12 @@ import { Module } from '@nestjs/common';
 import { PurchaseOrdersController } from './purchase-orders.controller';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { SuppliersModule } from '../suppliers/suppliers.module';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
-  imports: [SuppliersModule],
+  // Section 5.2: AuthModule for the shared requireStepUpForManager() check
+  // on receivePurchaseOrder.
+  imports: [SuppliersModule, AuthModule],
   controllers: [PurchaseOrdersController],
   providers: [PurchaseOrdersService],
 })

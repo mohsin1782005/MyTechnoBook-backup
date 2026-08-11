@@ -44,10 +44,10 @@ async function main() {
   console.log('=== POS manager step-up (Section 1.4) end-to-end test ===\n');
 
   const tenant = await prisma.tenant.findFirst({
-    where: { status: 'ACTIVE' },
+    where: { status: 'ACTIVE', branches: { some: {} } },
     include: { branches: { include: { tills: true } } },
   });
-  if (!tenant) throw new Error('No ACTIVE tenant found');
+  if (!tenant) throw new Error('No ACTIVE tenant with a branch found');
   const branch = tenant.branches.find((b) => b.tills.length > 0) ?? tenant.branches[0];
   let till = branch.tills[0];
   if (!till) {
