@@ -126,11 +126,76 @@ export class AuthService {
     return !error && !!data.user;
   }
 
+  // Section 5.1: shared step-up building block, used across every
+  // Manager-approval-required endpoint (order CREDIT/gift-card/loyalty,
+  // standalone credit-sale, standalone gift-card/loyalty redeem, loyalty
+  // earn, quotation convert) instead of each one duplicating its own
+  // verify-password + approver-lookup + role-check block. Deliberately a
+  // plain service method, not a NestJS Guard - whether step-up is even
+  // required varies per call site on business-logic conditions a guard
+  // can't see (e.g. "only if paymentMethod is CREDIT"), so the decision to
+  // call this at all stays with each controller/service; this only does the
+  // actual verification once it's been decided one is needed. Returns the
+  // approving user so a caller that wants to log/attribute the approval can.
+  async verifyStepUpApproval(
+    tenantId: string,
+    approverEmail: string,
+    approverPassword: string,
+    requiredRoles: string[],
+  ) {
+    const credentialsValid = await this.verifyPassword(
+      approverEmail,
+      approverPassword,
+    );
+    if (!credentialsValid) {
+      throw new BadRequestException(
+        'Manager approval failed - incorrect email or password.',
+      );
+    }
+    const approver = await this.prisma.user.findFirst({
+      where: { tenantId, email: approverEmail, isActive: true },
+    });
+    if (!approver || !requiredRoles.includes(approver.role)) {
+      throw new BadRequestException(
+        'Manager approval failed - that account is not an active manager or admin for this business.',
+      );
+    }
+    return approver;
+  }
+
+  // Section 5.1: the other half - decides *whether* a CASHIER caller needs
+  // to supply step-up at all (every other role sails through untouched),
+  // then delegates the actual check to verifyStepUpApproval above. One call
+  // at the top of each gated controller method instead of the same
+  // if/throw/verify block copy-pasted five times.
+  async requireStepUpForCashier(
+    callerRole: string,
+    tenantId: string,
+    managerStepUp: { email?: string; password?: string } | undefined,
+  ): Promise<void> {
+    if (callerRole !== 'CASHIER') return;
+    if (!managerStepUp?.email || !managerStepUp?.password) {
+      throw new BadRequestException(
+        'Manager approval is required for this action.',
+      );
+    }
+    await this.verifyStepUpApproval(
+      tenantId,
+      managerStepUp.email,
+      managerStepUp.password,
+      ['MANAGER', 'ADMIN'],
+    );
+  }
+
   // UI-MED-09 / LOW-02: self-service password change. Requires the current
   // password (verified the same way step-up auth does above - never trusts
   // that a valid JWT alone means "this is really them" for a credential
   // change) and enforces the same complexity floor as registration.
-  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+  async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedException();
 
@@ -142,11 +207,16 @@ export class AuthService {
     const policyError = passwordPolicyError(newPassword);
     if (policyError) throw new BadRequestException(policyError);
 
-    const { error } = await this.supabase.auth.admin.updateUserById(user.authId, {
-      password: newPassword,
-    });
+    const { error } = await this.supabase.auth.admin.updateUserById(
+      user.authId,
+      {
+        password: newPassword,
+      },
+    );
     if (error) {
-      throw new BadRequestException(error.message || 'Could not update the password');
+      throw new BadRequestException(
+        error.message || 'Could not update the password',
+      );
     }
 
     // Section 2.3: clears the forced-change flag on success, whether it was
@@ -280,7 +350,9 @@ export class AuthService {
 // most banking apps for a till login.
 export function passwordPolicyError(password: string): string | null {
   if (password.length < 8) return 'Password must be at least 8 characters';
-  if (!/[a-zA-Z]/.test(password)) return 'Password must include at least one letter';
-  if (!/[0-9]/.test(password)) return 'Password must include at least one number';
+  if (!/[a-zA-Z]/.test(password))
+    return 'Password must include at least one letter';
+  if (!/[0-9]/.test(password))
+    return 'Password must include at least one number';
   return null;
 }

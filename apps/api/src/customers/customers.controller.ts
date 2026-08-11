@@ -1,4 +1,13 @@
-import { Controller, Post, Get, Patch, Body, Param, Query, Request } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Patch,
+  Body,
+  Param,
+  Query,
+  Request,
+} from '@nestjs/common';
 import {
   IsIn,
   IsNumber,
@@ -8,6 +17,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { CustomersService } from './customers.service';
+import { AuthService } from '../auth/auth.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
 // MED-01: customer/ledger endpoints are ADMIN/MANAGER/CASHIER-reachable and
@@ -73,6 +83,13 @@ class RecordCreditSaleDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  // Section 5.1: required only when the caller is a CASHIER - enforced in
+  // requireStepUpForCashier(), not here, since "required" is conditional on
+  // the caller's role. Same undecorated-plain-type pattern orders.controller.ts
+  // already uses for this exact field (whitelist mode is deliberately off
+  // app-wide, so this isn't stripped).
+  managerStepUp?: { email?: string; password?: string };
 }
 
 class RecordPaymentDto {
@@ -109,7 +126,10 @@ class RecordCorrectionDto {
 
 @Controller('customers')
 export class CustomersController {
-  constructor(private customersService: CustomersService) {}
+  constructor(
+    private customersService: CustomersService,
+    private authService: AuthService,
+  ) {}
 
   @Post()
   @Roles('ADMIN', 'MANAGER')
@@ -156,6 +176,9 @@ export class CustomersController {
     return this.customersService.updateCustomer(req.user.tenantId, id, body);
   }
 
+  // Section 5.1: a Cashier extending credit directly (not through a POS
+  // sale, where paymentMethod CREDIT already requires this) is the exact
+  // trust issue Manager step-up exists for - closes that side door.
   @Post(':id/ledger/credit-sale')
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   async recordCreditSale(
@@ -163,6 +186,11 @@ export class CustomersController {
     @Param('id') id: string,
     @Body() body: RecordCreditSaleDto,
   ) {
+    await this.authService.requireStepUpForCashier(
+      req.user.role,
+      req.user.tenantId,
+      body.managerStepUp,
+    );
     return this.customersService.recordCreditSale(
       req.user.tenantId,
       id,
