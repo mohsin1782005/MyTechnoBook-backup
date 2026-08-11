@@ -78,5 +78,26 @@ async function bootstrap() {
   createCsvImportWorker(process.env.REDIS_URL!, prisma);
 
   await app.listen(process.env.PORT ?? 3000);
+
+  // Bug fix: a BullMQ/ioredis-internal command promise (not one this
+  // codebase awaits directly) rejecting with no .catch() anywhere in the
+  // chain - e.g. "Connection is closed" when Upstash drops the connection
+  // mid-command - crashed the entire process via Node's default
+  // unhandled-rejection behavior, taking down login/POS/everything for one
+  // optional feature's (CSV import) dependency being unavailable. The
+  // queue- and worker-level 'error' listeners in
+  // products.service.ts/csv-import.worker.ts close the specific gaps
+  // found; this is the process-wide backstop for anything else leaking the
+  // same way from third-party internals this codebase can't directly wrap
+  // in a try/catch. Deliberately registered only *after* listen() succeeds,
+  // not at module load - a genuine fatal boot failure (bad config, the port
+  // already in use, Prisma unreachable at startup) should still crash and
+  // let the host platform's restart-on-crash recover it; this backstop is
+  // only for a dependency failing *after* the app is already up and
+  // serving traffic, matching the CSV-import/Redis scenario it exists for.
+  // Logs loudly (this should never be silent) but never exits.
+  process.on('unhandledRejection', (reason) => {
+    console.error('[unhandled rejection - process kept alive]', reason);
+  });
 }
 bootstrap();

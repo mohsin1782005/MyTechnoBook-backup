@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { InventoryService } from '../inventory/inventory.service';
@@ -19,7 +24,25 @@ export class ProductsService {
     private inventoryService: InventoryService,
   ) {
     this.csvQueue = new Queue('csv-import', {
-      connection: { url: process.env.REDIS_URL, retryStrategy: boundedRedisRetryStrategy },
+      connection: {
+        url: process.env.REDIS_URL,
+        retryStrategy: boundedRedisRetryStrategy,
+      },
+    });
+    // Bug fix: unlike csv-import.worker.ts's Worker, this Queue had no
+    // 'error' listener at all. Node's EventEmitter throws (crashing the
+    // whole process, not just this feature) when an 'error' event fires
+    // with zero listeners attached - and the Queue's underlying Redis
+    // connection emits exactly that on a connection close, DNS failure, or
+    // Upstash quota rejection, independent of any in-flight request. This
+    // is purely defensive: log and move on, same "CSV import degrades, the
+    // rest of the app doesn't" goal as the ServiceUnavailableException
+    // wrapping below.
+    this.csvQueue.on('error', (err: Error) => {
+      console.error(
+        '[csv-import queue] Redis connection error:',
+        err?.message ?? err,
+      );
     });
   }
 
@@ -78,9 +101,14 @@ export class ProductsService {
       const stockRows = await this.prisma.branchInventory.findMany({
         where: { branchId, productId: { in: data.map((p) => p.id) } },
       });
-      const stockByProduct = new Map(stockRows.map((r) => [r.productId, r.quantity]));
+      const stockByProduct = new Map(
+        stockRows.map((r) => [r.productId, r.quantity]),
+      );
       return {
-        data: data.map((p) => ({ ...p, stockQuantity: stockByProduct.get(p.id) ?? 0 })),
+        data: data.map((p) => ({
+          ...p,
+          stockQuantity: stockByProduct.get(p.id) ?? 0,
+        })),
         total,
         page: safePage,
         pageSize: safePageSize,
@@ -120,7 +148,9 @@ export class ProductsService {
       throw new BadRequestException('Name is required');
     }
     if (data.quantity && data.quantity > 0 && !data.branchId) {
-      throw new BadRequestException('Choose a branch to stock the initial quantity at');
+      throw new BadRequestException(
+        'Choose a branch to stock the initial quantity at',
+      );
     }
     // UI-CRIT-06: a manually-entered starting cost. Once purchase orders start
     // arriving for this product, receivePurchaseOrder's weighted-average
@@ -176,8 +206,14 @@ export class ProductsService {
       await this.prisma.product.delete({ where: { id } });
       return { deleted: true, name: product.name };
     } catch (err) {
-      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
-        await this.prisma.product.update({ where: { id }, data: { isActive: false } });
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2003'
+      ) {
+        await this.prisma.product.update({
+          where: { id },
+          data: { isActive: false },
+        });
         return { deleted: false, name: product.name };
       }
       throw err;
@@ -213,7 +249,9 @@ export class ProductsService {
   }
 
   async getProductById(tenantId: string, id: string) {
-    const product = await this.prisma.product.findFirst({ where: { id, tenantId } });
+    const product = await this.prisma.product.findFirst({
+      where: { id, tenantId },
+    });
     if (!product) {
       throw new NotFoundException('Product not found');
     }
@@ -300,7 +338,9 @@ export class ProductsService {
     createdBy?: string,
   ) {
     if (branchId) {
-      const branch = await this.prisma.branch.findFirst({ where: { id: branchId, tenantId } });
+      const branch = await this.prisma.branch.findFirst({
+        where: { id: branchId, tenantId },
+      });
       if (!branch) {
         throw new NotFoundException('Branch not found for this business');
       }
@@ -308,25 +348,47 @@ export class ProductsService {
 
     const jobId = `${tenantId}-${Date.now()}`;
 
-    await this.csvQueue.add(
-      'import',
-      {
-        filePath,
-        tenantId,
-        jobId,
-        branchId,
-        createdBy,
-      },
-      {
-        jobId, // <-- this line tells BullMQ to actually use our custom ID
-      },
-    );
+    // Bug fix: Redis being unreachable/quota-exceeded here used to surface
+    // as a raw 500 (or, before the queue-level 'error' listener above,
+    // could crash the whole process) - a clear, expected 503 instead, so
+    // the rest of the app (login, POS, everything else) is visibly
+    // unaffected by this one feature's dependency being down.
+    try {
+      await this.csvQueue.add(
+        'import',
+        {
+          filePath,
+          tenantId,
+          jobId,
+          branchId,
+          createdBy,
+        },
+        {
+          jobId, // <-- this line tells BullMQ to actually use our custom ID
+        },
+      );
+    } catch {
+      throw new ServiceUnavailableException(
+        'CSV import is temporarily unavailable, please try again shortly.',
+      );
+    }
 
     return { jobId, message: 'Import started. Check status with jobId.' };
   }
 
-  async getImportStatus(tenantId: string, isSuperAdmin: boolean, jobId: string) {
-    const job = await this.csvQueue.getJob(jobId);
+  async getImportStatus(
+    tenantId: string,
+    isSuperAdmin: boolean,
+    jobId: string,
+  ) {
+    let job;
+    try {
+      job = await this.csvQueue.getJob(jobId);
+    } catch {
+      throw new ServiceUnavailableException(
+        'CSV import status is temporarily unavailable, please try again shortly.',
+      );
+    }
     if (!job) return { status: 'not found' };
 
     if (!isSuperAdmin && job.data?.tenantId !== tenantId) {

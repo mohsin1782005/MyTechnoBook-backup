@@ -29,7 +29,10 @@ function parseRowPrice(row: Record<string, string>): number {
 // PrismaService instance main.ts already resolves at bootstrap - no new
 // pool, no DI graph needed here since it's passed in directly.
 export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
-  const connection = { url: redisUrl, retryStrategy: boundedRedisRetryStrategy };
+  const connection = {
+    url: redisUrl,
+    retryStrategy: boundedRedisRetryStrategy,
+  };
 
   const worker = new Worker(
     'csv-import',
@@ -84,7 +87,10 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
               // both treated as "no stock for this row" - only a value that's actually
               // present and doesn't parse to a valid non-negative whole number fails
               // the row outright.
-              if (rawQuantity !== undefined && String(rawQuantity).trim() !== '') {
+              if (
+                rawQuantity !== undefined &&
+                String(rawQuantity).trim() !== ''
+              ) {
                 const parsed = Number(rawQuantity);
                 if (!Number.isInteger(parsed) || parsed < 0) {
                   errorCount += 1;
@@ -113,16 +119,28 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
                   // injectable service isn't reachable from here.
                   await prisma.$transaction(async (tx) => {
                     const existing = await tx.branchInventory.findUnique({
-                      where: { branchId_productId: { branchId, productId: product.id } },
+                      where: {
+                        branchId_productId: { branchId, productId: product.id },
+                      },
                     });
                     if (existing) {
                       await tx.branchInventory.update({
-                        where: { branchId_productId: { branchId, productId: product.id } },
+                        where: {
+                          branchId_productId: {
+                            branchId,
+                            productId: product.id,
+                          },
+                        },
                         data: { quantity: { increment: quantity } },
                       });
                     } else {
                       await tx.branchInventory.create({
-                        data: { tenantId, branchId, productId: product.id, quantity },
+                        data: {
+                          tenantId,
+                          branchId,
+                          productId: product.id,
+                          quantity,
+                        },
                       });
                     }
                     await tx.inventoryMovement.create({
@@ -194,7 +212,16 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
   // the internal fetch and stalled-check loops for a cooldown instead.
   let isThrottled = false;
   worker.on('error', (err: any) => {
-    if (isThrottled || !QUOTA_EXCEEDED_PATTERN.test(err?.message ?? '')) {
+    if (isThrottled) return;
+    if (!QUOTA_EXCEEDED_PATTERN.test(err?.message ?? '')) {
+      // Bug fix: this used to fall through silently for anything other than
+      // the quota-exceeded pattern - having a listener at all is what keeps
+      // Node from crashing on an unlistened 'error' event, but a silent
+      // listener still hides a real problem (a connection drop, DNS
+      // failure, etc.) from the logs. Log it; the worker itself is
+      // unaffected either way since BullMQ/ioredis already reconnect on
+      // their own for anything boundedRedisRetryStrategy covers.
+      console.error('[csv-import worker] Redis error:', err?.message ?? err);
       return;
     }
     isThrottled = true;
@@ -205,7 +232,9 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
       setTimeout(() => {
         isThrottled = false;
         worker.resume();
-        console.log('[csv-import worker] resuming after quota-exceeded cooldown');
+        console.log(
+          '[csv-import worker] resuming after quota-exceeded cooldown',
+        );
       }, QUOTA_EXCEEDED_COOLDOWN_MS);
     });
   });
