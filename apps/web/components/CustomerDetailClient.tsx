@@ -175,6 +175,7 @@ export default function CustomerDetailClient({ customerId }: { customerId: strin
             <p className="text-sm text-muted-text">
               {customer.phone || "No phone"}
               {customer.idNumber && ` · ${customer.idNumber}`}
+              {customer.address && ` · ${customer.address}`}
             </p>
           </div>
         </div>

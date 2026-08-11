@@ -400,6 +400,7 @@ model Customer {
   name        String
   phone       String?
   idNumber    String?
+  address     String?
   creditLimit Decimal  @default(0) @db.Decimal(12, 2)
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())

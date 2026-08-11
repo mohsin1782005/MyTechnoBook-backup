@@ -26,6 +26,11 @@ class CreateCustomerDto {
   @IsString()
   idNumber?: string;
 
+  // Section 4.1: optional, additive - never required.
+  @IsOptional()
+  @IsString()
+  address?: string;
+
   // Previously only checked >= 0 on update, never on create - closes that gap.
   @IsOptional()
   @IsNumber()
@@ -45,6 +50,10 @@ class UpdateCustomerDto {
   @IsOptional()
   @IsString()
   idNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  address?: string;
 
   @IsOptional()
   @IsNumber()
@@ -111,6 +120,7 @@ export class CustomersController {
       body.phone,
       body.idNumber,
       body.creditLimit,
+      body.address,
     );
   }
 

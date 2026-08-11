@@ -24,6 +24,7 @@ export class CustomersService {
     phone: string | undefined,
     idNumber: string | undefined,
     creditLimit: number | undefined,
+    address: string | undefined,
   ) {
     return this.prisma.customer.create({
       data: {
@@ -31,6 +32,7 @@ export class CustomersService {
         name,
         phone,
         idNumber,
+        address,
         creditLimit: creditLimit ?? 0,
       },
     });
@@ -89,7 +91,13 @@ export class CustomersService {
   async updateCustomer(
     tenantId: string,
     id: string,
-    data: { name?: string; phone?: string; idNumber?: string; creditLimit?: number },
+    data: {
+      name?: string;
+      phone?: string;
+      idNumber?: string;
+      address?: string;
+      creditLimit?: number;
+    },
   ) {
     const customer = await this.getCustomerOrThrow(tenantId, id);
 
@@ -103,6 +111,7 @@ export class CustomersService {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.phone !== undefined && { phone: data.phone }),
         ...(data.idNumber !== undefined && { idNumber: data.idNumber }),
+        ...(data.address !== undefined && { address: data.address }),
         ...(data.creditLimit !== undefined && { creditLimit: data.creditLimit }),
       },
     });

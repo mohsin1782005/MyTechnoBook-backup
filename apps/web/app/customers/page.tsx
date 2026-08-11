@@ -281,6 +281,7 @@ function CreateCustomerModal({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [idNumber, setIdNumber] = useState("");
+  const [address, setAddress] = useState("");
   const [creditLimit, setCreditLimit] = useState("0");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -300,6 +301,7 @@ function CreateCustomerModal({
           name: name.trim(),
           ...(phone.trim() && { phone: phone.trim() }),
           ...(idNumber.trim() && { idNumber: idNumber.trim() }),
+          ...(address.trim() && { address: address.trim() }),
           creditLimit: Number(creditLimit) || 0,
         }),
       });
@@ -333,6 +335,14 @@ function CreateCustomerModal({
           <input
             value={idNumber}
             onChange={(e) => setIdNumber(e.target.value)}
+            className="input"
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Address (optional)</span>
+          <input
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
             className="input"
           />
         </label>

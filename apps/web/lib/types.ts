@@ -146,6 +146,7 @@ export interface Customer {
   name: string;
   phone: string | null;
   idNumber: string | null;
+  address: string | null;
   creditLimit: string;
   isActive: boolean;
   createdAt: string;
