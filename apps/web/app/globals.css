@@ -43,6 +43,15 @@
   --color-chart-grid: #e2e8f0;
 }
 
+/* Section 11: lets the landing page's "Get Started" nav button and hero CTA
+   anchor-scroll to #register smoothly with a plain <a href="#register">
+   - no JS needed for the scroll itself, just this one declaration. Global,
+   but effectively invisible elsewhere in the app since nowhere else uses
+   in-page anchor links. */
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
