@@ -52,6 +52,23 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Section 11: gentle float/bob for the landing page's hero card - subtle,
+   continuous motion so it reads as "floating" rather than a static
+   screenshot. Pure CSS, no scroll listener, so it costs nothing and never
+   jitters against actual scroll position. */
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+}
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

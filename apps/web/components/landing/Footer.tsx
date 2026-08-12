@@ -1,3 +1,5 @@
+"use client";
+
 import AppBrand from "@/components/AppBrand";
 
 /**
@@ -15,9 +17,24 @@ export default function Footer() {
   return (
     <footer className="border-t border-zinc-200 bg-light-grey px-6 py-10">
       <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
-        <AppBrand />
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          className="rounded-md transition-opacity duration-150 hover:opacity-70"
+          aria-label="Scroll to top"
+        >
+          <AppBrand />
+        </button>
         <div className="flex flex-col gap-1 text-sm text-muted-text sm:items-end">
-          <span>contact@yourpos.com · +1 (555) 010-1234</span>
+          <span>
+            <a
+              href="mailto:contact@yourpos.com"
+              className="transition-colors duration-150 hover:text-teal"
+            >
+              contact@yourpos.com
+            </a>{" "}
+            · +1 (555) 010-1234
+          </span>
           <span>123 Placeholder Ave, Suite 100</span>
         </div>
       </div>

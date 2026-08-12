@@ -19,7 +19,7 @@ export default function RegistrationSection() {
         <Reveal>
           <h2 className="text-3xl font-bold text-navy sm:text-4xl">Get started in minutes</h2>
           <p className="mt-4 text-lg text-muted-text">
-            30 days free, full access, no credit card required — or request full access
+            30 days free, full access, no credit card required. Or request full access
             directly if you&apos;re ready to go live now.
           </p>
         </Reveal>

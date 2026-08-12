@@ -251,7 +251,7 @@ export function RegistrationForm() {
           <div className="mb-6 text-center">
             <h1 className="text-2xl font-semibold text-navy">How would you like to get started?</h1>
             <p className="mt-1 text-sm text-muted-text">
-              <span className="font-medium text-dark-text">{form.businessName.trim()}</span> — pick
+              <span className="font-medium text-dark-text">{form.businessName.trim()}</span>. Pick
               one, you can change your mind later.
             </p>
           </div>
@@ -276,7 +276,7 @@ export function RegistrationForm() {
                 <span className="badge-success !py-0.5 text-xs">Recommended</span>
               </span>
               <span className="text-sm text-muted-text">
-                Instant access — no waiting, no approval. Explore the full system right away.
+                Instant access, no waiting, no approval. Explore the full system right away.
               </span>
             </button>
 
@@ -333,7 +333,7 @@ export function RegistrationForm() {
               <h1 className="text-2xl font-semibold text-navy">Your trial has started!</h1>
               <p className="mt-2 text-sm text-muted-text">
                 <span className="font-medium text-dark-text">{registered.businessName}</span> is
-                ready to go — you have full access for the next 30 days.
+                ready to go. You have full access for the next 30 days.
               </p>
               <div className="banner-success mt-5 text-left">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -381,7 +381,8 @@ export function RegistrationForm() {
           </div>
           <h1 className="text-2xl font-semibold text-navy">Register your business</h1>
           <p className="mt-1 text-sm text-muted-text">
-            Create a YourPOS account. Accounts are activated after approval.
+            Create a YourPOS account. Start your free trial instantly, or request full
+            access to have it reviewed first.
           </p>
         </div>
 

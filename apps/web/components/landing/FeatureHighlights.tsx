@@ -10,7 +10,7 @@ const FEATURES = [
     icon: ShoppingCart,
     title: "Fast, cashier-friendly POS",
     description:
-      "Large-touch checkout built for a busy counter — barcode scanning, park/hold sales, keyboard shortcuts, and gift cards, loyalty, and credit all handled right at checkout.",
+      "Large-touch checkout built for a busy counter, with barcode scanning, park/hold sales, keyboard shortcuts, and gift cards, loyalty, and credit all handled right at checkout.",
   },
   {
     icon: GitBranch,
@@ -22,7 +22,7 @@ const FEATURES = [
     icon: Calculator,
     title: "Real double-entry accounting",
     description:
-      "A full Chart of Accounts, Journal Entries, and Trial Balance — with live Profit & Loss, Balance Sheet, and Cash Flow statements. No month-end closing step required.",
+      "A full Chart of Accounts, Journal Entries, and Trial Balance, with live Profit & Loss, Balance Sheet, and Cash Flow statements. No month-end closing step required.",
   },
   {
     icon: Boxes,
@@ -58,19 +58,21 @@ export default function FeatureHighlights() {
             Everything a growing retail business needs
           </h2>
           <p className="mt-4 text-lg text-muted-text">
-            Not a simple till — a complete replacement for running multiple locations on
-            paper or in spreadsheets.
+            Not a simple till, but a complete replacement for running multiple locations
+            on paper or in spreadsheets.
           </p>
         </Reveal>
 
         <div className="mt-16 grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((feature, i) => (
             <Reveal key={feature.title} delayMs={(i % 3) * 100}>
-              <div className="card h-full p-6 transition-shadow duration-200 hover:shadow-md">
+              <div className="card group h-full p-6 transition-shadow duration-200 hover:shadow-md">
                 <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-teal/10">
                   <feature.icon className="h-6 w-6 text-teal" />
                 </div>
-                <h3 className="mt-4 text-lg font-semibold text-navy">{feature.title}</h3>
+                <h3 className="mt-4 text-lg font-semibold text-navy transition-colors duration-200 group-hover:text-teal">
+                  {feature.title}
+                </h3>
                 <p className="mt-2 text-sm text-muted-text">{feature.description}</p>
               </div>
             </Reveal>
