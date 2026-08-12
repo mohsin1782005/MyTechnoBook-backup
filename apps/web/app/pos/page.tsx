@@ -18,6 +18,7 @@ import {
   Loader2,
   Store,
   FileText,
+  ClipboardList,
   Users,
   Star,
   LogOut,
@@ -62,6 +63,15 @@ const QuotationBuilderClient = dynamic(() => import("@/components/QuotationBuild
   ssr: false,
   loading: () => <Spinner label="Loading quotation builder..." />,
 });
+// Section 14.1: reuses the same Quotations List content ADMIN/MANAGER see on
+// the full /quotations route - GET /quotations itself scopes a CASHIER
+// caller to their own quotations server-side, so this "just works" without
+// any extra filtering here. ADMIN/MANAGER opening it from POS see every
+// quotation at their existing branch/tenant scope, same as the full page.
+const QuotationsContent = dynamic(
+  () => import("@/app/quotations/page").then((m) => m.QuotationsContent),
+  { ssr: false, loading: () => <Spinner label="Loading quotations..." /> },
+);
 const CrossBranchLookupContent = dynamic(
   () => import("@/app/inventory/lookup/page").then((m) => m.CrossBranchLookupContent),
   { ssr: false, loading: () => <Spinner label="Loading lookup..." /> },
@@ -183,7 +193,14 @@ export default function PosCheckoutPage() {
   // once. Each content component is dynamically imported (see below) so a
   // cashier who never opens them doesn't pay for their bundle weight.
   const [activePopup, setActivePopup] = useState<
-    "orders" | "quotation" | "lookup" | "giftCards" | "customers" | "inventory" | null
+    | "orders"
+    | "quotation"
+    | "myQuotations"
+    | "lookup"
+    | "giftCards"
+    | "customers"
+    | "inventory"
+    | null
   >(null);
 
   // --- Payment ---
@@ -713,6 +730,17 @@ export default function PosCheckoutPage() {
           >
             <FileText className="h-4 w-4" />
             New quotation
+          </button>
+          {/* Section 14.1: GET /quotations scopes a CASHIER caller to their own
+              quotations server-side, so this is genuinely "my" drafts for them -
+              ADMIN/MANAGER see their existing full branch/tenant view, same as
+              the full /quotations page. */}
+          <button
+            onClick={() => setActivePopup("myQuotations")}
+            className="btn-secondary py-1.5 text-sm"
+          >
+            <ClipboardList className="h-4 w-4" />
+            My Quotations
           </button>
           <button
             onClick={() => setActivePopup("customers")}
@@ -1249,6 +1277,12 @@ export default function PosCheckoutPage() {
       {activePopup === "quotation" && (
         <Modal title="New Quotation" onClose={() => setActivePopup(null)} size="popover">
           <QuotationBuilderClient onClose={() => setActivePopup(null)} />
+        </Modal>
+      )}
+
+      {activePopup === "myQuotations" && (
+        <Modal title="My Quotations" onClose={() => setActivePopup(null)} size="popover">
+          <QuotationsContent session={session} />
         </Modal>
       )}
 
