@@ -38,8 +38,13 @@ export class QuotationsController {
     );
   }
 
+  // Section 14.1: CASHIER added - previously ADMIN/MANAGER-only, which left a
+  // Cashier no way to find their own past unconverted draft quotations again.
+  // Scoped to their own quotations only (see the service); ADMIN/MANAGER
+  // behavior is unchanged (createdBy stays undefined for them, same full
+  // branch/tenant view as before).
   @Get()
-  @Roles('ADMIN', 'MANAGER')
+  @Roles('ADMIN', 'MANAGER', 'CASHIER')
   async getQuotations(
     @Request() req: any,
     @Query('branchId') branchId?: string,
@@ -49,6 +54,7 @@ export class QuotationsController {
       req.user.tenantId,
       branchId,
       status,
+      req.user.role === 'CASHIER' ? req.user.id : undefined,
     );
   }
 

@@ -39,12 +39,25 @@ export class QuotationsService {
     });
   }
 
-  async getQuotations(tenantId: string, branchId?: string, status?: string) {
+  // Section 14.1: `createdBy` is only ever passed for a CASHIER caller (see
+  // the controller) - ADMIN/MANAGER keep seeing every quotation at the
+  // branch/tenant scope they already had. A Cashier previously had no way
+  // to find their own past unconverted drafts again once they navigated
+  // away from the one they'd just created (GET /quotations was
+  // ADMIN/MANAGER-only); this narrows their view to their own quotations
+  // rather than opening the full list to them.
+  async getQuotations(
+    tenantId: string,
+    branchId?: string,
+    status?: string,
+    createdBy?: string,
+  ) {
     return this.prisma.quotation.findMany({
       where: {
         tenantId,
         ...(branchId && { branchId }),
         ...(status && { status: status as any }),
+        ...(createdBy && { createdBy }),
       },
       include: { items: { include: { product: true } }, customer: true },
       orderBy: { createdAt: 'desc' },
