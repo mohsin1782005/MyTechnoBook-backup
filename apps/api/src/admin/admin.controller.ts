@@ -61,15 +61,17 @@ export class AdminController {
     );
   }
 
-  // Section 6.1: the trial-gate popup's "Request Upgrade" button. MANAGER
-  // included alongside ADMIN (not just the ADMIN-only pattern the two
-  // endpoints above use) since a Manager can also see the gated Accounting/
-  // CSV-import pages this popup lives on - always self-service on the
-  // caller's own tenant, no SUPER_ADMIN-acting-for-another-tenant case here.
+  // Section 6.1/6.4: the trial-gate popup's (and Owner Dashboard trial
+  // banner's) "Request Upgrade" button, now with an optional rough duration.
+  // MANAGER included alongside ADMIN (not just the ADMIN-only pattern the
+  // two endpoints above use) since a Manager can also see the gated
+  // Accounting/CSV-import pages this popup lives on - always self-service on
+  // the caller's own tenant, no SUPER_ADMIN-acting-for-another-tenant case
+  // here.
   @Post('tenants/:id/upgrade-request')
   @Roles('ADMIN', 'MANAGER')
-  async requestUpgrade(@Request() req: any) {
-    return this.adminService.requestUpgrade(req.user.tenantId);
+  async requestUpgrade(@Request() req: any, @Body() body: { months?: number }) {
+    return this.adminService.requestUpgrade(req.user.tenantId, body?.months);
   }
 
   // Same ADMIN-acts-on-own-tenant pattern. Frontend converts the plain-English

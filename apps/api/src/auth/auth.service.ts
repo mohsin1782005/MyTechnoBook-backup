@@ -101,6 +101,11 @@ export class AuthService {
         // SUPER_ADMIN). Lets the frontend show the Accounting/CSV-import
         // upgrade-prompt gate without a separate call.
         trialEndsAt: user.tenant?.trialEndsAt ?? null,
+        // Section 6.4: lets the Owner Dashboard's trial-status banner show
+        // "awaiting approval" instead of a live "Request Upgrade" button
+        // without a separate call. Null once 6.5's grantAccess() fulfils
+        // the request (it clears this field).
+        upgradeRequestedAt: user.tenant?.upgradeRequestedAt ?? null,
         // Section 2.3: true only for accounts created via the manual-
         // credential (generated Staff ID) path - the frontend redirects
         // straight to /change-password instead of their normal dashboard

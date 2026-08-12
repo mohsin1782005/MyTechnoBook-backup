@@ -4,13 +4,13 @@
 // Import when the current tenant is on the self-service trial (see
 // lib/trial.ts). A soft upsell, not a silent block - the nav link stays
 // live and clickable, this is what it leads to instead of the real screen.
-// "Request Upgrade" is a minimal placeholder (Tenant.upgradeRequestedAt),
-// not the full subscription-timeline/approval flow - that's 6.4/6.5's job
-// once scoped.
+// Section 6.4: the modal itself (duration picker + submit) now lives in the
+// shared UpgradeRequestModal, also used by TrialStatusBanner on the Owner
+// Dashboard - this component just supplies the full-page placeholder and
+// the "Learn more" trigger around it.
 import { useState } from "react";
-import { Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
-import Modal from "@/components/Modal";
+import { Sparkles } from "lucide-react";
+import UpgradeRequestModal from "@/components/UpgradeRequestModal";
 
 export default function TrialUpgradeGate({
   tenantId,
@@ -22,22 +22,6 @@ export default function TrialUpgradeGate({
   pitch: string;
 }) {
   const [isOpen, setIsOpen] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [requested, setRequested] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleRequestUpgrade() {
-    setIsSubmitting(true);
-    setError(null);
-    try {
-      await apiFetch(`/admin/tenants/${tenantId}/upgrade-request`, { method: "POST" });
-      setRequested(true);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not send your request. Please try again.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
 
   return (
     <>
@@ -56,40 +40,12 @@ export default function TrialUpgradeGate({
       </div>
 
       {isOpen && (
-        <Modal title={`Unlock ${featureName}`} onClose={() => setIsOpen(false)}>
-          {requested ? (
-            <div className="flex flex-col items-center gap-3 py-4 text-center">
-              <CheckCircle2 className="h-10 w-10 text-success" />
-              <p className="text-sm font-medium text-dark-text">
-                Thanks — we&apos;ll be in touch shortly.
-              </p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4">
-              <p className="text-sm text-dark-text">{pitch}</p>
-
-              {error && (
-                <p className="banner-error">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  {error}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-2 pt-1">
-                <button onClick={() => setIsOpen(false)} className="btn-secondary">
-                  Maybe later
-                </button>
-                <button
-                  onClick={handleRequestUpgrade}
-                  disabled={isSubmitting}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {isSubmitting ? "Sending..." : "Request Upgrade"}
-                </button>
-              </div>
-            </div>
-          )}
-        </Modal>
+        <UpgradeRequestModal
+          tenantId={tenantId}
+          title={`Unlock ${featureName}`}
+          pitch={pitch}
+          onClose={() => setIsOpen(false)}
+        />
       )}
     </>
   );

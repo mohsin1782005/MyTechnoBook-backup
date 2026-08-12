@@ -48,6 +48,7 @@ import Modal from "@/components/Modal";
 import Toast from "@/components/Toast";
 import { CreateBranchModal, CreateTillModal } from "@/components/BranchTillModals";
 import LiveClock from "@/components/LiveClock";
+import TrialStatusBanner from "@/components/TrialStatusBanner";
 import DashboardLayout from "@/components/DashboardLayout";
 import RevenueTrendChart from "@/components/charts/RevenueTrendChart";
 import PaymentMethodDonut from "@/components/charts/PaymentMethodDonut";
@@ -556,6 +557,8 @@ export default function AdminDashboardPage() {
         </div>
         <LiveClock />
       </div>
+
+      <TrialStatusBanner user={session.user} />
 
       <div className="flex shrink-0 gap-1 border-b border-zinc-200">
         <TabButton

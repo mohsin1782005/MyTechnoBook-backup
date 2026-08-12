@@ -25,6 +25,11 @@ export interface AuthUser {
    *  SUPER_ADMIN, and for any session predating this feature). Drives the
    *  Accounting/CSV-import upgrade-prompt gate - see lib/trial.ts. */
   trialEndsAt?: string | null;
+  /** Section 6.4: ISO timestamp of the most recent "Request Upgrade"/renewal
+   *  request, null once 6.5's Super Admin grant fulfils it (or none has ever
+   *  been made). Optional because sessions predating this feature won't
+   *  have it. */
+  upgradeRequestedAt?: string | null;
   /** Section 2.3: true only for accounts created via the manual-credential
    *  (generated Staff ID) path - useRequireSession() redirects to
    *  /change-password whenever this is true, on every protected page.

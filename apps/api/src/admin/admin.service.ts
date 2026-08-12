@@ -141,21 +141,31 @@ export class AdminService {
     });
   }
 
-  // Section 6.1: minimal placeholder for the trial-gate popup's "Request
-  // Upgrade" button - just records when, so a Super Admin can eventually
-  // see who asked (once 6.5's Demo Businesses tab exists). No request-
-  // tracking table, timeline picker, or approval workflow yet - that's
-  // 6.4/6.5's job once scoped. Idempotent - a repeat click just moves the
-  // timestamp forward, doesn't create duplicate records to dedupe.
-  async requestUpgrade(tenantId: string) {
+  // Section 6.1/6.4: the trial-gate popup's (and now the Owner Dashboard
+  // trial banner's) "Request Upgrade" button. Section 6.4 adds an optional
+  // rough duration (months) - a starting signal for Dhanan's conversation
+  // with the owner, not a binding grant; 6.5's grantAccess() sets the real
+  // dates independently and can differ from what was requested. Also
+  // doubles as 6.8's renewal-request action for an already-paid tenant
+  // whose access lapsed back to PENDING - same "ask for more access" shape
+  // either way. Idempotent - a repeat call just moves the timestamp/months
+  // forward, doesn't create duplicate records to dedupe.
+  private static readonly ALLOWED_ACCESS_MONTHS = [6, 12, 24];
+
+  async requestUpgrade(tenantId: string, months?: number) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
     });
     if (!tenant) throw new NotFoundException('Business not found');
 
+    const requestedAccessMonths =
+      months && AdminService.ALLOWED_ACCESS_MONTHS.includes(months)
+        ? months
+        : null;
+
     return this.prisma.tenant.update({
       where: { id: tenantId },
-      data: { upgradeRequestedAt: new Date() },
+      data: { upgradeRequestedAt: new Date(), requestedAccessMonths },
     });
   }
 

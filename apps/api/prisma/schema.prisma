@@ -164,6 +164,11 @@ model Tenant {
   /// timestamp, no request-tracking table/workflow yet. That's 6.4/6.5's job once
   /// scoped; this only needs to exist so a Super Admin can eventually see who asked.
   upgradeRequestedAt DateTime?
+  /// Section 6.4: the rough duration (in months, one of 6/12/24) the business owner
+  /// picked when requesting an upgrade/renewal via upgradeRequestedAt - a starting
+  /// signal for Dhanan's conversation with them, not a binding grant. Cleared back to
+  /// null once 6.5's grantAccess() fulfils (or the owner submits) a fresh request.
+  requestedAccessMonths Int?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
