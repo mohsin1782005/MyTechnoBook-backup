@@ -332,16 +332,6 @@ export default function QuotationBuilderClient({
         </div>
       )}
 
-      {/* Section 1.2 perf fix: this state previously had no loading
-          indicator at all - the header would render, then the whole body
-          stayed blank until branches finished loading, which read as the
-          screen being frozen/slow even when the fetch itself was quick. */}
-      {!isViewMode && !quotation && !setupLoaded && (
-        <div className="flex items-center justify-center py-16">
-          <Spinner label="Loading..." />
-        </div>
-      )}
-
       {isViewMode && loadError && (
         <p className="banner-error">
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -349,12 +339,26 @@ export default function QuotationBuilderClient({
         </p>
       )}
 
-      {!isViewMode && !quotation && setupLoaded && (
+      {/* UI-PERF-01: this used to wait for `setupLoaded` (the /branches
+          round-trip) before rendering anything at all below the header - a
+          real, measured 500ms-2.5s network round trip on this connection
+          (Supabase in eu-west-1, this developer's ISP), not a quick flash.
+          Section 1.2's earlier fix only added a spinner label for that wait;
+          it didn't remove the wait itself, and every sibling screen (Order
+          History, Returns, Transfers, Customers) already renders its filter
+          card immediately and only gates the *rows* below it - this brings
+          the form in line with that pattern. Branch selection alone reflects
+          the load; nothing else needs to wait on it. */}
+      {!isViewMode && !quotation && (
         <form onSubmit={handleSubmit} className="card flex flex-col gap-5 p-6">
           <div className="grid grid-cols-2 gap-4">
             <label className="flex flex-col gap-1">
               <span className="text-sm font-medium text-dark-text">Branch</span>
-              {isPinned ? (
+              {!setupLoaded ? (
+                <span className="input flex items-center text-muted-text">
+                  <Spinner label="Loading branches..." />
+                </span>
+              ) : isPinned ? (
                 <span className="inline-flex items-center gap-2 rounded-md bg-light-grey px-3 py-2 text-sm font-medium text-navy">
                   <Store className="h-4 w-4 text-teal" />
                   {branches.find((b) => b.id === branchId)?.name ?? "Your branch"}
