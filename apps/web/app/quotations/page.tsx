@@ -7,6 +7,7 @@ import { FileText, ArrowLeft, PlusCircle, AlertCircle, ShieldAlert } from "lucid
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
+import type { StoredSession } from "@/lib/auth";
 import type { Branch, QuotationStatus, QuotationWithItems } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
@@ -31,65 +32,12 @@ export default function QuotationsListPage() {
   const session = useRequireSession();
   const router = useRouter();
 
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [branchesLoaded, setBranchesLoaded] = useState(false);
-  const [branchId, setBranchId] = useState("");
-  const [status, setStatus] = useState<"" | QuotationStatus>("");
-
-  const [quotations, setQuotations] = useState<QuotationWithItems[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Section 1.2: this list is ADMIN/MANAGER-only, so the only non-admin
-  // viewer is a branch-pinned Manager - the API pins their results to their
-  // branch when branchId is omitted, so give them no picker at all, same
-  // pattern as Orders/Transfers/Returns/Purchase Orders.
-  const isPinned = Boolean(session?.user.branchId);
-  const canChooseBranch = !isPinned;
-
-  const loadBranches = useCallback(async () => {
-    try {
-      setBranches(await apiFetch<Branch[]>("/branches"));
-    } catch {
-      // Non-fatal: the list still works, just without a branch filter.
-    } finally {
-      setBranchesLoaded(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!session) return;
-    (async () => {
-      await loadBranches();
-    })();
-  }, [session, loadBranches]);
-
-  const load = useCallback(async () => {
-    try {
-      const params = new URLSearchParams();
-      if (branchId) params.set("branchId", branchId);
-      if (status) params.set("status", status);
-      const qs = params.toString();
-      setQuotations(
-        await apiFetch<QuotationWithItems[]>(`/quotations${qs ? `?${qs}` : ""}`),
-      );
-      setError(null);
-    } catch {
-      setError("Could not load quotations.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, [branchId, status]);
-
-  useEffect(() => {
-    if (!session || !branchesLoaded) return;
-    (async () => {
-      await load();
-    })();
-  }, [session, branchesLoaded, load]);
-
   if (!session) return null;
 
+  // The full /quotations route stays ADMIN/MANAGER-only, same as before -
+  // a Cashier's own path to their quotations is POS's "My Quotations" popup
+  // (Section 14.1), which renders QuotationsContent directly without going
+  // through this route or this check at all.
   if (session.user.role !== "ADMIN" && session.user.role !== "MANAGER") {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-4 px-4 py-20">
@@ -113,6 +61,77 @@ export default function QuotationsListPage() {
 
   return (
     <DashboardLayout session={session}>
+      <QuotationsContent session={session} />
+    </DashboardLayout>
+  );
+}
+
+// Section 7 / 14.1: pulled out so POS's "My Quotations" popup can render this
+// exact screen inside a Modal instead of navigating away. Takes `session` as
+// a prop rather than calling useRequireSession() itself, same reasoning as
+// the other popup conversions. No role check in here - the full-page
+// wrapper above still gates ADMIN/MANAGER-only for direct navigation; the
+// data itself is what changes per role (GET /quotations scopes a CASHIER
+// caller to their own quotations server-side, see quotations.controller.ts).
+export function QuotationsContent({ session }: { session: StoredSession }) {
+  const router = useRouter();
+
+  const [branches, setBranches] = useState<Branch[]>([]);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
+  const [branchId, setBranchId] = useState("");
+  const [status, setStatus] = useState<"" | QuotationStatus>("");
+
+  const [quotations, setQuotations] = useState<QuotationWithItems[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Section 1.2: a branch-pinned Manager or Cashier gets no picker at all,
+  // same pattern as Orders/Transfers/Returns/Purchase Orders - the API pins
+  // their results to their branch when branchId is omitted.
+  const isPinned = Boolean(session.user.branchId);
+  const canChooseBranch = !isPinned;
+
+  const loadBranches = useCallback(async () => {
+    try {
+      setBranches(await apiFetch<Branch[]>("/branches"));
+    } catch {
+      // Non-fatal: the list still works, just without a branch filter.
+    } finally {
+      setBranchesLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      await loadBranches();
+    })();
+  }, [loadBranches]);
+
+  const load = useCallback(async () => {
+    try {
+      const params = new URLSearchParams();
+      if (branchId) params.set("branchId", branchId);
+      if (status) params.set("status", status);
+      const qs = params.toString();
+      setQuotations(
+        await apiFetch<QuotationWithItems[]>(`/quotations${qs ? `?${qs}` : ""}`),
+      );
+      setError(null);
+    } catch {
+      setError("Could not load quotations.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [branchId, status]);
+
+  useEffect(() => {
+    if (!branchesLoaded) return;
+    (async () => {
+      await load();
+    })();
+  }, [branchesLoaded, load]);
+
+  return (
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -239,6 +258,5 @@ export default function QuotationsListPage() {
         </table>
       </div>
     </div>
-    </DashboardLayout>
   );
 }
