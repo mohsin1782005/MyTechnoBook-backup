@@ -41,6 +41,7 @@ import type {
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import GuidanceBanner from "@/components/GuidanceBanner";
 
 type Tab = "assets" | "periods" | "reconciliation" | "budgets" | "recurring";
 
@@ -247,6 +248,13 @@ function FixedAssetsTab({
 
   return (
     <div className="flex flex-col gap-4">
+      <GuidanceBanner id="financial-tools.fixed-assets.intro" headline="Tracking equipment and other long-term purchases">
+        Register something the business owns for the long term (a delivery vehicle,
+        shelving, a till) here to track its value over time. If it uses straight-line
+        depreciation, its value doesn&apos;t drop on its own on a schedule - click
+        Depreciate on it when you&apos;re ready to post a period&apos;s worth, and the
+        correct accounting entry is posted automatically at that point.
+      </GuidanceBanner>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Status</span>
@@ -580,6 +588,13 @@ function FiscalPeriodsTab() {
 
   return (
     <div className="flex flex-col gap-4">
+      <GuidanceBanner id="financial-tools.fiscal-periods.intro" headline="What closing a fiscal period actually does">
+        Fiscal periods are for reporting and record-keeping only - closing one marks it as
+        finished, but it does not lock the books. A sale or payment dated inside a closed
+        period can still be recorded normally; nothing here blocks that. Use this to keep
+        clear boundaries for reports (e.g. &ldquo;Q1 2026&rdquo;), not as a safeguard against
+        late entries.
+      </GuidanceBanner>
       <div className="flex justify-end">
         <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
           <PlusCircle className="h-4 w-4" />
@@ -1201,6 +1216,13 @@ function BudgetsTab({ accounts }: { accounts: ChartOfAccount[] }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <GuidanceBanner id="financial-tools.budgets.intro" headline="Setting a budget and checking variance">
+        A budget here is just a target amount you set for one account over a period you
+        name yourself (e.g. &ldquo;August 2026&rdquo;) - it doesn&apos;t enforce anything or
+        stop spending. To see how actual activity compares, click Variance on a budget and
+        enter the date range that period covers; it totals everything posted to that
+        account in that range and shows the difference.
+      </GuidanceBanner>
       <div className="flex justify-end">
         <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
           <PlusCircle className="h-4 w-4" />
@@ -1579,6 +1601,12 @@ function RecurringTransactionsTab({ accounts }: { accounts: ChartOfAccount[] }) 
 
   return (
     <div className="flex flex-col gap-4">
+      <GuidanceBanner id="financial-tools.recurring-transactions.intro" headline="Recurring transactions need a manual run">
+        Set up something that repeats on a schedule (rent, a subscription) with how often
+        it happens and its next due date. Nothing runs automatically in the background on a
+        timer, though - due transactions only post once someone clicks &ldquo;Run due
+        now&rdquo;, which then also moves each one&apos;s next-due date forward.
+      </GuidanceBanner>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Status</span>
