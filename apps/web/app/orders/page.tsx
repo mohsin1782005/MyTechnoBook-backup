@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
+import type { StoredSession } from "@/lib/auth";
 import type { Branch, OrderWithItems, PaginatedOrders } from "@/lib/types";
 import { formatCurrency } from "@/lib/currency";
 import Spinner from "@/components/Spinner";
@@ -55,7 +56,21 @@ function rangeForPreset(preset: Preset): { from: string; to: string } | null {
 
 export default function OrderHistoryPage() {
   const session = useRequireSession();
+  if (!session) return null;
+  return (
+    <DashboardLayout session={session}>
+      <OrderHistoryContent session={session} />
+    </DashboardLayout>
+  );
+}
 
+// Section 7: pulled out of OrderHistoryPage so the POS "Order history" popup can
+// render the exact same screen embedded in a Modal instead of navigating away.
+// Takes `session` as a prop rather than calling useRequireSession() itself -
+// both callers (the page wrapper above and POS) already have it in hand, and
+// calling the hook a second time in the same tree would spin up a redundant
+// idle-timeout timer/listener set for no benefit.
+export function OrderHistoryContent({ session }: { session: StoredSession }) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState(""); // "" = all branches the caller may see
@@ -80,14 +95,14 @@ export default function OrderHistoryPage() {
 
   // "Void/reversal authority" - the backend rejects this from anyone else too, this
   // just avoids showing a cashier a button that would 403.
-  const canVoid = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  const canVoid = session.user.role === "ADMIN" || session.user.role === "MANAGER";
   // "Processed by" column - same ADMIN/MANAGER-only visibility as canVoid
   // above, but a separate concept kept as its own const rather than
   // reusing it, since they could diverge later even though they're
   // identical today. A Cashier already only ever sees their own branch's
   // orders (BranchScopeGuard), but this column is about who else at that
   // branch processed a shared till's sales, not something they need.
-  const canSeeProcessedBy = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  const canSeeProcessedBy = session.user.role === "ADMIN" || session.user.role === "MANAGER";
   const [voidTarget, setVoidTarget] = useState<OrderWithItems | null>(null);
   // Section 5.2/5.3: an ADMIN caller needs neither of these (top of the
   // chain, no step-up at all now); a MANAGER caller needs an Admin's
@@ -100,7 +115,7 @@ export default function OrderHistoryPage() {
   const [voidError, setVoidError] = useState<string | null>(null);
 
   // Managers and cashiers are pinned to their branch by the API, so they get no picker.
-  const isPinned = Boolean(session?.user.branchId);
+  const isPinned = Boolean(session.user.branchId);
   const canChooseBranch = !isPinned;
 
   const loadBranches = useCallback(async () => {
@@ -114,11 +129,10 @@ export default function OrderHistoryPage() {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
     (async () => {
       await loadBranches();
     })();
-  }, [session, loadBranches]);
+  }, [loadBranches]);
 
   // No synchronous setState before the first await; the flag starts true and is
   // re-armed by the filter handlers.
@@ -146,11 +160,11 @@ export default function OrderHistoryPage() {
   }, [branchId, fromDate, toDate, page]);
 
   useEffect(() => {
-    if (!session || !branchesLoaded) return;
+    if (!branchesLoaded) return;
     (async () => {
       await load();
     })();
-  }, [session, branchesLoaded, load]);
+  }, [branchesLoaded, load]);
 
   function openVoidModal(order: OrderWithItems) {
     setVoidTarget(order);
@@ -169,7 +183,7 @@ export default function OrderHistoryPage() {
     setIsVoiding(true);
     setVoidError(null);
     try {
-      const isManager = session?.user.role === "MANAGER";
+      const isManager = session.user.role === "MANAGER";
       await apiFetch(`/orders/${voidTarget.id}/void`, {
         method: "POST",
         body: JSON.stringify({
@@ -199,12 +213,10 @@ export default function OrderHistoryPage() {
     }
   }
 
-  if (!session) return null;
-
   const total = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
 
   return (
-    <DashboardLayout session={session}>
+    <>
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -482,7 +494,7 @@ export default function OrderHistoryPage() {
 
           {/* Section 5.2/5.3: Admin needs no step-up at all to void - Manager
               needs an Admin's approval instead of their own password. */}
-          {session?.user.role === "MANAGER" && (
+          {session.user.role === "MANAGER" && (
             <>
               <label className="flex flex-col gap-1">
                 <span className="text-sm font-medium text-dark-text">
@@ -514,7 +526,7 @@ export default function OrderHistoryPage() {
             <span className="text-sm font-medium text-dark-text">Reason (optional)</span>
             <input
               type="text"
-              autoFocus={session?.user.role === "ADMIN"}
+              autoFocus={session.user.role === "ADMIN"}
               value={voidReason}
               onChange={(e) => setVoidReason(e.target.value)}
               className="input"
@@ -530,7 +542,7 @@ export default function OrderHistoryPage() {
               onClick={handleConfirmVoid}
               disabled={
                 isVoiding ||
-                (session?.user.role === "MANAGER" && (!voidAdminEmail || !voidAdminPassword))
+                (session.user.role === "MANAGER" && (!voidAdminEmail || !voidAdminPassword))
               }
               className="btn-danger disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -540,6 +552,6 @@ export default function OrderHistoryPage() {
         </div>
       </Modal>
     )}
-    </DashboardLayout>
+    </>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ShoppingCart,
@@ -51,6 +52,13 @@ import LiveClock from "@/components/LiveClock";
 import AppBrand from "@/components/AppBrand";
 import Modal from "@/components/Modal";
 import CustomerSelect from "@/components/CustomerSelect";
+
+// Section 7: popup versions of former full-page screens, loaded on demand
+// only when a cashier actually opens one - see the `activePopup` state above.
+const OrderHistoryContent = dynamic(
+  () => import("@/app/orders/page").then((m) => m.OrderHistoryContent),
+  { ssr: false, loading: () => <Spinner label="Loading order history..." /> },
+);
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -148,6 +156,16 @@ export default function PosCheckoutPage() {
   useEffect(() => {
     setParkedSales(getParkedSales());
   }, []);
+
+  // Section 7: former full-page navigations (Order History, Cross-Branch
+  // Lookup, Gift Cards, Customers) now open as a Modal("popover") over POS
+  // instead of leaving the screen - keeps an in-progress cart intact. One
+  // union instead of five booleans since only one of these is ever open at
+  // once. Each content component is dynamically imported (see below) so a
+  // cashier who never opens them doesn't pay for their bundle weight.
+  const [activePopup, setActivePopup] = useState<"orders" | "lookup" | "giftCards" | "customers" | null>(
+    null,
+  );
 
   // --- Payment ---
   const [paymentMethod, setPaymentMethod] = useState<PaymentSelection>("CASH");
@@ -649,10 +667,13 @@ export default function PosCheckoutPage() {
             <FolderOpen className="h-4 w-4" />
             Parked ({parkedSales.length})
           </button>
-          <Link href="/orders" className="btn-secondary py-1.5 text-sm">
+          <button
+            onClick={() => setActivePopup("orders")}
+            className="btn-secondary py-1.5 text-sm"
+          >
             <ReceiptIcon className="h-4 w-4" />
             Order history
-          </Link>
+          </button>
           <Link href="/quotations/new" className="btn-secondary py-1.5 text-sm">
             <FileText className="h-4 w-4" />
             New quotation
@@ -1169,6 +1190,12 @@ export default function PosCheckoutPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {activePopup === "orders" && (
+        <Modal title="Order History" onClose={() => setActivePopup(null)} size="popover">
+          <OrderHistoryContent session={session} />
+        </Modal>
       )}
 
       {isParkedListOpen && (

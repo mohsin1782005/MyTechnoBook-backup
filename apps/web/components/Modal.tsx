@@ -11,6 +11,11 @@ const SIZE_CLASSES = {
   // never overflow the viewport. Additive: every existing caller omits
   // `size` and keeps the original max-w-md, unchanged.
   xl: "max-w-2xl max-h-[85vh]",
+  // Section 7: the POS popup conversions (Order History, Quotations, Cross-Branch
+  // Lookup, Gift Cards, Customers) embed a whole former full-page screen, which
+  // needs real room to breathe - roughly 70-80% of the viewport, capped and
+  // internally scrollable so it never grows past the screen on a long list.
+  popover: "max-w-[78vw] max-h-[85vh] w-[78vw]",
 } as const;
 
 /**
