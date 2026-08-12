@@ -490,6 +490,16 @@ export default function AccountingDashboardPage() {
 
         {tab === "journal" && (
           <div className="flex flex-col gap-4">
+            <GuidanceBanner id="accounting.journal-entries.intro" headline="Reading a journal entry: debit and credit">
+              Every entry here has one or more debit lines and one or more credit lines
+              that add up to the same total - that&apos;s what keeps the books balanced. A
+              simple way to think about it: a debit increases what the business owns or
+              spends, a credit increases what it&apos;s owed or earns. You won&apos;t
+              normally need to create these by hand - one is posted automatically every
+              time a sale, return, purchase order, or payment happens. The only manual
+              entry here is &ldquo;New correction entry&rdquo; (Admin only), for fixing a
+              mistake elsewhere without editing the original record.
+            </GuidanceBanner>
             <div className="card flex flex-wrap items-end justify-between gap-4 p-5">
               <label className="flex flex-col gap-1">
                 <span className="text-sm font-medium text-dark-text">Reference type</span>
