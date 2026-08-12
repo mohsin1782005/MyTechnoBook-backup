@@ -847,6 +847,15 @@ function BankReconciliationTab({ accounts }: { accounts: ChartOfAccount[] }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <GuidanceBanner id="financial-tools.bank-reconciliation.intro" headline="Bank Reconciliation is manual entry, matched by hand">
+        There&apos;s no automatic bank feed connected here - each line from your bank
+        statement is entered by hand: which account, the date, a description, and the
+        amount. To mark one as reconciled, find its matching entry on the Journal Entries
+        tab, expand it, and click Copy next to its ID, then paste that into Match here.
+        It&apos;s a manual, line-by-line process today, not an automatic sync - but every
+        entry you&apos;ve recorded stays visible with a clear Reconciled/Pending status
+        either way.
+      </GuidanceBanner>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Reconciled</span>
@@ -1139,7 +1148,8 @@ function MatchEntryModal({
         <p className="text-sm text-muted-text">
           Matching <span className="font-medium text-dark-text">{entry.description}</span> (
           {formatCurrency(entry.amount)}) against account {entry.account.code} · {entry.account.name}.
-          Find the journal entry ID on the Accounting Dashboard&apos;s Journal Entries tab.
+          Find it on the Accounting Dashboard&apos;s Journal Entries tab - expand the
+          matching entry and click Copy next to its ID.
         </p>
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium text-dark-text">Journal entry ID</span>

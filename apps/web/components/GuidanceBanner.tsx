@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Lightbulb, X } from "lucide-react";
+import { Lightbulb, X, ChevronRight } from "lucide-react";
 import { isGuidanceDismissed, dismissGuidance } from "@/lib/guidance";
 
 /**
@@ -15,11 +15,19 @@ import { isGuidanceDismissed, dismissGuidance } from "@/lib/guidance";
  * as the same family of "this page wants your attention" component, not a
  * new pattern.
  *
- * Shown once per browser/user per `id`; dismissing hides it forever on that
- * device (lib/guidance.ts). Each call site picks its own stable id, e.g.
- * "accounting.chart-of-accounts.intro" - there's no rules engine or
- * state-based trigger in this first pass, just "have I dismissed this
- * before."
+ * First visit (never dismissed) renders the full banner. Once dismissed, it
+ * collapses in place to a slim one-line strip (icon + headline) instead of
+ * disappearing entirely - clicking that strip re-expands the full content
+ * for as long as you're on the page. That's a local, temporary peek only:
+ * it does not clear the dismissed record in lib/guidance.ts, so the next
+ * visit starts collapsed again. This is deliberate - "let me double-check
+ * what this meant" shouldn't re-enroll the banner in auto-showing on every
+ * future visit, which is what a full reset would do. dismissGuidance() is
+ * idempotent, so re-collapsing an already-dismissed banner is harmless.
+ *
+ * Entirely self-contained: nothing above this component needs to change to
+ * pick up restore behavior - every call site (all seven shipped banners
+ * plus Bank Reconciliation) gets it automatically.
  */
 export default function GuidanceBanner({
   id,
@@ -30,10 +38,12 @@ export default function GuidanceBanner({
   headline: string;
   children: React.ReactNode;
 }) {
-  // Starts `null` (renders nothing) so server and first client render match -
-  // localStorage isn't available during SSR, same hydration-safety reasoning
-  // as lib/useSession.ts. The real check happens once, client-only, below.
-  const [isVisible, setIsVisible] = useState<boolean | null>(null);
+  // `null` until resolved (renders nothing) so server and first client
+  // render match - localStorage isn't available during SSR, same
+  // hydration-safety reasoning as lib/useSession.ts. Once resolved, this
+  // doubles as the expand/collapse toggle: true = full banner, false =
+  // collapsed strip.
+  const [expanded, setExpanded] = useState<boolean | null>(null);
 
   useEffect(() => {
     // Same synchronous-localStorage-read exception as lib/useSession.ts -
@@ -41,10 +51,27 @@ export default function GuidanceBanner({
     // instant; it's the "read a client-only external system once on mount"
     // case the lint rule intends to allow.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setIsVisible(!isGuidanceDismissed(id));
+    setExpanded(!isGuidanceDismissed(id));
   }, [id]);
 
-  if (!isVisible) return null;
+  if (expanded === null) return null;
+
+  if (!expanded) {
+    return (
+      <button
+        type="button"
+        onClick={() => setExpanded(true)}
+        className="flex shrink-0 items-center gap-2 rounded-md border-l-4 border-l-teal bg-white px-4 py-2 text-left shadow-sm transition-colors duration-150 hover:bg-light-grey"
+      >
+        <Lightbulb className="h-4 w-4 shrink-0 text-teal" />
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-text">{headline}</span>
+        <span className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-teal">
+          Show tip
+          <ChevronRight className="h-3.5 w-3.5" />
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div className="card flex shrink-0 items-start gap-3 border-l-4 border-l-teal p-4">
@@ -58,7 +85,7 @@ export default function GuidanceBanner({
       <button
         onClick={() => {
           dismissGuidance(id);
-          setIsVisible(false);
+          setExpanded(false);
         }}
         aria-label="Dismiss"
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-text transition-colors duration-150 hover:bg-light-grey hover:text-navy"

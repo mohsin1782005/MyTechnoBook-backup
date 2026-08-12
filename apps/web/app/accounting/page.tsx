@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   FileBarChart2,
   Info,
+  Copy,
+  Check,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -84,6 +86,24 @@ export default function AccountingDashboardPage() {
   const [journalError, setJournalError] = useState<string | null>(null);
   const [referenceType, setReferenceType] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Bank Reconciliation's Match step asks for a journal entry's id, but
+  // nothing in this UI ever showed it - the CSV export only has the
+  // reference id (e.g. the order it came from), not the entry's own id, and
+  // there's no other way to read it without inspecting network requests.
+  // This makes that id visible and copyable on the expanded row so Match is
+  // actually completable by a normal user.
+  const [copiedEntryId, setCopiedEntryId] = useState<string | null>(null);
+
+  async function handleCopyEntryId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedEntryId(id);
+      setTimeout(() => setCopiedEntryId((current) => (current === id ? null : current)), 1500);
+    } catch {
+      // Clipboard API can fail (permissions, non-secure context) - non-fatal,
+      // the id is still shown as selectable text either way.
+    }
+  }
 
   const [isCorrectionOpen, setIsCorrectionOpen] = useState(false);
   const [correctionDescription, setCorrectionDescription] = useState("");
@@ -726,6 +746,32 @@ export default function AccountingDashboardPage() {
                                       </span>
                                     </div>
                                   ))}
+                                  <div className="mt-2 flex items-center gap-2 border-t border-zinc-200 pt-2 text-xs text-muted-text">
+                                    <span>Entry ID (for Bank Reconciliation matching):</span>
+                                    <code className="rounded bg-white px-1.5 py-0.5 font-mono text-dark-text">
+                                      {entry.id}
+                                    </code>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleCopyEntryId(entry.id);
+                                      }}
+                                      className="flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors duration-150 hover:bg-white hover:text-teal"
+                                    >
+                                      {copiedEntryId === entry.id ? (
+                                        <>
+                                          <Check className="h-3.5 w-3.5" />
+                                          Copied
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="h-3.5 w-3.5" />
+                                          Copy
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
                                 </div>
                               </td>
                             </tr>
