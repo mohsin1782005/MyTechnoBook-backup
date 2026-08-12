@@ -59,6 +59,16 @@ function slugify(value: string) {
 }
 
 export default function RegisterPage() {
+  return <RegistrationForm />;
+}
+
+// Section 11: pulled out so the landing page's registration section can
+// render the exact same form/logic inline instead of duplicating it or
+// linking away - the trial-vs-full-access choice, validation, Turnstile
+// handling, and error surfacing all stay in this one place. No props, no
+// session dependency - identical whether it's reached via /register
+// directly or embedded partway down the landing page.
+export function RegistrationForm() {
   const [form, setForm] = useState<Record<Field, string>>({
     businessName: "",
     subdomain: "",
