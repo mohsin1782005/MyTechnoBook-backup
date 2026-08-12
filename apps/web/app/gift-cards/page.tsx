@@ -15,6 +15,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
+import type { StoredSession } from "@/lib/auth";
 import type {
   Customer,
   GiftCard,
@@ -49,7 +50,19 @@ function statusBadgeClass(status: GiftCardStatus) {
 
 export default function GiftCardsPage() {
   const session = useRequireSession();
+  if (!session) return null;
+  return (
+    <DashboardLayout session={session}>
+      <GiftCardsContent session={session} />
+    </DashboardLayout>
+  );
+}
 
+// Section 7: pulled out so POS's "Gift Cards" popup can render this exact
+// screen inside a Modal instead of navigating away. Takes `session` as a
+// prop rather than calling useRequireSession() itself, same reasoning as
+// OrderHistoryContent.
+export function GiftCardsContent({ session }: { session: StoredSession }) {
   const [giftCards, setGiftCards] = useState<GiftCard[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -65,7 +78,7 @@ export default function GiftCardsPage() {
 
   const [isIssueOpen, setIsIssueOpen] = useState(false);
 
-  const canManage = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  const canManage = session.user.role === "ADMIN" || session.user.role === "MANAGER";
 
   const load = useCallback(async () => {
     try {
@@ -82,14 +95,12 @@ export default function GiftCardsPage() {
   }, [status]);
 
   useEffect(() => {
-    if (!session) return;
     (async () => {
       await load();
     })();
-  }, [session, load]);
+  }, [load]);
 
   useEffect(() => {
-    if (!session) return;
     (async () => {
       try {
         // GET /customers now returns a {data,total,page,pageSize} envelope
@@ -100,7 +111,7 @@ export default function GiftCardsPage() {
         // Non-fatal: customer names just won't resolve, the code/balance still show.
       }
     })();
-  }, [session]);
+  }, []);
 
   async function toggleExpand(card: GiftCard) {
     const next = expanded === card.id ? null : card.id;
@@ -118,8 +129,6 @@ export default function GiftCardsPage() {
     }
   }
 
-  if (!session) return null;
-
   const query = search.trim().toLowerCase();
   const visible = query
     ? giftCards.filter((gc) => gc.code.toLowerCase().includes(query))
@@ -129,175 +138,173 @@ export default function GiftCardsPage() {
     customerId ? (customers.find((c) => c.id === customerId)?.name ?? null) : null;
 
   return (
-    <DashboardLayout session={session}>
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">
-              <Gift className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-semibold text-navy">Gift Cards</h1>
-              <p className="text-sm text-muted-text">{giftCards.length} gift cards</p>
-            </div>
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-navy">
+            <Gift className="h-6 w-6 text-white" />
           </div>
-          <div className="flex items-center gap-2">
-            {canManage && (
-              <button onClick={() => setIsIssueOpen(true)} className="btn-primary">
-                <PlusCircle className="h-4 w-4" />
-                Issue gift card
-              </button>
-            )}
+          <div>
+            <h1 className="text-2xl font-semibold text-navy">Gift Cards</h1>
+            <p className="text-sm text-muted-text">{giftCards.length} gift cards</p>
           </div>
         </div>
-
-        <div className="card flex flex-wrap items-end gap-4 p-5">
-          <label className="flex flex-1 flex-col gap-1">
-            <span className="text-sm font-medium text-dark-text">Search by code</span>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="e.g. GIFT-1234"
-                className="input w-full pl-9"
-              />
-            </div>
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-dark-text">Status</span>
-            <select
-              value={status}
-              onChange={(e) => {
-                setIsLoading(true);
-                setStatus(e.target.value as "" | GiftCardStatus);
-              }}
-              className="input"
-            >
-              {(Object.keys(STATUS_LABELS) as ("" | GiftCardStatus)[]).map((s) => (
-                <option key={s || "all"} value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="flex items-center gap-2">
+          {canManage && (
+            <button onClick={() => setIsIssueOpen(true)} className="btn-primary">
+              <PlusCircle className="h-4 w-4" />
+              Issue gift card
+            </button>
+          )}
         </div>
+      </div>
 
-        {error && (
-          <p className="banner-error">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            {error}
-          </p>
-        )}
+      <div className="card flex flex-wrap items-end gap-4 p-5">
+        <label className="flex flex-1 flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Search by code</span>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-text" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="e.g. GIFT-1234"
+              className="input w-full pl-9"
+            />
+          </div>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-sm font-medium text-dark-text">Status</span>
+          <select
+            value={status}
+            onChange={(e) => {
+              setIsLoading(true);
+              setStatus(e.target.value as "" | GiftCardStatus);
+            }}
+            className="input"
+          >
+            {(Object.keys(STATUS_LABELS) as ("" | GiftCardStatus)[]).map((s) => (
+              <option key={s || "all"} value={s}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
-        <div className="card overflow-hidden">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-navy text-xs uppercase tracking-wide text-white">
+      {error && (
+        <p className="banner-error">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {error}
+        </p>
+      )}
+
+      <div className="card overflow-hidden">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-navy text-xs uppercase tracking-wide text-white">
+            <tr>
+              <th className="w-8 px-4 py-3" />
+              <th className="px-4 py-3">Code</th>
+              <th className="px-4 py-3">Customer</th>
+              <th className="px-4 py-3 text-right">Balance</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Expiry</th>
+            </tr>
+          </thead>
+          <tbody>
+            {isLoading && (
               <tr>
-                <th className="w-8 px-4 py-3" />
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Customer</th>
-                <th className="px-4 py-3 text-right">Balance</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Expiry</th>
+                <td colSpan={6} className="px-4 py-8">
+                  <Spinner label="Loading gift cards..." />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {isLoading && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8">
-                    <Spinner label="Loading gift cards..." />
-                  </td>
-                </tr>
-              )}
-              {!isLoading && !error && visible.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-muted-text">
-                    {giftCards.length === 0
-                      ? "No gift cards yet."
-                      : `No gift cards match "${search}".`}
-                  </td>
-                </tr>
-              )}
-              {!isLoading &&
-                visible.map((gc, i) => {
-                  const isOpen = expanded === gc.id;
-                  return (
-                    <Fragment key={gc.id}>
-                      <tr
-                        onClick={() => toggleExpand(gc)}
-                        className={`cursor-pointer border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
-                          i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
-                        }`}
-                      >
-                        <td className="px-4 py-3 text-muted-text">
-                          {isOpen ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </td>
-                        <td className="px-4 py-3 font-medium text-dark-text">{gc.code}</td>
-                        <td className="px-4 py-3 text-muted-text">
-                          {customerName(gc.customerId) ?? "—"}
-                        </td>
-                        <td className="px-4 py-3 text-right font-medium text-navy">
-                          {formatCurrency(gc.currentBalance)}
-                          {gc.initialValue && (
-                            <span className="ml-1 text-xs font-normal text-muted-text">
-                              / {formatCurrency(gc.initialValue)}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={statusBadgeClass(gc.status)}>{gc.status}</span>
-                        </td>
-                        <td className="px-4 py-3 text-muted-text">
-                          {gc.expiryDate ? new Date(gc.expiryDate).toLocaleDateString() : "—"}
+            )}
+            {!isLoading && !error && visible.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-4 py-8 text-center text-muted-text">
+                  {giftCards.length === 0
+                    ? "No gift cards yet."
+                    : `No gift cards match "${search}".`}
+                </td>
+              </tr>
+            )}
+            {!isLoading &&
+              visible.map((gc, i) => {
+                const isOpen = expanded === gc.id;
+                return (
+                  <Fragment key={gc.id}>
+                    <tr
+                      onClick={() => toggleExpand(gc)}
+                      className={`cursor-pointer border-t border-zinc-100 transition-colors duration-150 hover:bg-light-grey ${
+                        i % 2 === 1 ? "bg-light-grey/60" : "bg-white"
+                      }`}
+                    >
+                      <td className="px-4 py-3 text-muted-text">
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-dark-text">{gc.code}</td>
+                      <td className="px-4 py-3 text-muted-text">
+                        {customerName(gc.customerId) ?? "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right font-medium text-navy">
+                        {formatCurrency(gc.currentBalance)}
+                        {gc.initialValue && (
+                          <span className="ml-1 text-xs font-normal text-muted-text">
+                            / {formatCurrency(gc.initialValue)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={statusBadgeClass(gc.status)}>{gc.status}</span>
+                      </td>
+                      <td className="px-4 py-3 text-muted-text">
+                        {gc.expiryDate ? new Date(gc.expiryDate).toLocaleDateString() : "—"}
+                      </td>
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-t border-zinc-100 bg-light-grey/40">
+                        <td />
+                        <td colSpan={5} className="px-4 py-3">
+                          <GiftCardExpandedRow
+                            card={gc}
+                            transactions={transactionsByCard[gc.id]}
+                            isLoadingTransactions={transactionsLoading === gc.id}
+                            canManage={!!canManage}
+                            onChanged={async () => {
+                              await load();
+                              try {
+                                const txns = await apiFetch<GiftCardTransaction[]>(
+                                  `/gift-cards/${gc.id}/transactions`,
+                                );
+                                setTransactionsByCard((prev) => ({ ...prev, [gc.id]: txns }));
+                              } catch {
+                                // Non-fatal - history just won't refresh immediately.
+                              }
+                            }}
+                          />
                         </td>
                       </tr>
-                      {isOpen && (
-                        <tr className="border-t border-zinc-100 bg-light-grey/40">
-                          <td />
-                          <td colSpan={5} className="px-4 py-3">
-                            <GiftCardExpandedRow
-                              card={gc}
-                              transactions={transactionsByCard[gc.id]}
-                              isLoadingTransactions={transactionsLoading === gc.id}
-                              canManage={!!canManage}
-                              onChanged={async () => {
-                                await load();
-                                try {
-                                  const txns = await apiFetch<GiftCardTransaction[]>(
-                                    `/gift-cards/${gc.id}/transactions`,
-                                  );
-                                  setTransactionsByCard((prev) => ({ ...prev, [gc.id]: txns }));
-                                } catch {
-                                  // Non-fatal - history just won't refresh immediately.
-                                }
-                              }}
-                            />
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  );
-                })}
-            </tbody>
-          </table>
-        </div>
-
-        {isIssueOpen && (
-          <IssueGiftCardModal
-            onClose={() => setIsIssueOpen(false)}
-            onIssued={async () => {
-              setIsIssueOpen(false);
-              await load();
-            }}
-          />
-        )}
+                    )}
+                  </Fragment>
+                );
+              })}
+          </tbody>
+        </table>
       </div>
-    </DashboardLayout>
+
+      {isIssueOpen && (
+        <IssueGiftCardModal
+          onClose={() => setIsIssueOpen(false)}
+          onIssued={async () => {
+            setIsIssueOpen(false);
+            await load();
+          }}
+        />
+      )}
+    </div>
   );
 }
 

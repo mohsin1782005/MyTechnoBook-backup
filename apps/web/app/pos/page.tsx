@@ -67,6 +67,10 @@ const CrossBranchLookupContent = dynamic(
   () => import("@/app/inventory/lookup/page").then((m) => m.CrossBranchLookupContent),
   { ssr: false, loading: () => <Spinner label="Loading lookup..." /> },
 );
+const GiftCardsContent = dynamic(
+  () => import("@/app/gift-cards/page").then((m) => m.GiftCardsContent),
+  { ssr: false, loading: () => <Spinner label="Loading gift cards..." /> },
+);
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -708,10 +712,13 @@ export default function PosCheckoutPage() {
             Cross-Branch Lookup
           </button>
           {giftCardsEnabled && (
-            <Link href="/gift-cards" className="btn-secondary py-1.5 text-sm">
+            <button
+              onClick={() => setActivePopup("giftCards")}
+              className="btn-secondary py-1.5 text-sm"
+            >
               <Gift className="h-4 w-4" />
               Gift Cards
-            </Link>
+            </button>
           )}
           {/* UI-HIGH-03: on-screen shortcut legend, so the shortcuts are
               discoverable rather than only documented in code. */}
@@ -1221,6 +1228,12 @@ export default function PosCheckoutPage() {
       {activePopup === "lookup" && (
         <Modal title="Cross-Branch Stock Lookup" onClose={() => setActivePopup(null)} size="popover">
           <CrossBranchLookupContent />
+        </Modal>
+      )}
+
+      {activePopup === "giftCards" && (
+        <Modal title="Gift Cards" onClose={() => setActivePopup(null)} size="popover">
+          <GiftCardsContent session={session} />
         </Modal>
       )}
 
