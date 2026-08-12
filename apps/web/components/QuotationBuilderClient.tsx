@@ -44,7 +44,18 @@ const STATUS_BADGE: Record<QuotationWithItems["status"], string> = {
   EXPIRED: "badge-error",
 };
 
-export default function QuotationBuilderClient({ quotationId }: { quotationId?: string }) {
+export default function QuotationBuilderClient({
+  quotationId,
+  onClose,
+}: {
+  quotationId?: string;
+  // Section 7: set when POS's "New Quotation" popup renders this in a Modal
+  // instead of its own route - swaps the "Back to..." navigation for a plain
+  // Close, and drops DashboardLayout since the popover Modal already supplies
+  // the chrome. Undefined for the two real routes (/quotations/new,
+  // /quotations/[id]), which keep their existing full-page behavior untouched.
+  onClose?: () => void;
+}) {
   const session = useRequireSession();
   const router = useRouter();
   const isViewMode = Boolean(quotationId);
@@ -277,15 +288,15 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
 
   // Quotations List is ADMIN/MANAGER-only (a cashier reaches this screen via POS's
   // "New quotation" link, not the list) - sending a cashier "back" there would just dead-end
-  // on the restricted-area screen, so their back link goes to POS instead.
+  // on the restricted-area screen, so their back link goes to POS instead. Embedded in the
+  // POS popup, there's no "back" navigation at all - just close the modal.
   const backHref = session.user.role === "CASHIER" ? "/pos" : "/quotations";
-  const backLabel = session.user.role === "CASHIER" ? "Back to POS" : "Back to Quotations";
+  const backLabel = onClose ? "Close" : session.user.role === "CASHIER" ? "Back to POS" : "Back to Quotations";
 
-  return (
-    <DashboardLayout session={session}>
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
+  const body = (
+    <div className={onClose ? "flex flex-1 flex-col gap-6" : "mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8"}>
       <button
-        onClick={() => router.push(backHref)}
+        onClick={() => (onClose ? onClose() : router.push(backHref))}
         className="flex items-center gap-1.5 self-start text-sm text-muted-text transition-colors duration-150 hover:text-teal"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
@@ -664,7 +675,9 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
                 Create another
               </button>
             )}
-            {(session.user.role === "ADMIN" || session.user.role === "MANAGER") && (
+            {/* Navigates away from POS, which defeats the point of the popup -
+                only offered on the real, un-embedded /quotations/[id] route. */}
+            {!onClose && (session.user.role === "ADMIN" || session.user.role === "MANAGER") && (
               <button onClick={() => router.push("/quotations")} className="btn-primary">
                 View all quotations
                 <ArrowRight className="h-4 w-4" />
@@ -674,6 +687,9 @@ export default function QuotationBuilderClient({ quotationId }: { quotationId?: 
         </div>
       )}
     </div>
-    </DashboardLayout>
   );
+
+  if (onClose) return body;
+
+  return <DashboardLayout session={session}>{body}</DashboardLayout>;
 }

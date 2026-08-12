@@ -59,6 +59,10 @@ const OrderHistoryContent = dynamic(
   () => import("@/app/orders/page").then((m) => m.OrderHistoryContent),
   { ssr: false, loading: () => <Spinner label="Loading order history..." /> },
 );
+const QuotationBuilderClient = dynamic(() => import("@/components/QuotationBuilderClient"), {
+  ssr: false,
+  loading: () => <Spinner label="Loading quotation builder..." />,
+});
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -163,7 +167,7 @@ export default function PosCheckoutPage() {
   // union instead of five booleans since only one of these is ever open at
   // once. Each content component is dynamically imported (see below) so a
   // cashier who never opens them doesn't pay for their bundle weight.
-  const [activePopup, setActivePopup] = useState<"orders" | "lookup" | "giftCards" | "customers" | null>(
+  const [activePopup, setActivePopup] = useState<"orders" | "quotation" | "lookup" | "giftCards" | "customers" | null>(
     null,
   );
 
@@ -674,10 +678,13 @@ export default function PosCheckoutPage() {
             <ReceiptIcon className="h-4 w-4" />
             Order history
           </button>
-          <Link href="/quotations/new" className="btn-secondary py-1.5 text-sm">
+          <button
+            onClick={() => setActivePopup("quotation")}
+            className="btn-secondary py-1.5 text-sm"
+          >
             <FileText className="h-4 w-4" />
             New quotation
-          </Link>
+          </button>
           <Link href="/customers" className="btn-secondary py-1.5 text-sm">
             <Users className="h-4 w-4" />
             Customers
@@ -1195,6 +1202,12 @@ export default function PosCheckoutPage() {
       {activePopup === "orders" && (
         <Modal title="Order History" onClose={() => setActivePopup(null)} size="popover">
           <OrderHistoryContent session={session} />
+        </Modal>
+      )}
+
+      {activePopup === "quotation" && (
+        <Modal title="New Quotation" onClose={() => setActivePopup(null)} size="popover">
+          <QuotationBuilderClient onClose={() => setActivePopup(null)} />
         </Modal>
       )}
 
