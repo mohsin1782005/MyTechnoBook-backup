@@ -30,9 +30,16 @@ export default function GrantAccessModal({
   onGranted: (granted: { subscriptionStart: string; subscriptionEnd: string }) => void;
 }) {
   const today = new Date();
-  const [startDate, setStartDate] = useState(isoDate(today));
+  // Section 6.8: renewing a still-active tenant defaults to starting right
+  // where its current period ends - no gap, no overlap. A first-ever grant
+  // (or renewing something that's already lapsed) has no future end date to
+  // extend from, so it falls back to today, same as before. Either default
+  // is freely editable - this is a starting point, not a constraint.
+  const currentEnd = tenant.subscriptionEnd ? new Date(tenant.subscriptionEnd) : null;
+  const defaultStart = currentEnd && currentEnd > today ? currentEnd : today;
+  const [startDate, setStartDate] = useState(isoDate(defaultStart));
   const [endDate, setEndDate] = useState(
-    isoDate(defaultEndDate(today, tenant.requestedAccessMonths)),
+    isoDate(defaultEndDate(defaultStart, tenant.requestedAccessMonths)),
   );
   const [planName, setPlanName] = useState(tenant.planName ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);

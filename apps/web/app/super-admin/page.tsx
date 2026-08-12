@@ -15,6 +15,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
+import { daysUntil, isExpiringSoon } from "@/lib/expiry";
 import type { TenantStatus, TenantSummary } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -208,6 +209,7 @@ export default function AllBusinessesPage() {
               <th className="px-4 py-3">Subdomain</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Plan</th>
+              <th className="px-4 py-3">Access</th>
               <th className="px-4 py-3">Currency</th>
               <th className="px-4 py-3">Registered</th>
               <th className="px-4 py-3" />
@@ -216,14 +218,14 @@ export default function AllBusinessesPage() {
           <tbody>
             {isLoading && (
               <tr>
-                <td colSpan={7} className="px-4 py-8">
+                <td colSpan={8} className="px-4 py-8">
                   <Spinner label="Loading businesses..." />
                 </td>
               </tr>
             )}
             {!isLoading && !error && visible.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-center text-muted-text">
+                <td colSpan={8} className="px-4 py-6 text-center text-muted-text">
                   {tenants.length === 0
                     ? "No businesses registered yet."
                     : "No businesses match these filters."}
@@ -252,6 +254,9 @@ export default function AllBusinessesPage() {
                     <span className={statusBadgeClass(t.status)}>{t.status}</span>
                   </td>
                   <td className="px-4 py-3 text-muted-text">{t.planName ?? "—"}</td>
+                  <td className="px-4 py-3">
+                    <AccessBadge subscriptionEnd={t.subscriptionEnd} />
+                  </td>
                   <td className="px-4 py-3 text-muted-text">{t.currency}</td>
                   <td className="px-4 py-3 text-muted-text">
                     {new Date(t.createdAt).toLocaleDateString()}
@@ -274,6 +279,30 @@ export default function AllBusinessesPage() {
       )}
     </div>
     </DashboardLayout>
+  );
+}
+
+// Section 6.6/6.7: "Paid" badge wiring the existing subscriptionEnd field
+// into the All Businesses list, with 6.7's amber "expiring in Xd" styling
+// once within 30 days of that date. Null for trial tenants and any tenant
+// that's never been through the grant flow - a genuine "none", not hidden
+// data, so it stays a plain dash rather than a badge.
+function AccessBadge({ subscriptionEnd }: { subscriptionEnd: string | null }) {
+  if (!subscriptionEnd) return <span className="text-muted-text">—</span>;
+
+  if (isExpiringSoon(subscriptionEnd)) {
+    const days = daysUntil(subscriptionEnd);
+    return (
+      <span className="badge-warning">
+        Expiring in {days}d ({new Date(subscriptionEnd).toLocaleDateString()})
+      </span>
+    );
+  }
+
+  return (
+    <span className="badge-success">
+      Paid until {new Date(subscriptionEnd).toLocaleDateString()}
+    </span>
   );
 }
 

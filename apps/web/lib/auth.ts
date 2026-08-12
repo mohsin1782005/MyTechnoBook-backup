@@ -30,6 +30,12 @@ export interface AuthUser {
    *  been made). Optional because sessions predating this feature won't
    *  have it. */
   upgradeRequestedAt?: string | null;
+  /** Section 6.7: ISO timestamp, non-null only once a real access period has
+   *  been granted (Section 6.5). Drives the Owner Dashboard's paid-
+   *  subscription countdown/renewal banner - mutually exclusive with
+   *  trialEndsAt above (grantAccess() always clears one when it sets the
+   *  other). Optional because sessions predating this feature won't have it. */
+  subscriptionEnd?: string | null;
   /** Section 2.3: true only for accounts created via the manual-credential
    *  (generated Staff ID) path - useRequireSession() redirects to
    *  /change-password whenever this is true, on every protected page.

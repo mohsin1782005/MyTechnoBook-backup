@@ -25,11 +25,19 @@ export default function UpgradeRequestModal({
   title,
   pitch,
   onClose,
+  // Section 6.8: the same request shape doubles as a renewal ask for an
+  // already-paid tenant nearing expiry - "Request Renewal" reads better
+  // there than "Request Upgrade". Defaults preserve the original wording
+  // for every existing caller.
+  submitLabel = "Request Upgrade",
+  sendingLabel = "Sending...",
 }: {
   tenantId: string;
   title: string;
   pitch: string;
   onClose: () => void;
+  submitLabel?: string;
+  sendingLabel?: string;
 }) {
   const [months, setMonths] = useState<number>(12);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -102,7 +110,7 @@ export default function UpgradeRequestModal({
               disabled={isSubmitting}
               className="btn-primary disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isSubmitting ? "Sending..." : "Request Upgrade"}
+              {isSubmitting ? sendingLabel : submitLabel}
             </button>
           </div>
         </div>

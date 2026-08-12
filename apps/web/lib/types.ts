@@ -115,6 +115,8 @@ export interface TenantSummary {
   currency: string;
   createdAt: string;
   approvedAt: string | null;
+  /** Section 6.6: non-null once a real access period has been granted. */
+  subscriptionEnd: string | null;
 }
 
 /** Shape returned by GET /admin/tenants/:id - the full row plus branches and tills. */

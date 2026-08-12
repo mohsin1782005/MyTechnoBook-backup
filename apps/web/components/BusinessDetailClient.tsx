@@ -187,11 +187,22 @@ export default function BusinessDetailClient({ tenantId }: { tenantId: string })
         </p>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
         <SummaryCard label="Status" value={tenant.status} />
         <SummaryCard label="Currency" value={tenant.currency} />
         <SummaryCard label="Branches" value={String(tenant.branches.length)} />
         <SummaryCard label="Tills" value={String(tillCount)} />
+        {/* Section 6.6: wires the existing subscriptionEnd field into the UI -
+            null for trial/never-granted tenants, so "—" here is a genuine
+            "none", not an error being hidden. */}
+        <SummaryCard
+          label="Access Until"
+          value={
+            tenant.subscriptionEnd
+              ? new Date(tenant.subscriptionEnd).toLocaleDateString()
+              : "—"
+          }
+        />
       </div>
 
       <div className="card flex flex-wrap items-center justify-between gap-4 p-5">

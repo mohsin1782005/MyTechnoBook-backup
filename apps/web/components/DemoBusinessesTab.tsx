@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { daysUntil, isExpiringSoon } from "@/lib/expiry";
 import type { DemoTenant, TenantStatus } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
@@ -37,19 +38,26 @@ function statusBadgeClass(status: TenantStatus) {
   }
 }
 
-function accessSummary(t: DemoTenant): string {
+// Section 6.7: the paid case gets amber "expiring soon" styling once within
+// 30 days of subscriptionEnd - the same threshold/math as the Owner
+// Dashboard's banner and the All Businesses list's AccessBadge, via the
+// shared lib/expiry.ts. Trial urgency isn't this section's scope (that's
+// 6.3's already-planned expiry email), so the trial branch stays plain text.
+function AccessSummary({ t }: { t: DemoTenant }) {
   if (t.subscriptionEnd) {
-    const end = new Date(t.subscriptionEnd);
-    const daysLeft = Math.ceil((end.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
-    if (daysLeft < 0) return `Access ended ${end.toLocaleDateString()}`;
-    return `Access until ${end.toLocaleDateString()} (${daysLeft}d left)`;
+    const daysLeft = daysUntil(t.subscriptionEnd);
+    const end = new Date(t.subscriptionEnd).toLocaleDateString();
+    if (daysLeft < 0) return <span>Access ended {end}</span>;
+    if (isExpiringSoon(t.subscriptionEnd)) {
+      return <span className="badge-warning">Expiring in {daysLeft}d ({end})</span>;
+    }
+    return <span>Access until {end} ({daysLeft}d left)</span>;
   }
   if (t.trialEndsAt) {
-    const end = new Date(t.trialEndsAt);
-    const daysLeft = Math.ceil((end.getTime() - Date.now()) / (24 * 60 * 60 * 1000));
-    return daysLeft > 0 ? `Trial — ${daysLeft}d left` : "Trial ended";
+    const daysLeft = daysUntil(t.trialEndsAt);
+    return <span>{daysLeft > 0 ? `Trial — ${daysLeft}d left` : "Trial ended"}</span>;
   }
-  return "—";
+  return <span>—</span>;
 }
 
 export default function DemoBusinessesTab() {
@@ -176,7 +184,9 @@ export default function DemoBusinessesTab() {
                   <td className="px-4 py-3">
                     <span className={statusBadgeClass(t.status)}>{t.status}</span>
                   </td>
-                  <td className="px-4 py-3 text-muted-text">{accessSummary(t)}</td>
+                  <td className="px-4 py-3 text-muted-text">
+                    <AccessSummary t={t} />
+                  </td>
                   <td className="px-4 py-3 text-muted-text">
                     {t.upgradeRequestedAt ? (
                       <>

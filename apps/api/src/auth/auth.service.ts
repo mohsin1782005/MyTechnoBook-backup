@@ -130,6 +130,12 @@ export class AuthService {
         // without a separate call. Null once 6.5's grantAccess() fulfils
         // the request (it clears this field).
         upgradeRequestedAt: user.tenant?.upgradeRequestedAt ?? null,
+        // Section 6.7: non-null only once a real access period has been
+        // granted (Section 6.5's grantAccess()) - lets the Owner Dashboard
+        // show a "Paid" countdown/renewal banner distinct from the trial
+        // one above (a tenant is on exactly one track at a time - grantAccess()
+        // always clears trialEndsAt in the same write that sets this).
+        subscriptionEnd: user.tenant?.subscriptionEnd ?? null,
         // Section 2.3: true only for accounts created via the manual-
         // credential (generated Staff ID) path - the frontend redirects
         // straight to /change-password instead of their normal dashboard

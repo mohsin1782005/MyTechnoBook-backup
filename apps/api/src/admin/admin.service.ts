@@ -49,6 +49,10 @@ export class AdminService {
         currency: true,
         createdAt: true,
         approvedAt: true,
+        // Section 6.6: drives the "Paid" badge (+ 6.7's expiring-soon
+        // styling) on the All Businesses list - null for trial tenants and
+        // for a tenant that's never been through the grant flow.
+        subscriptionEnd: true,
       },
     });
   }
