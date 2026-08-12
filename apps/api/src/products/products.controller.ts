@@ -16,6 +16,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { ProductsService } from './products.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { BlockedDuringTrial } from '../common/decorators/blocked-during-trial.decorator';
 
 @Controller('products')
 export class ProductsController {
@@ -44,7 +45,8 @@ export class ProductsController {
   @Roles('ADMIN', 'MANAGER')
   async createProduct(
     @Request() req: any,
-    @Body() body: {
+    @Body()
+    body: {
       name: string;
       sku?: string;
       barcode?: string;
@@ -55,7 +57,11 @@ export class ProductsController {
       quantity?: number;
     },
   ) {
-    return this.productsService.createProduct(req.user.tenantId, body, req.user.id);
+    return this.productsService.createProduct(
+      req.user.tenantId,
+      body,
+      req.user.id,
+    );
   }
 
   @Get(':id')
@@ -73,7 +79,8 @@ export class ProductsController {
   async updateProduct(
     @Request() req: any,
     @Param('id') id: string,
-    @Body() body: {
+    @Body()
+    body: {
       name?: string;
       sku?: string;
       barcode?: string;
@@ -92,7 +99,10 @@ export class ProductsController {
     @Request() req: any,
     @Body() body: { productIds: string[] },
   ) {
-    return this.productsService.bulkDeleteProducts(req.user.tenantId, body.productIds);
+    return this.productsService.bulkDeleteProducts(
+      req.user.tenantId,
+      body.productIds,
+    );
   }
 
   @Delete(':id')
@@ -101,8 +111,12 @@ export class ProductsController {
     return this.productsService.deleteProduct(req.user.tenantId, id);
   }
 
+  // Section 6.2: only this action, not the rest of the product catalog -
+  // product CRUD stays fully available during a trial, per the roadmap's
+  // own "CSV import and Accounting... every other feature is available".
   @Post('import')
   @Roles('SUPER_ADMIN', 'ADMIN', 'MANAGER')
+  @BlockedDuringTrial('CSV Import')
   @UseInterceptors(
     FileInterceptor('file', {
       storage: diskStorage({
@@ -131,12 +145,21 @@ export class ProductsController {
       req.user.branchId &&
       branchId !== req.user.branchId
     ) {
-      throw new ForbiddenException('You can only import stock for your own branch');
+      throw new ForbiddenException(
+        'You can only import stock for your own branch',
+      );
     }
 
     const targetTenantId =
-      req.user.role === 'SUPER_ADMIN' && tenantId ? tenantId : req.user.tenantId;
-    return this.productsService.importCsv(targetTenantId, file.path, branchId, req.user.id);
+      req.user.role === 'SUPER_ADMIN' && tenantId
+        ? tenantId
+        : req.user.tenantId;
+    return this.productsService.importCsv(
+      targetTenantId,
+      file.path,
+      branchId,
+      req.user.id,
+    );
   }
 
   @Get('import-status/:jobId')

@@ -8,6 +8,7 @@ import { MustChangePasswordGuard } from './common/guards/must-change-password.gu
 import { RolesGuard } from './common/guards/roles.guard';
 import { BranchScopeGuard } from './common/guards/branch-scope.guard';
 import { FeatureGuard } from './common/guards/feature.guard';
+import { TrialGateGuard } from './common/guards/trial-gate.guard';
 import { PrismaService } from './prisma/prisma.service';
 import { createCsvImportWorker } from './products/csv-import.worker';
 
@@ -70,6 +71,9 @@ async function bootstrap() {
     // Also needs req.user (tenantId) - order relative to BranchScopeGuard doesn't
     // matter, the two guards check unrelated things.
     new FeatureGuard(reflector, prisma),
+    // Section 6.2: same tier/dependencies as FeatureGuard just above - order
+    // between the two doesn't matter, they check unrelated things.
+    new TrialGateGuard(reflector, prisma),
   );
 
   // Start the CSV import background worker - reuses the same PrismaService

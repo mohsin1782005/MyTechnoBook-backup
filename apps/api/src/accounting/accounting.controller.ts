@@ -1,7 +1,12 @@
 import { Controller, Post, Get, Body, Query, Request } from '@nestjs/common';
 import { AccountingService } from './accounting.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { BlockedDuringTrial } from '../common/decorators/blocked-during-trial.decorator';
 
+// Section 6.2: whole controller, reads included - matches the frontend's
+// own TrialUpgradeGate (Section 6.1), which replaces the entire Accounting
+// page for a trial tenant, not just its write actions.
+@BlockedDuringTrial('Accounting')
 @Controller('accounting')
 export class AccountingController {
   constructor(private accountingService: AccountingService) {}
@@ -19,14 +24,19 @@ export class AccountingController {
   @Roles('ADMIN')
   async createCorrection(
     @Request() req: any,
-    @Body() body: {
+    @Body()
+    body: {
       description: string;
       debitAccountCode: string;
       creditAccountCode: string;
       amount: number;
     },
   ) {
-    return this.accountingService.createCorrectionEntry(req.user.tenantId, req.user.id, body);
+    return this.accountingService.createCorrectionEntry(
+      req.user.tenantId,
+      req.user.id,
+      body,
+    );
   }
 
   @Get('chart-of-accounts')
@@ -47,7 +57,11 @@ export class AccountingController {
     @Query('referenceType') referenceType?: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.accountingService.getJournalEntries(req.user.tenantId, referenceType, branchId);
+    return this.accountingService.getJournalEntries(
+      req.user.tenantId,
+      referenceType,
+      branchId,
+    );
   }
 
   @Get('trial-balance')
@@ -69,12 +83,20 @@ export class AccountingController {
     @Query('toDate') toDate?: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.accountingService.getIncomeStatement(req.user.tenantId, fromDate, toDate, branchId);
+    return this.accountingService.getIncomeStatement(
+      req.user.tenantId,
+      fromDate,
+      toDate,
+      branchId,
+    );
   }
 
   @Get('balance-sheet')
   @Roles('ADMIN', 'MANAGER')
-  async getBalanceSheet(@Request() req: any, @Query('asOfDate') asOfDate?: string) {
+  async getBalanceSheet(
+    @Request() req: any,
+    @Query('asOfDate') asOfDate?: string,
+  ) {
     return this.accountingService.getBalanceSheet(req.user.tenantId, asOfDate);
   }
 
@@ -85,6 +107,10 @@ export class AccountingController {
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ) {
-    return this.accountingService.getCashFlowStatement(req.user.tenantId, fromDate, toDate);
+    return this.accountingService.getCashFlowStatement(
+      req.user.tenantId,
+      fromDate,
+      toDate,
+    );
   }
 }
