@@ -97,7 +97,18 @@ export default function RegisterPage() {
   const turnstileContainerRef = useRef<HTMLDivElement>(null);
   const turnstileWidgetIdRef = useRef<string | undefined>(undefined);
 
+  // Bug fix: this used to depend only on [turnstileScriptLoaded], which
+  // fires once, ever. But the choice screen (Section 6.1) fully unmounts
+  // this form's JSX - including the container div below - and
+  // handleChoice's error path returns here with a brand-new, empty
+  // container. Without `step` in the dependency array, the widget never
+  // re-renders into it: the old widget id goes stale (Turnstile logs
+  // "Cannot find Widget" when resetCaptcha tries to reset it), and
+  // captchaToken can never be set again - permanently stuck on "Please
+  // complete the verification below." Re-running this whenever `step`
+  // returns to "form" renders a fresh widget into the fresh container.
   useEffect(() => {
+    if (step !== "form") return;
     if (!turnstileScriptLoaded || !TURNSTILE_SITE_KEY || !turnstileContainerRef.current) return;
     if (!window.turnstile) return;
     turnstileWidgetIdRef.current = window.turnstile.render(turnstileContainerRef.current, {
@@ -109,7 +120,7 @@ export default function RegisterPage() {
       "error-callback": () => setCaptchaToken(null),
       "expired-callback": () => setCaptchaToken(null),
     });
-  }, [turnstileScriptLoaded]);
+  }, [turnstileScriptLoaded, step]);
 
   function set(field: Field, value: string) {
     setForm((prev) => {
@@ -149,13 +160,15 @@ export default function RegisterPage() {
   }
 
   function resetCaptcha() {
-    // Turnstile tokens are single-use - after any failed submit (including a
-    // rejected CAPTCHA), the widget must be reset so the next attempt gets a
-    // fresh token rather than silently resubmitting a spent one.
+    // Turnstile tokens are single-use - after any failed submit, the token
+    // must be cleared so the next attempt can't silently resubmit a spent
+    // one. Every caller of this immediately calls setStep("form") right
+    // after, which fully remounts the container div - the effect above
+    // renders a genuinely fresh widget into it, so there's no stale widget
+    // id left here to explicitly .reset() (that used to target an
+    // already-orphaned widget from the unmounted container and log a
+    // harmless-but-confusing "Cannot find Widget" warning).
     setCaptchaToken(null);
-    if (window.turnstile && turnstileWidgetIdRef.current) {
-      window.turnstile.reset(turnstileWidgetIdRef.current);
-    }
   }
 
   // Section 6.1: no longer creates the account directly - just validates and

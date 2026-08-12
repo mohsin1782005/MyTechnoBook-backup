@@ -281,25 +281,29 @@ export class AuthService {
   // Cloudflare's siteverify API. Never trust a client-side "I solved it"
   // claim - the frontend widget only produces a token, this is what
   // actually checks it.
+  // Bug fix: this used to catch a fetch failure here and return false,
+  // which register() then reported as "CAPTCHA verification failed" - the
+  // exact same "genuine rejection" message as an actually-invalid token.
+  // A network blip reaching Cloudflare (the same class of transient DNS/
+  // connectivity issue this dev environment hit twice tonight already,
+  // against Supabase and Upstash) got told to the user as if their CAPTCHA
+  // was wrong, which it never was. No longer catches here - register()
+  // below now distinguishes the two, same principle as the login()/
+  // verifyPassword() fix from earlier tonight (isAuthRetryableFetchError).
   private async verifyCaptchaToken(token: string): Promise<boolean> {
     const secret = process.env.TURNSTILE_SECRET_KEY;
     if (!secret) return false;
 
-    try {
-      const res = await fetch(
-        'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ secret, response: token }),
-        },
-      );
-      const data = (await res.json()) as { success: boolean };
-      return data.success === true;
-    } catch {
-      // Cloudflare unreachable - fail closed, same principle as CRIT-03.
-      return false;
-    }
+    const res = await fetch(
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ secret, response: token }),
+      },
+    );
+    const data = (await res.json()) as { success: boolean };
+    return data.success === true;
   }
 
   async register(
@@ -328,7 +332,16 @@ export class AuthService {
       throw new BadRequestException('CAPTCHA verification is required.');
     }
     if (captchaToken || isProduction) {
-      const captchaOk = await this.verifyCaptchaToken(captchaToken ?? '');
+      let captchaOk: boolean;
+      try {
+        captchaOk = await this.verifyCaptchaToken(captchaToken ?? '');
+      } catch {
+        // Cloudflare unreachable, not "you failed the CAPTCHA" - don't
+        // blame the user's browser action for an infra hiccup.
+        throw new ServiceUnavailableException(
+          'Service temporarily unavailable, please try again.',
+        );
+      }
       if (!captchaOk) {
         throw new BadRequestException(
           'CAPTCHA verification failed. Please try again.',
