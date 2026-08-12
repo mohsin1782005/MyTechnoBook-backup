@@ -63,6 +63,10 @@ const QuotationBuilderClient = dynamic(() => import("@/components/QuotationBuild
   ssr: false,
   loading: () => <Spinner label="Loading quotation builder..." />,
 });
+const CrossBranchLookupContent = dynamic(
+  () => import("@/app/inventory/lookup/page").then((m) => m.CrossBranchLookupContent),
+  { ssr: false, loading: () => <Spinner label="Loading lookup..." /> },
+);
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -696,10 +700,13 @@ export default function PosCheckoutPage() {
             <Boxes className="h-4 w-4" />
             Inventory
           </Link>
-          <Link href="/inventory/lookup" className="btn-secondary py-1.5 text-sm">
+          <button
+            onClick={() => setActivePopup("lookup")}
+            className="btn-secondary py-1.5 text-sm"
+          >
             <ArrowLeftRight className="h-4 w-4" />
             Cross-Branch Lookup
-          </Link>
+          </button>
           {giftCardsEnabled && (
             <Link href="/gift-cards" className="btn-secondary py-1.5 text-sm">
               <Gift className="h-4 w-4" />
@@ -1208,6 +1215,12 @@ export default function PosCheckoutPage() {
       {activePopup === "quotation" && (
         <Modal title="New Quotation" onClose={() => setActivePopup(null)} size="popover">
           <QuotationBuilderClient onClose={() => setActivePopup(null)} />
+        </Modal>
+      )}
+
+      {activePopup === "lookup" && (
+        <Modal title="Cross-Branch Stock Lookup" onClose={() => setActivePopup(null)} size="popover">
+          <CrossBranchLookupContent />
         </Modal>
       )}
 

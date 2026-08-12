@@ -17,7 +17,19 @@ const LOW_STOCK_THRESHOLD = 10;
 
 export default function CrossBranchLookupPage() {
   const session = useRequireSession();
+  if (!session) return null;
+  return (
+    <DashboardLayout session={session}>
+      <CrossBranchLookupContent />
+    </DashboardLayout>
+  );
+}
 
+// Section 7: pulled out so POS's "Cross-Branch Lookup" popup can render this
+// exact screen inside a Modal instead of navigating away. Doesn't need
+// `session` at all (no role-conditional behavior on this screen), so unlike
+// OrderHistoryContent it takes no props.
+export function CrossBranchLookupContent() {
   const [search, setSearch] = useState("");
   const [results, setResults] = useState<Product[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -60,7 +72,6 @@ export default function CrossBranchLookupPage() {
 
   const skipNextDebounce = useRef(true);
   useEffect(() => {
-    if (!session) return;
     if (skipNextDebounce.current) {
       skipNextDebounce.current = false;
       return;
@@ -69,8 +80,8 @@ export default function CrossBranchLookupPage() {
       fetchResults(search);
     }, 300);
     return () => clearTimeout(timeoutId);
-     
-  }, [search, session]);
+
+  }, [search]);
 
   async function handleSelect(product: Product) {
     setSelected(product);
@@ -88,10 +99,7 @@ export default function CrossBranchLookupPage() {
     }
   }
 
-  if (!session) return null;
-
   return (
-    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -217,6 +225,5 @@ export default function CrossBranchLookupPage() {
         </div>
       )}
     </div>
-    </DashboardLayout>
   );
 }
