@@ -71,6 +71,10 @@ const GiftCardsContent = dynamic(
   () => import("@/app/gift-cards/page").then((m) => m.GiftCardsContent),
   { ssr: false, loading: () => <Spinner label="Loading gift cards..." /> },
 );
+const CustomersContent = dynamic(
+  () => import("@/app/customers/page").then((m) => m.CustomersContent),
+  { ssr: false, loading: () => <Spinner label="Loading customers..." /> },
+);
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
 
@@ -693,10 +697,13 @@ export default function PosCheckoutPage() {
             <FileText className="h-4 w-4" />
             New quotation
           </button>
-          <Link href="/customers" className="btn-secondary py-1.5 text-sm">
+          <button
+            onClick={() => setActivePopup("customers")}
+            className="btn-secondary py-1.5 text-sm"
+          >
             <Users className="h-4 w-4" />
             Customers
-          </Link>
+          </button>
           {/* Direct from POS's header rather than routed through Order History/Customers -
               a cashier checking "do we have this in stock" or redeeming a gift card
               shouldn't have to detour through an unrelated screen to get there. */}
@@ -1234,6 +1241,12 @@ export default function PosCheckoutPage() {
       {activePopup === "giftCards" && (
         <Modal title="Gift Cards" onClose={() => setActivePopup(null)} size="popover">
           <GiftCardsContent session={session} />
+        </Modal>
+      )}
+
+      {activePopup === "customers" && (
+        <Modal title="Customers" onClose={() => setActivePopup(null)} size="popover">
+          <CustomersContent session={session} />
         </Modal>
       )}
 

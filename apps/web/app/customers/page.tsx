@@ -14,6 +14,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
+import type { StoredSession } from "@/lib/auth";
 import type { Customer, PaginatedCustomers } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
@@ -22,6 +23,20 @@ import InlineEditableNumber from "@/components/InlineEditableNumber";
 
 export default function CustomersListPage() {
   const session = useRequireSession();
+  if (!session) return null;
+  return (
+    <DashboardLayout session={session}>
+      <CustomersContent session={session} />
+    </DashboardLayout>
+  );
+}
+
+// Section 7: pulled out so POS's "Customers" popup can render this exact
+// screen inside a Modal instead of navigating away. List/search/create only -
+// clicking a customer row still does a real navigation to /customers/[id]
+// (leaving POS) rather than nesting Customer Detail's ledger/loyalty/gift-card
+// tabs inside another modal, by design decision.
+export function CustomersContent({ session }: { session: StoredSession }) {
   const router = useRouter();
 
   const [search, setSearch] = useState("");
@@ -37,7 +52,7 @@ export default function CustomersListPage() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const canCreate = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  const canCreate = session.user.role === "ADMIN" || session.user.role === "MANAGER";
 
   // Same out-of-order-response guard as Product Catalog/POS search.
   const requestIdRef = useRef(0);
@@ -82,19 +97,17 @@ export default function CustomersListPage() {
 
   // Initial load, and reload whenever the page changes (Prev/Next).
   useEffect(() => {
-    if (!session) return;
     (async () => {
       await fetchCustomers(search, page);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, page]);
+  }, [page]);
 
   // Live/debounced search: fires ~300ms after the user stops typing, same
   // pattern as Product Catalog. Skips its first run since the mount-load
   // effect above already covers the initial fetch.
   const skipNextDebounce = useRef(true);
   useEffect(() => {
-    if (!session) return;
     if (skipNextDebounce.current) {
       skipNextDebounce.current = false;
       return;
@@ -105,15 +118,11 @@ export default function CustomersListPage() {
       fetchCustomers(search, 1);
     }, 300);
     return () => clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, session]);
-
-  if (!session) return null;
+  }, [search]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -267,7 +276,6 @@ export default function CustomersListPage() {
         />
       )}
     </div>
-    </DashboardLayout>
   );
 }
 
