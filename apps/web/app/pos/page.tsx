@@ -489,7 +489,21 @@ export default function PosCheckoutPage() {
         );
         await apiFetch(`/gift-cards/${giftCardLookup.id}/redeem`, {
           method: "POST",
-          body: JSON.stringify({ amount: redeemAmount }),
+          // Bug found while restricting standalone redemption: this call was
+          // silently dropping stepUpCreds even though the order-creation call
+          // right below it passes the same value as managerStepUp. Any
+          // Cashier redeeming a gift card at POS (which always requires
+          // step-up per Section 1.4) would complete the approval modal, then
+          // have this call rejected server-side anyway (requireStepUpForCashier
+          // needs managerStepUp in the body for a CASHIER caller) - the sale
+          // never actually completed for a Cashier doing a gift-card
+          // redemption. Not caught earlier since Order Void and quotation
+          // conversion (the other step-up call sites) both already forward
+          // it correctly - this one call site was missed.
+          body: JSON.stringify({
+            amount: redeemAmount,
+            ...(stepUpCreds && { managerStepUp: stepUpCreds }),
+          }),
         });
         giftCardRedeemed = redeemAmount;
       }
