@@ -731,6 +731,14 @@ export default function AccountingDashboardPage() {
 
         {tab === "trial" && (
           <div className="flex flex-col gap-4">
+            <GuidanceBanner id="accounting.trial-balance.intro" headline="How to read the Trial Balance">
+              This is a live snapshot, not a report that needs generating - every sale,
+              purchase, and payment already recorded updates it automatically, with no
+              month-end &ldquo;closing the books&rdquo; step required. Each account shows
+              its total debits, total credits, and current balance; the two columns at the
+              bottom should always add up to the same total, which is the basic
+              double-entry check that the books are internally consistent.
+            </GuidanceBanner>
             <div className="flex justify-end">
               <button
                 onClick={exportTrialBalance}
