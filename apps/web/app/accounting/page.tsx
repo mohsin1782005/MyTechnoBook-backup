@@ -31,6 +31,7 @@ import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
 import FinancialStatementsTab from "@/components/FinancialStatementsTab";
 import TrialUpgradeGate from "@/components/TrialUpgradeGate";
+import GuidanceBanner from "@/components/GuidanceBanner";
 
 type Tab = "chart" | "journal" | "trial" | "statements";
 
@@ -401,6 +402,14 @@ export default function AccountingDashboardPage() {
 
         {tab === "chart" && (
           <div className="flex flex-col gap-4">
+            <GuidanceBanner id="accounting.chart-of-accounts.intro" headline="What is the Chart of Accounts?">
+              This is the list of accounts every sale, purchase, and payment gets sorted
+              into automatically - Assets (1000s), Liabilities (2000s), Equity (3000s),
+              Revenue (4000s), and Expenses (5000s). A standard set was already created for
+              this business, so you shouldn&apos;t normally need to touch this list -
+              it&apos;s the structure everything else on this page is built from. To see
+              actual activity, check the Journal Entries and Trial Balance tabs.
+            </GuidanceBanner>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 {session.user.role === "ADMIN" && (
