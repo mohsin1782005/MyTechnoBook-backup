@@ -5,6 +5,7 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
 import { PrismaModule } from '../prisma/prisma.module';
+import { AccountingModule } from '../accounting/accounting.module';
 
 // Fails fast at boot if JWT_SECRET is missing, instead of silently signing
 // every token with the guessable literal 'fallback-secret' (CRIT-02).
@@ -26,6 +27,10 @@ function requireJwtSecret(): string {
       signOptions: { expiresIn: '7d' },
     }),
     PrismaModule,
+    // Section 6.1: for seedChartOfAccounts() on the trial signup path -
+    // today that only ever runs inside approveTenant(), which a trial
+    // tenant skips entirely.
+    AccountingModule,
   ],
   providers: [AuthService, JwtStrategy],
   controllers: [AuthController],

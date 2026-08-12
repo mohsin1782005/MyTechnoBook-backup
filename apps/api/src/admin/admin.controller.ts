@@ -1,4 +1,12 @@
-import { Controller, Get, Patch, Post, Param, Body, Request } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Patch,
+  Post,
+  Param,
+  Body,
+  Request,
+} from '@nestjs/common';
 import { AdminService } from './admin.service';
 import { Roles } from '../common/decorators/roles.decorator';
 import { createClient } from '@supabase/supabase-js';
@@ -47,7 +55,21 @@ export class AdminController {
   ) {
     const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
     const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
-    return this.adminService.updateTenantCurrency(targetTenantId, body.currency);
+    return this.adminService.updateTenantCurrency(
+      targetTenantId,
+      body.currency,
+    );
+  }
+
+  // Section 6.1: the trial-gate popup's "Request Upgrade" button. MANAGER
+  // included alongside ADMIN (not just the ADMIN-only pattern the two
+  // endpoints above use) since a Manager can also see the gated Accounting/
+  // CSV-import pages this popup lives on - always self-service on the
+  // caller's own tenant, no SUPER_ADMIN-acting-for-another-tenant case here.
+  @Post('tenants/:id/upgrade-request')
+  @Roles('ADMIN', 'MANAGER')
+  async requestUpgrade(@Request() req: any) {
+    return this.adminService.requestUpgrade(req.user.tenantId);
   }
 
   // Same ADMIN-acts-on-own-tenant pattern. Frontend converts the plain-English
@@ -61,7 +83,11 @@ export class AdminController {
   ) {
     const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
     const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
-    return this.adminService.updateLoyaltyRates(targetTenantId, body.earnRate, body.redeemRate);
+    return this.adminService.updateLoyaltyRates(
+      targetTenantId,
+      body.earnRate,
+      body.redeemRate,
+    );
   }
 
   // Same ADMIN-acts-on-own-tenant pattern once more.
@@ -74,7 +100,10 @@ export class AdminController {
   ) {
     const isSuperAdmin = req.user.role === 'SUPER_ADMIN';
     const targetTenantId = isSuperAdmin ? tenantId : req.user.tenantId;
-    return this.adminService.updateFeatures(targetTenantId, body.enabledFeatures);
+    return this.adminService.updateFeatures(
+      targetTenantId,
+      body.enabledFeatures,
+    );
   }
 
   // Branches and tills are a business's own setup, so an ADMIN manages them for their

@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccountingService } from '../accounting/accounting.service';
 import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
+
+const TRIAL_LENGTH_DAYS = 30;
 
 @Injectable()
 export class AuthService {
@@ -19,6 +22,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private accountingService: AccountingService,
   ) {}
 
   async login(email: string, password: string) {
@@ -92,6 +96,11 @@ export class AuthService {
         // the frontend even renders - the backend guard is the real enforcement, this
         // just avoids showing a cashier a button that would 403.
         enabledFeatures: user.tenant?.enabledFeatures ?? null,
+        // Section 6.1: non-null only for a tenant that signed up via the
+        // self-service trial path (null for "Request full access" and for
+        // SUPER_ADMIN). Lets the frontend show the Accounting/CSV-import
+        // upgrade-prompt gate without a separate call.
+        trialEndsAt: user.tenant?.trialEndsAt ?? null,
         // Section 2.3: true only for accounts created via the manual-
         // credential (generated Staff ID) path - the frontend redirects
         // straight to /change-password instead of their normal dashboard
@@ -301,6 +310,11 @@ export class AuthService {
     password: string,
     currency?: string,
     captchaToken?: string,
+    // Section 6.1: defaults to 'FULL_ACCESS' (byte-for-byte today's
+    // behavior) so any caller that doesn't pass this yet - e.g.
+    // scripts/test-void-orders-e2e.ts - is unaffected. 'TRIAL' is the new
+    // self-service instant-start path.
+    signupType: 'TRIAL' | 'FULL_ACCESS' = 'FULL_ACCESS',
   ) {
     // Required and verified for real in production. In development, verified
     // only when a token is actually supplied - the real browser flow (via the
@@ -351,12 +365,21 @@ export class AuthService {
     const validCurrency =
       code && (!known || known.includes(code)) ? code : 'USD';
 
+    // Section 6.1: TRIAL skips the PENDING -> Super Admin approval gate
+    // entirely and is usable immediately; FULL_ACCESS is exactly today's
+    // existing behavior, unchanged.
+    const isTrial = signupType === 'TRIAL';
+    const trialEndsAt = isTrial
+      ? new Date(Date.now() + TRIAL_LENGTH_DAYS * 24 * 60 * 60 * 1000)
+      : undefined;
+
     const tenant = await this.prisma.tenant.create({
       data: {
         name: businessName,
         subdomain,
-        status: 'PENDING',
+        status: isTrial ? 'ACTIVE' : 'PENDING',
         currency: validCurrency,
+        trialEndsAt,
       },
     });
 
@@ -370,8 +393,17 @@ export class AuthService {
       },
     });
 
+    if (isTrial) {
+      // Normally only ever runs inside approveTenant() - a trial tenant
+      // skips that entirely, so without this their first sale would fail
+      // with no chart of accounts to post to at all.
+      await this.accountingService.seedChartOfAccounts(tenant.id);
+    }
+
     return {
-      message: 'Registration successful. Your account is pending approval.',
+      message: isTrial
+        ? 'Your 30-day free trial has started. Sign in to get going.'
+        : 'Registration successful. Your account is pending approval.',
       tenantId: tenant.id,
       userId: user.id,
     };

@@ -17,6 +17,8 @@ import {
   Coins,
   Eye,
   EyeOff,
+  Rocket,
+  ShieldCheck,
 } from "lucide-react";
 import { getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 
@@ -43,6 +45,10 @@ declare global {
 }
 
 type Field = "businessName" | "subdomain" | "ownerName" | "email" | "password" | "confirmPassword";
+// Section 6.1: the registration form's fields are unchanged - what's new is
+// this extra step between "form filled in" and "account actually created".
+type Step = "form" | "choice" | "done";
+type SignupType = "TRIAL" | "FULL_ACCESS";
 
 /** Business name -> a safe subdomain suggestion the user can still edit. */
 function slugify(value: string) {
@@ -77,7 +83,10 @@ export default function RegisterPage() {
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [registered, setRegistered] = useState<{ businessName: string } | null>(null);
+  const [step, setStep] = useState<Step>("form");
+  const [registered, setRegistered] = useState<{ businessName: string; signupType: SignupType } | null>(
+    null,
+  );
 
   // MED-06: Cloudflare Turnstile CAPTCHA. captchaToken is null until the widget
   // calls back with a solved token; captchaError surfaces separately from the
@@ -149,7 +158,10 @@ export default function RegisterPage() {
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  // Section 6.1: no longer creates the account directly - just validates and
+  // moves to the trial-vs-full-access choice screen. The account isn't
+  // actually created until handleChoice fires below.
+  function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
     setCaptchaError(null);
@@ -158,8 +170,12 @@ export default function RegisterPage() {
       setCaptchaError("Please complete the verification below.");
       return;
     }
+    setStep("choice");
+  }
 
+  async function handleChoice(signupType: SignupType) {
     setIsSubmitting(true);
+    setFormError(null);
     try {
       const res = await fetch(`${API_URL}/auth/register`, {
         method: "POST",
@@ -171,6 +187,7 @@ export default function RegisterPage() {
           email: form.email.trim(),
           password: form.password,
           currency,
+          signupType,
           ...(captchaToken && { captchaToken }),
         }),
       });
@@ -179,6 +196,8 @@ export default function RegisterPage() {
       if (!res.ok) {
         const message: string = data?.message ?? "Could not complete registration.";
         resetCaptcha();
+        // Back to the form so the field-level errors below have somewhere to attach to.
+        setStep("form");
         // Surface the two conflicts the API can return against the field they belong to.
         if (/subdomain/i.test(message)) setErrors((p) => ({ ...p, subdomain: message }));
         else if (/email/i.test(message)) setErrors((p) => ({ ...p, email: message }));
@@ -186,9 +205,11 @@ export default function RegisterPage() {
         return;
       }
 
-      setRegistered({ businessName: form.businessName.trim() });
+      setRegistered({ businessName: form.businessName.trim(), signupType });
+      setStep("done");
     } catch {
       resetCaptcha();
+      setStep("form");
       // MED-02: don't leak infra detail (port number) in production.
       setFormError(
         process.env.NODE_ENV === "production"
@@ -200,7 +221,82 @@ export default function RegisterPage() {
     }
   }
 
-  if (registered) {
+  if (step === "choice") {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-light-grey px-4 py-10">
+        <div className="card w-full max-w-lg p-8">
+          <div className="mb-6 text-center">
+            <h1 className="text-2xl font-semibold text-navy">How would you like to get started?</h1>
+            <p className="mt-1 text-sm text-muted-text">
+              <span className="font-medium text-dark-text">{form.businessName.trim()}</span> — pick
+              one, you can change your mind later.
+            </p>
+          </div>
+
+          {formError && (
+            <p className="banner-error mb-4">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {formError}
+            </p>
+          )}
+
+          <div className="flex flex-col gap-3">
+            <button
+              type="button"
+              onClick={() => handleChoice("TRIAL")}
+              disabled={isSubmitting}
+              className="flex flex-col items-start gap-1 rounded-lg border-2 border-teal bg-teal/5 p-4 text-left transition-colors duration-150 hover:bg-teal/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="flex items-center gap-2 text-base font-semibold text-navy">
+                <Rocket className="h-4 w-4 text-teal" />
+                Start 30-day free trial
+                <span className="badge-success !py-0.5 text-xs">Recommended</span>
+              </span>
+              <span className="text-sm text-muted-text">
+                Instant access — no waiting, no approval. Explore the full system right away.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleChoice("FULL_ACCESS")}
+              disabled={isSubmitting}
+              className="flex flex-col items-start gap-1 rounded-lg border border-zinc-200 p-4 text-left transition-colors duration-150 hover:bg-light-grey disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <span className="flex items-center gap-2 text-base font-semibold text-navy">
+                <ShieldCheck className="h-4 w-4 text-muted-text" />
+                Request full access
+              </span>
+              <span className="text-sm text-muted-text">
+                For businesses ready to go live now. An administrator reviews and approves your
+                account before it&apos;s active.
+              </span>
+            </button>
+          </div>
+
+          {isSubmitting && (
+            <p className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-text">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Setting up your account...
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setStep("form")}
+            disabled={isSubmitting}
+            className="mt-5 flex w-full items-center justify-center gap-1.5 text-sm text-muted-text transition-colors duration-150 hover:text-teal disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to edit details
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (step === "done" && registered) {
+    const isTrial = registered.signupType === "TRIAL";
     return (
       <div className="flex flex-1 items-center justify-center bg-light-grey px-4 py-10">
         <div className="card w-full max-w-md p-8 text-center">
@@ -209,18 +305,34 @@ export default function RegisterPage() {
               <CheckCircle2 className="h-7 w-7 text-success" />
             </div>
           </div>
-          <h1 className="text-2xl font-semibold text-navy">Registration received</h1>
-          <p className="mt-2 text-sm text-muted-text">
-            <span className="font-medium text-dark-text">{registered.businessName}</span> has been
-            submitted and is awaiting approval.
-          </p>
-          <div className="banner-warning mt-5 text-left">
-            <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>
-              You won&apos;t be able to sign in until an administrator approves the account.
-              You&apos;ll be emailed once it&apos;s active.
-            </span>
-          </div>
+          {isTrial ? (
+            <>
+              <h1 className="text-2xl font-semibold text-navy">Your trial has started!</h1>
+              <p className="mt-2 text-sm text-muted-text">
+                <span className="font-medium text-dark-text">{registered.businessName}</span> is
+                ready to go — you have full access for the next 30 days.
+              </p>
+              <div className="banner-success mt-5 text-left">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Sign in with the password you just created to get going.</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl font-semibold text-navy">Registration received</h1>
+              <p className="mt-2 text-sm text-muted-text">
+                <span className="font-medium text-dark-text">{registered.businessName}</span> has
+                been submitted and is awaiting approval.
+              </p>
+              <div className="banner-warning mt-5 text-left">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>
+                  You won&apos;t be able to sign in until an administrator approves the account.
+                  You&apos;ll be emailed once it&apos;s active.
+                </span>
+              </div>
+            </>
+          )}
           <Link href="/login" className="btn-primary mt-6 w-full">
             <ArrowLeft className="h-4 w-4" />
             Back to sign in

@@ -154,6 +154,16 @@ model Tenant {
   planName          String?
   subscriptionStart DateTime?
   subscriptionEnd   DateTime?
+  /// Section 6.1: set only for the self-service 30-day-trial signup path (null for a
+  /// "Request full access" signup, which stays on the existing PENDING -> Super Admin
+  /// approval flow untouched). Non-null is also how the frontend knows to show the
+  /// Accounting/CSV-import upgrade-prompt gate - no expiry enforcement is built yet,
+  /// so this stays a permanent "signed up via trial" marker rather than a live cutoff.
+  trialEndsAt        DateTime?
+  /// Section 6.1: minimal placeholder for "the owner clicked Request Upgrade" - just a
+  /// timestamp, no request-tracking table/workflow yet. That's 6.4/6.5's job once
+  /// scoped; this only needs to exist so a Super Admin can eventually see who asked.
+  upgradeRequestedAt DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

@@ -53,10 +53,10 @@ async function main() {
   console.log('=== verifyPassword() error-message classification - end-to-end test ===\n');
 
   const tenant = await prisma.tenant.findFirst({
-    where: { status: 'ACTIVE' },
+    where: { status: 'ACTIVE', branches: { some: {} } },
     include: { branches: { include: { tills: true } } },
   });
-  if (!tenant) throw new Error('No ACTIVE tenant found');
+  if (!tenant) throw new Error('No ACTIVE tenant with a branch found');
   const branch = tenant.branches.find((b) => b.tills.length > 0) ?? tenant.branches[0];
   let till = branch.tills[0];
   if (!till) {
@@ -96,14 +96,22 @@ async function main() {
     items: [{ productId: product.id, quantity: 1, unitPrice: 20 }],
   });
 
-  console.log("\n1. Void with the manager's OWN wrong re-typed password - still a 400, not 503:");
+  // Section 5.2/5.3 changed Void's step-up mechanism: a MANAGER caller no
+  // longer re-verifies their own password at all - they need an Admin's
+  // approval instead (self-approval attempts, even with a would-be-correct
+  // password, are already rejected on the role check alone - see
+  // test-manager-stepup-e2e.ts for that full flow). This test only cares
+  // that a genuine bad-credentials rejection still comes back as a 400 with
+  // a real message, not a 503 - still exercises the same underlying
+  // verifyPassword() call, just via the current contract's field shape.
+  console.log('\n1. Void with a wrong admin-approval password - still a 400, not 503:');
   const wrongPw = await api(managerToken, 'POST', `/orders/${order.id}/void`, {
-    password: 'definitely-wrong-password-999',
+    adminStepUp: { email: managerUser!.email, password: 'definitely-wrong-password-999' },
   });
   assert(wrongPw.status === 400, `status is 400, not 503 (got ${wrongPw.status})`);
   assert(
-    wrongPw.json?.message === 'Password is incorrect',
-    `message is exactly "Password is incorrect" (got "${wrongPw.json?.message}")`,
+    wrongPw.json?.message === 'Admin approval failed - incorrect email or password.',
+    `message is exactly "Admin approval failed - incorrect email or password." (got "${wrongPw.json?.message}")`,
   );
 
   console.log('\n2. Change-password with the WRONG current password - still a 400, not 503:');
@@ -125,7 +133,13 @@ async function main() {
   // ServiceUnavailableException class, but swap in a dead Supabase client
   // so the network failure is genuine and reproducible without touching
   // the live server's own configuration.
-  const authService = new AuthService(new PrismaService(), new JwtService({ secret: 'test' }));
+  // Section 6.1 added a 3rd constructor arg (AccountingService) that
+  // verifyPassword() never touches - a bare stand-in is fine here.
+  const authService = new AuthService(
+    new PrismaService(),
+    new JwtService({ secret: 'test' }),
+    {} as any,
+  );
   (authService as any).supabase = createClient(
     'https://this-host-does-not-exist-12345.invalid',
     'fake-anon-key-for-classification-test-only',

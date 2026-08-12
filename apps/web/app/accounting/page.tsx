@@ -25,10 +25,12 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
 import { formatCurrency } from "@/lib/currency";
 import { exportToCsv } from "@/lib/csvExport";
+import { isInTrial } from "@/lib/trial";
 import type { ChartOfAccount, JournalEntryWithLines, TrialBalanceRow } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
 import FinancialStatementsTab from "@/components/FinancialStatementsTab";
+import TrialUpgradeGate from "@/components/TrialUpgradeGate";
 
 type Tab = "chart" | "journal" | "trial" | "statements";
 
@@ -309,6 +311,20 @@ export default function AccountingDashboardPage() {
           Back to your dashboard
         </button>
       </div>
+    );
+  }
+
+  // Section 6.1: soft upsell, not a silent block - the nav link stays live,
+  // this is what it leads to instead of the real dashboard during a trial.
+  if (isInTrial()) {
+    return (
+      <DashboardLayout session={session}>
+        <TrialUpgradeGate
+          tenantId={session.user.tenantId!}
+          featureName="Accounting"
+          pitch="Full double-entry bookkeeping, journal entries, trial balance, and financial statements - everything a chartered accountant would expect. Unlock it with Full Access."
+        />
+      </DashboardLayout>
     );
   }
 

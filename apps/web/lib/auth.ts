@@ -20,6 +20,11 @@ export interface AuthUser {
    *  treats a missing key (or a missing object) as enabled, matching the backend's
    *  "absent key = on" default. */
   enabledFeatures?: Record<string, boolean> | null;
+  /** Section 6.1: ISO timestamp, set only for a tenant that signed up via the
+   *  self-service 30-day-trial path (null for "Request full access" and for
+   *  SUPER_ADMIN, and for any session predating this feature). Drives the
+   *  Accounting/CSV-import upgrade-prompt gate - see lib/trial.ts. */
+  trialEndsAt?: string | null;
   /** Section 2.3: true only for accounts created via the manual-credential
    *  (generated Staff ID) path - useRequireSession() redirects to
    *  /change-password whenever this is true, on every protected page.

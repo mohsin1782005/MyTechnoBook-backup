@@ -16,9 +16,11 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { getSession, clearSession, dashboardPathForRole } from "@/lib/auth";
+import { isInTrial } from "@/lib/trial";
 import type { Branch, ImportStatus } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
+import TrialUpgradeGate from "@/components/TrialUpgradeGate";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 const POLL_INTERVAL_MS = 1000;
@@ -210,6 +212,20 @@ export default function CsvBulkImportPage() {
           Back to your dashboard
         </button>
       </div>
+    );
+  }
+
+  // Section 6.1: soft upsell, not a silent block - the nav link stays live,
+  // this is what it leads to instead of the real import screen during a trial.
+  if (isInTrial()) {
+    return (
+      <DashboardLayout session={session}>
+        <TrialUpgradeGate
+          tenantId={session.user.tenantId!}
+          featureName="CSV Import"
+          pitch="Bulk-import your entire product catalog - thousands of rows in one upload instead of adding items one at a time. Unlock it with Full Access."
+        />
+      </DashboardLayout>
     );
   }
 

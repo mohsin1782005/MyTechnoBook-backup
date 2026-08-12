@@ -120,14 +120,19 @@ export class AdminService {
   }
 
   async updateTenantCurrency(tenantId: string, currency: string) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
     if (!tenant) throw new NotFoundException('Business not found');
 
     const code = currency?.trim().toUpperCase();
     // Node's Intl already knows every ISO 4217 code - no hardcoded list to keep in sync.
-    const known = (Intl as any).supportedValuesOf?.('currency') as string[] | undefined;
+    const known = (Intl as any).supportedValuesOf?.('currency') as
+      string[] | undefined;
     if (!code || (known && !known.includes(code))) {
-      throw new BadRequestException(`"${currency}" is not a recognized currency code`);
+      throw new BadRequestException(
+        `"${currency}" is not a recognized currency code`,
+      );
     }
 
     return this.prisma.tenant.update({
@@ -136,8 +141,32 @@ export class AdminService {
     });
   }
 
-  async updateLoyaltyRates(tenantId: string, earnRate: number, redeemRate: number) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+  // Section 6.1: minimal placeholder for the trial-gate popup's "Request
+  // Upgrade" button - just records when, so a Super Admin can eventually
+  // see who asked (once 6.5's Demo Businesses tab exists). No request-
+  // tracking table, timeline picker, or approval workflow yet - that's
+  // 6.4/6.5's job once scoped. Idempotent - a repeat click just moves the
+  // timestamp forward, doesn't create duplicate records to dedupe.
+  async requestUpgrade(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
+    if (!tenant) throw new NotFoundException('Business not found');
+
+    return this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { upgradeRequestedAt: new Date() },
+    });
+  }
+
+  async updateLoyaltyRates(
+    tenantId: string,
+    earnRate: number,
+    redeemRate: number,
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
     if (!tenant) throw new NotFoundException('Business not found');
 
     if (!(earnRate > 0) || !(redeemRate > 0)) {
@@ -150,13 +179,24 @@ export class AdminService {
     });
   }
 
-  private static readonly TOGGLEABLE_FEATURES = ['loyalty', 'giftCards', 'cheques', 'promotions'];
+  private static readonly TOGGLEABLE_FEATURES = [
+    'loyalty',
+    'giftCards',
+    'cheques',
+    'promotions',
+  ];
 
-  async updateFeatures(tenantId: string, enabledFeatures: Record<string, boolean>) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+  async updateFeatures(
+    tenantId: string,
+    enabledFeatures: Record<string, boolean>,
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
     if (!tenant) throw new NotFoundException('Business not found');
 
-    const current = (tenant.enabledFeatures as Record<string, boolean> | null) ?? {};
+    const current =
+      (tenant.enabledFeatures as Record<string, boolean> | null) ?? {};
     const next = { ...current };
     // Only known keys are ever written - an unrecognized key in the request is
     // silently ignored rather than polluting the JSON column with typos.
@@ -197,7 +237,9 @@ export class AdminService {
     if (!branch) throw new NotFoundException('Branch not found');
 
     if (requireBranchTenantId && branch.tenantId !== requireBranchTenantId) {
-      throw new ForbiddenException('You can only add tills to your own branches');
+      throw new ForbiddenException(
+        'You can only add tills to your own branches',
+      );
     }
 
     return this.prisma.till.create({

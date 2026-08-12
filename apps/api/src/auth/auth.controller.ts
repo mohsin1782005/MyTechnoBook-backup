@@ -7,6 +7,7 @@ import {
   MaxLength,
   Matches,
   IsOptional,
+  IsIn,
 } from 'class-validator';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
@@ -44,7 +45,8 @@ class RegisterDto {
 
   @IsString()
   @Matches(/^[a-z0-9-]+$/, {
-    message: 'subdomain may only contain lowercase letters, numbers, and hyphens',
+    message:
+      'subdomain may only contain lowercase letters, numbers, and hyphens',
   })
   @MaxLength(40)
   subdomain!: string;
@@ -70,6 +72,13 @@ class RegisterDto {
   @IsOptional()
   @IsString()
   captchaToken?: string;
+
+  // Section 6.1: optional - AuthService.register() defaults a missing value
+  // to 'FULL_ACCESS' (today's existing behavior), so any caller that
+  // predates this field is unaffected.
+  @IsOptional()
+  @IsIn(['TRIAL', 'FULL_ACCESS'])
+  signupType?: 'TRIAL' | 'FULL_ACCESS';
 }
 
 @Controller('auth')
@@ -96,6 +105,7 @@ export class AuthController {
       dto.password,
       dto.currency,
       dto.captchaToken,
+      dto.signupType,
     );
   }
 
@@ -108,6 +118,10 @@ export class AuthController {
   @AllowBeforeAccountSetup()
   @Post('change-password')
   async changePassword(@Request() req: any, @Body() dto: ChangePasswordDto) {
-    return this.authService.changePassword(req.user.id, dto.currentPassword, dto.newPassword);
+    return this.authService.changePassword(
+      req.user.id,
+      dto.currentPassword,
+      dto.newPassword,
+    );
   }
 }
