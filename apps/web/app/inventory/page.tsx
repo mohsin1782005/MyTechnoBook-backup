@@ -17,6 +17,7 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
+import type { StoredSession } from "@/lib/auth";
 import type {
   Branch,
   InventoryRow,
@@ -40,7 +41,20 @@ const ADJUSTMENT_TYPES: { value: MovementType; label: string }[] = [
 
 export default function InventoryByBranchPage() {
   const session = useRequireSession();
+  if (!session) return null;
+  return (
+    <DashboardLayout session={session}>
+      <InventoryByBranchContent session={session} />
+    </DashboardLayout>
+  );
+}
 
+// Section 7: pulled out so POS's "Inventory" popup can render this exact
+// screen inside a Modal instead of navigating away. Its own per-row
+// AdjustStockModal ends up nested inside that popup (modal-in-modal) -
+// accepted tradeoff, works the same way Order History's Void modal already
+// stacks inside its popup.
+export function InventoryByBranchContent({ session }: { session: StoredSession }) {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchId, setBranchId] = useState("");
@@ -65,9 +79,9 @@ export default function InventoryByBranchPage() {
   const requestIdRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const assignedBranchId = session?.user.branchId ?? null;
+  const assignedBranchId = session.user.branchId ?? null;
   const isPinned = Boolean(assignedBranchId);
-  const canAdjust = session?.user.role === "ADMIN" || session?.user.role === "MANAGER";
+  const canAdjust = session.user.role === "ADMIN" || session.user.role === "MANAGER";
 
   const loadBranches = useCallback(async () => {
     try {
@@ -86,11 +100,10 @@ export default function InventoryByBranchPage() {
   }, [assignedBranchId]);
 
   useEffect(() => {
-    if (!session) return;
     (async () => {
       await loadBranches();
     })();
-  }, [session, loadBranches]);
+  }, [loadBranches]);
 
   const load = useCallback(
     async (query: string, pageToFetch: number, branch: string) => {
@@ -128,15 +141,15 @@ export default function InventoryByBranchPage() {
   );
 
   useEffect(() => {
-    if (!session || !branchesLoaded) return;
+    if (!branchesLoaded) return;
     (async () => {
       await load(search, page, branchId);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, branchesLoaded, branchId, page, load]);
+  }, [branchesLoaded, branchId, page, load]);
 
   useEffect(() => {
-    if (!session || !branchesLoaded || !branchId) return;
+    if (!branchesLoaded || !branchId) return;
     (async () => {
       try {
         setValuation(await apiFetch<InventoryValuation>(`/inventory/${branchId}/valuation`));
@@ -147,12 +160,11 @@ export default function InventoryByBranchPage() {
         setValuationError(true);
       }
     })();
-  }, [session, branchesLoaded, branchId]);
+  }, [branchesLoaded, branchId]);
 
   // Debounced live search, resetting to page 1.
   const skipNextDebounce = useRef(true);
   useEffect(() => {
-    if (!session) return;
     if (skipNextDebounce.current) {
       skipNextDebounce.current = false;
       return;
@@ -164,15 +176,12 @@ export default function InventoryByBranchPage() {
     }, 300);
     return () => clearTimeout(timeoutId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, session]);
-
-  if (!session) return null;
+  }, [search]);
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const branchName = branches.find((b) => b.id === branchId)?.name ?? "—";
 
   return (
-    <DashboardLayout session={session}>
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -437,7 +446,6 @@ export default function InventoryByBranchPage() {
         />
       )}
     </div>
-    </DashboardLayout>
   );
 }
 

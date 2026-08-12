@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
@@ -74,6 +73,10 @@ const GiftCardsContent = dynamic(
 const CustomersContent = dynamic(
   () => import("@/app/customers/page").then((m) => m.CustomersContent),
   { ssr: false, loading: () => <Spinner label="Loading customers..." /> },
+);
+const InventoryByBranchContent = dynamic(
+  () => import("@/app/inventory/page").then((m) => m.InventoryByBranchContent),
+  { ssr: false, loading: () => <Spinner label="Loading inventory..." /> },
 );
 
 type PaymentSelection = RealPaymentMethod | "GIFT_CARD";
@@ -179,9 +182,9 @@ export default function PosCheckoutPage() {
   // union instead of five booleans since only one of these is ever open at
   // once. Each content component is dynamically imported (see below) so a
   // cashier who never opens them doesn't pay for their bundle weight.
-  const [activePopup, setActivePopup] = useState<"orders" | "quotation" | "lookup" | "giftCards" | "customers" | null>(
-    null,
-  );
+  const [activePopup, setActivePopup] = useState<
+    "orders" | "quotation" | "lookup" | "giftCards" | "customers" | "inventory" | null
+  >(null);
 
   // --- Payment ---
   const [paymentMethod, setPaymentMethod] = useState<PaymentSelection>("CASH");
@@ -707,10 +710,13 @@ export default function PosCheckoutPage() {
           {/* Direct from POS's header rather than routed through Order History/Customers -
               a cashier checking "do we have this in stock" or redeeming a gift card
               shouldn't have to detour through an unrelated screen to get there. */}
-          <Link href="/inventory" className="btn-secondary py-1.5 text-sm">
+          <button
+            onClick={() => setActivePopup("inventory")}
+            className="btn-secondary py-1.5 text-sm"
+          >
             <Boxes className="h-4 w-4" />
             Inventory
-          </Link>
+          </button>
           <button
             onClick={() => setActivePopup("lookup")}
             className="btn-secondary py-1.5 text-sm"
@@ -1247,6 +1253,12 @@ export default function PosCheckoutPage() {
       {activePopup === "customers" && (
         <Modal title="Customers" onClose={() => setActivePopup(null)} size="popover">
           <CustomersContent session={session} />
+        </Modal>
+      )}
+
+      {activePopup === "inventory" && (
+        <Modal title="Inventory by Branch" onClose={() => setActivePopup(null)} size="popover">
+          <InventoryByBranchContent session={session} />
         </Modal>
       )}
 
