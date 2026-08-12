@@ -72,6 +72,30 @@ export class AuthService {
       throw new UnauthorizedException('This account no longer exists');
     }
 
+    // Section 6.5: a paid/granted access period that has quietly run past its
+    // subscriptionEnd is treated exactly like a fresh signup - flipped back
+    // to PENDING so the tenant is blocked by the same, already-tested
+    // PENDING-login path (see login/page.tsx's tenantStatus check) instead
+    // of silently continuing to work. This is a lazy, login-time check
+    // (matching how this codebase already has no cron/scheduler
+    // infrastructure - see CLAUDE.md's "no offline mode" ethos - CSV import
+    // is the only background job) rather than a live per-request guard.
+    // Trial tenants are unaffected: trialEndsAt is a separate field and this
+    // only fires when subscriptionEnd (only ever set by grantAccess()) is
+    // both present and in the past.
+    if (
+      user.tenant &&
+      user.tenant.status === 'ACTIVE' &&
+      user.tenant.subscriptionEnd &&
+      user.tenant.subscriptionEnd < new Date()
+    ) {
+      await this.prisma.tenant.update({
+        where: { id: user.tenant.id },
+        data: { status: 'PENDING' },
+      });
+      user.tenant.status = 'PENDING';
+    }
+
     const payload = {
       sub: user.id,
       email: user.email,

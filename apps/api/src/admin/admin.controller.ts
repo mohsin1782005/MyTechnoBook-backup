@@ -3,6 +3,7 @@ import {
   Get,
   Patch,
   Post,
+  Delete,
   Param,
   Body,
   Request,
@@ -24,6 +25,13 @@ export class AdminController {
   @Get('tenants')
   async getAllTenants() {
     return this.adminService.getAllTenants();
+  }
+
+  // Section 6.5: must be registered before 'tenants/:id' below, or Express
+  // would match "demo" as an :id param instead of this route.
+  @Get('tenants/demo')
+  async getDemoTenants() {
+    return this.adminService.getDemoTenants();
   }
 
   @Get('tenants/:id')
@@ -72,6 +80,30 @@ export class AdminController {
   @Roles('ADMIN', 'MANAGER')
   async requestUpgrade(@Request() req: any, @Body() body: { months?: number }) {
     return this.adminService.requestUpgrade(req.user.tenantId, body?.months);
+  }
+
+  // Section 6.5: Super Admin's calendar-driven grant, from the Demo
+  // Businesses tab - covers both a trial tenant's first-ever paid grant and
+  // a lapsed tenant's renewal. SUPER_ADMIN-only (class default, no @Roles
+  // override), unlike upgrade-request above which is self-service.
+  @Patch('tenants/:id/grant-access')
+  async grantAccess(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body()
+    body: {
+      subscriptionStart: string;
+      subscriptionEnd: string;
+      planName?: string;
+    },
+  ) {
+    return this.adminService.grantAccess(id, req.user.id, body);
+  }
+
+  // Section 6.5: soft-delete (see Tenant.deletedAt schema comment). SUPER_ADMIN-only.
+  @Delete('tenants/:id')
+  async deleteTenant(@Request() req: any, @Param('id') id: string) {
+    return this.adminService.deleteTenant(id, req.user.id);
   }
 
   // Same ADMIN-acts-on-own-tenant pattern. Frontend converts the plain-English

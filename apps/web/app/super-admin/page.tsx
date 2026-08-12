@@ -10,6 +10,7 @@ import {
   AlertCircle,
   ChevronRight,
   ArrowLeft,
+  Sparkles,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -17,8 +18,10 @@ import { dashboardPathForRole } from "@/lib/auth";
 import type { TenantStatus, TenantSummary } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import DashboardLayout from "@/components/DashboardLayout";
+import DemoBusinessesTab from "@/components/DemoBusinessesTab";
 
 type StatusFilter = "ALL" | TenantStatus;
+type Tab = "all" | "demo";
 
 const STATUS_LABELS: Record<StatusFilter, string> = {
   ALL: "All statuses",
@@ -48,6 +51,7 @@ export default function AllBusinessesPage() {
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [search, setSearch] = useState("");
+  const [tab, setTab] = useState<Tab>("all");
 
   // No synchronous setState before the first await, so this can be called from an
   // effect without tripping react-hooks/set-state-in-effect.
@@ -130,7 +134,9 @@ export default function AllBusinessesPage() {
             <ShieldCheck className="h-6 w-6 text-white" />
           </div>
           <div>
-            <h1 className="text-2xl font-semibold text-navy">All Businesses</h1>
+            <h1 className="text-2xl font-semibold text-navy">
+              {tab === "all" ? "All Businesses" : "Demo Businesses"}
+            </h1>
             <p className="text-sm text-muted-text">
               {session.user.name} · Platform administrator
             </p>
@@ -138,6 +144,19 @@ export default function AllBusinessesPage() {
         </div>
       </div>
 
+      <div className="flex shrink-0 gap-1 border-b border-zinc-200">
+        <TabButton active={tab === "all"} onClick={() => setTab("all")} icon={<Building2 className="h-4 w-4" />}>
+          All Businesses
+        </TabButton>
+        <TabButton active={tab === "demo"} onClick={() => setTab("demo")} icon={<Sparkles className="h-4 w-4" />}>
+          Demo Businesses
+        </TabButton>
+      </div>
+
+      {tab === "demo" && <DemoBusinessesTab />}
+
+      {tab === "all" && (
+      <>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <StatCard label="Total" value={counts.total} />
         <StatCard label="Pending" value={counts.pending} tone="warning" />
@@ -251,8 +270,36 @@ export default function AllBusinessesPage() {
           </tbody>
         </table>
       </div>
+      </>
+      )}
     </div>
     </DashboardLayout>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  icon,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors duration-150 ${
+        active
+          ? "border-teal text-teal"
+          : "border-transparent text-muted-text hover:text-dark-text"
+      }`}
+    >
+      {icon}
+      {children}
+    </button>
   );
 }
 

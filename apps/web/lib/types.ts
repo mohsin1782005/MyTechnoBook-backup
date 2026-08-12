@@ -134,6 +134,22 @@ export interface TenantDetail {
   branches: (Branch & { location: string | null; createdAt: string })[];
 }
 
+/** Shape returned by GET /admin/tenants/demo - Section 6.5's "Demo Businesses" tab. */
+export interface DemoTenant {
+  id: string;
+  name: string;
+  subdomain: string;
+  status: TenantStatus;
+  planName: string | null;
+  currency: string;
+  trialEndsAt: string | null;
+  subscriptionStart: string | null;
+  subscriptionEnd: string | null;
+  upgradeRequestedAt: string | null;
+  requestedAccessMonths: number | null;
+  createdAt: string;
+}
+
 export interface Branch {
   id: string;
   name: string;

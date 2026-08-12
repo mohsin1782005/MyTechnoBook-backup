@@ -169,6 +169,17 @@ model Tenant {
   /// signal for Dhanan's conversation with them, not a binding grant. Cleared back to
   /// null once 6.5's grantAccess() fulfils (or the owner submits) a fresh request.
   requestedAccessMonths Int?
+  /// Section 6.5: soft-delete marker for the Super Admin "Demo Businesses" Delete
+  /// action - same pattern as the existing User.deletedAt (ex-staff). Non-null hides
+  /// the tenant from every normal list (All Businesses, Demo Businesses); status is
+  /// also set to SUSPENDED at the same time so the tenant's own users are blocked by
+  /// the existing, already-tested SUSPENDED login/guard path - no new enforcement
+  /// code needed for this alone. Deliberately never a hard delete: only 5 of this
+  /// schema's 76 tenantId-bearing relations cascade, so a true delete would need
+  /// either a large cascade-rule migration or a hand-written, easy-to-get-wrong
+  /// multi-table transaction - not worth the audit-trail risk for what's really just
+  /// "make this business go away".
+  deletedAt          DateTime?
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 

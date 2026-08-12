@@ -19,8 +19,26 @@ export class AdminService {
     private auditLogService: AuditLogService,
   ) {}
 
+  // Section 6.5: lazy sweep of every ACTIVE tenant whose granted access
+  // period has quietly run out - same condition as the login-time check in
+  // AuthService.login(), just applied in bulk here so a Super Admin sees
+  // accurate PENDING/"needs approval" status on the businesses lists even
+  // for a tenant nobody has tried to log into since it expired. A single
+  // updateMany, cheap and idempotent - safe to call at the top of every
+  // list/detail read below.
+  private async sweepExpiredSubscriptions() {
+    await this.prisma.tenant.updateMany({
+      where: { status: 'ACTIVE', subscriptionEnd: { lt: new Date() } },
+      data: { status: 'PENDING' },
+    });
+  }
+
   async getAllTenants() {
+    await this.sweepExpiredSubscriptions();
     return this.prisma.tenant.findMany({
+      // Section 6.5: a soft-deleted tenant disappears from every normal
+      // list, same as the Products/Gift Cards soft-delete pattern.
+      where: { deletedAt: null },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,
@@ -35,12 +53,49 @@ export class AdminService {
     });
   }
 
+  // Section 6.5: the Super Admin "Demo Businesses" tab - trial tenants
+  // (trialEndsAt set) and any tenant that has ever been through the
+  // paid-access grant flow (subscriptionStart set), including ones sitting
+  // back in PENDING because their period lapsed. A brand-new "Request full
+  // access" signup (neither field ever set) does NOT show up here - that
+  // one stays on the existing, unchanged All Businesses / approveTenant()
+  // flow, per Section 6.1's decision.
+  async getDemoTenants() {
+    await this.sweepExpiredSubscriptions();
+    return this.prisma.tenant.findMany({
+      where: {
+        deletedAt: null,
+        OR: [
+          { trialEndsAt: { not: null } },
+          { subscriptionStart: { not: null } },
+        ],
+      },
+      orderBy: [{ upgradeRequestedAt: 'desc' }, { createdAt: 'desc' }],
+      select: {
+        id: true,
+        name: true,
+        subdomain: true,
+        status: true,
+        planName: true,
+        currency: true,
+        trialEndsAt: true,
+        subscriptionStart: true,
+        subscriptionEnd: true,
+        upgradeRequestedAt: true,
+        requestedAccessMonths: true,
+        createdAt: true,
+      },
+    });
+  }
+
   async getTenantById(id: string) {
+    await this.sweepExpiredSubscriptions();
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
       include: { branches: { include: { tills: true } } },
     });
-    if (!tenant) throw new NotFoundException('Business not found');
+    if (!tenant || tenant.deletedAt)
+      throw new NotFoundException('Business not found');
     return tenant;
   }
 
@@ -167,6 +222,111 @@ export class AdminService {
       where: { id: tenantId },
       data: { upgradeRequestedAt: new Date(), requestedAccessMonths },
     });
+  }
+
+  // Section 6.5: Super Admin grants (or renews) a real access period with
+  // full date-picker flexibility, independent of whatever months figure
+  // was originally requested. Works identically whether the tenant is
+  // currently on a trial (trialEndsAt set, first-ever grant) or sitting
+  // back in PENDING after a lapsed period (subscriptionStart already set,
+  // this is a renewal) - either way it becomes ACTIVE with a fresh
+  // subscriptionStart/subscriptionEnd and drops off the trial track for
+  // good (trialEndsAt cleared), since it now has a real granted period
+  // instead of the original 30-day trial clock.
+  async grantAccess(
+    tenantId: string,
+    grantedBy: string,
+    data: {
+      subscriptionStart: string;
+      subscriptionEnd: string;
+      planName?: string;
+    },
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
+    if (!tenant) throw new NotFoundException('Business not found');
+
+    const start = new Date(data.subscriptionStart);
+    const end = new Date(data.subscriptionEnd);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+      throw new BadRequestException('Invalid access start/end date');
+    }
+    if (end <= start) {
+      throw new BadRequestException(
+        'Access end date must be after the start date',
+      );
+    }
+
+    const updated = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: {
+        status: 'ACTIVE',
+        subscriptionStart: start,
+        subscriptionEnd: end,
+        planName: data.planName?.trim() || tenant.planName,
+        trialEndsAt: null,
+        upgradeRequestedAt: null,
+        requestedAccessMonths: null,
+      },
+    });
+
+    // Idempotent - a trial tenant's Chart of Accounts was already seeded at
+    // signup (see auth.service.ts's register()), and a renewing tenant
+    // already has one from its original approval/grant. Only actually does
+    // work for the one path that could otherwise be missed: a tenant that
+    // reaches here without ever having gone through either.
+    await this.accountingService.seedChartOfAccounts(tenantId);
+
+    await this.auditLogService.log({
+      tenantId,
+      userId: grantedBy,
+      action: 'TENANT_ACCESS_GRANTED',
+      tableName: 'tenants',
+      recordId: tenantId,
+      oldData: {
+        status: tenant.status,
+        subscriptionEnd: tenant.subscriptionEnd,
+      },
+      newData: {
+        status: 'ACTIVE',
+        subscriptionStart: start,
+        subscriptionEnd: end,
+      },
+    });
+
+    return updated;
+  }
+
+  // Section 6.5: soft-delete only (see the Tenant.deletedAt schema comment
+  // for why hard-delete was ruled out). Also flips status to SUSPENDED so
+  // the tenant's own users are blocked by the existing, already-tested
+  // SUSPENDED login/guard path - no new enforcement code needed on top of
+  // the deletedAt marker, which exists purely to hide it from every list.
+  async deleteTenant(tenantId: string, deletedBy: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
+    if (!tenant || tenant.deletedAt) {
+      throw new NotFoundException('Business not found');
+    }
+
+    const updated = await this.prisma.tenant.update({
+      where: { id: tenantId },
+      data: { deletedAt: new Date(), status: 'SUSPENDED' },
+    });
+
+    await this.auditLogService.log({
+      tenantId,
+      userId: deletedBy,
+      action: 'TENANT_DELETED',
+      tableName: 'tenants',
+      recordId: tenantId,
+      oldData: { status: tenant.status },
+      newData: { status: 'SUSPENDED', deletedAt: updated.deletedAt },
+    });
+
+    return updated;
   }
 
   async updateLoyaltyRates(
