@@ -81,6 +81,15 @@ export class GiftCardsController {
   // file's own caveat comment) - it's the only path that ever redeems a
   // gift card, standalone or otherwise, so gating it here covers every case
   // with no risk of double-gating an already-approved internal call.
+  //
+  // CASHIER stays in @Roles - POS's own checkout flow is a legitimate
+  // Cashier caller of this exact endpoint, gated by the step-up check below
+  // (requireStepUpForCashier), not by role. The standalone Gift Cards
+  // screen has no step-up form to satisfy that check, so a Cashier hitting
+  // this from there was always going to dead-end on it regardless - the
+  // fix for that is hiding the Redeem button on that screen for non-manager
+  // roles (see GiftCardExpandedRow), not narrowing @Roles here, which would
+  // also block POS's legitimate call.
   @Post(':id/redeem')
   @Roles('ADMIN', 'MANAGER', 'CASHIER')
   @RequiresFeature('giftCards')

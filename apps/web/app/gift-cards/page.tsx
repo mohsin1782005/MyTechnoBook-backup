@@ -389,7 +389,14 @@ function GiftCardExpandedRow({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-2">
-        {card.status === "ACTIVE" && (
+        {/* Standalone redemption (disconnected from a POS sale) is ADMIN/MANAGER-only,
+            same as Cancel/Delete below. A Cashier redeeming during checkout goes through
+            POS's own gift-card flow instead, which collects the Section 1.4 manager
+            step-up before calling this same /redeem endpoint - the backend already
+            enforces that step-up server-side (requireStepUpForCashier), but this screen
+            has no form for entering it, so a Cashier here would only ever hit a raw
+            "Manager approval is required" error. Hiding the button avoids that dead end. */}
+        {canManage && card.status === "ACTIVE" && (
           <button
             onClick={() => setMode(mode === "redeem" ? "none" : "redeem")}
             className="btn-secondary"
