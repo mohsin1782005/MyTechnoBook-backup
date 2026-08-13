@@ -19,5 +19,10 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
   ],
   controllers: [OrdersController],
   providers: [OrdersService],
+  // Milestone 5: AiDashboardModule reuses getSalesSummary/getTopProducts/
+  // getRevenueByBranch/getSalesByCashier directly instead of the chatbot
+  // making HTTP calls to its own API - same cross-module pattern as
+  // InventoryModule exporting InventoryService for ProductsModule.
+  exports: [OrdersService],
 })
 export class OrdersModule {}

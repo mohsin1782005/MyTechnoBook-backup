@@ -168,6 +168,24 @@ export class OrdersController {
     );
   }
 
+  // Milestone 5: staff/cashier performance - see orders.service.ts's
+  // getSalesByCashier comment for why this is new rather than reused.
+  @Get('by-cashier')
+  @Roles('ADMIN', 'MANAGER')
+  async getSalesByCashier(
+    @Request() req: any,
+    @Query('branchId') branchId?: string,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+  ) {
+    return this.ordersService.getSalesByCashier(
+      req.user.tenantId,
+      branchId,
+      fromDate,
+      toDate,
+    );
+  }
+
   // UI-CRIT-01: revenue collapsed by hour-of-day (0-23) across the whole
   // range, for the hourly-sales heatmap (staffing decisions). tzOffsetMinutes:
   // see getRevenueTrend above - same param, same reasoning.

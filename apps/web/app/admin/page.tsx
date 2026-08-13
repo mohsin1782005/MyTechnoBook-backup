@@ -23,6 +23,7 @@ import {
   Wallet,
   Trash2,
   UserX,
+  Bot,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -30,6 +31,7 @@ import { saveSession, roleLabel } from "@/lib/auth";
 import { runWithConcurrencyLimit } from "@/lib/concurrency";
 import { formatCurrency, getAllCurrencies, type CurrencyOption } from "@/lib/currency";
 import { exportToCsv } from "@/lib/csvExport";
+import { isInTrial } from "@/lib/trial";
 import type { FeatureKey } from "@/lib/features";
 import type {
   Branch,
@@ -55,8 +57,10 @@ import PaymentMethodDonut from "@/components/charts/PaymentMethodDonut";
 import TopProductsChart from "@/components/charts/TopProductsChart";
 import HourlySalesHeatmap from "@/components/charts/HourlySalesHeatmap";
 import BranchComparisonChart from "@/components/charts/BranchComparisonChart";
+import TrialUpgradeGate from "@/components/TrialUpgradeGate";
+import AiDashboardTab from "@/components/AiDashboardTab";
 
-type Tab = "overview" | "branches" | "staff";
+type Tab = "overview" | "branches" | "staff" | "ai";
 type Preset = "today" | "yesterday" | "last2" | "last7" | "last30" | "thisMonth" | "custom";
 
 const PRESET_LABELS: Record<Preset, string> = {
@@ -581,6 +585,13 @@ export default function AdminDashboardPage() {
           icon={<Users className="h-4 w-4" />}
         >
           Staff
+        </TabButton>
+        <TabButton
+          active={tab === "ai"}
+          onClick={() => setTab("ai")}
+          icon={<Bot className="h-4 w-4" />}
+        >
+          AI Dashboard
         </TabButton>
       </div>
 
@@ -1203,6 +1214,20 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       )}
+
+      {/* Milestone 5: same soft-upsell pattern as Accounting/CSV import
+          (see accounting/page.tsx) - the tab stays clickable during a
+          trial, this is what it shows instead of the real feature. The
+          backend's @BlockedDuringTrial guard is the real enforcement; this
+          is just the matching UX. */}
+      {tab === "ai" && isInTrial() && (
+        <TrialUpgradeGate
+          tenantId={session.user.tenantId ?? ""}
+          featureName="AI Dashboard"
+          pitch="Ask plain-English questions about your stock and sales, get automatic insight cards, and AI-written chart summaries - all powered by your own real data. Unlock it with Full Access."
+        />
+      )}
+      {tab === "ai" && !isInTrial() && <AiDashboardTab />}
 
       {isBranchModalOpen && (
         <CreateBranchModal

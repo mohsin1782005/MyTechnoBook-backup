@@ -30,6 +30,7 @@ import { BankReconciliationModule } from './bank-reconciliation/bank-reconciliat
 import { BudgetsModule } from './budgets/budgets.module';
 import { RecurringTransactionsModule } from './recurring-transactions/recurring-transactions.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
+import { AiDashboardModule } from './ai-dashboard/ai-dashboard.module';
 
 @Module({
   imports: [
@@ -74,6 +75,7 @@ import { AuditLogModule } from './audit-log/audit-log.module';
     BudgetsModule,
     RecurringTransactionsModule,
     AuditLogModule,
+    AiDashboardModule,
   ],
   providers: [
     {

@@ -665,3 +665,56 @@ export interface PaginatedAuditLog {
   page: number;
   pageSize: number;
 }
+
+// Milestone 5 (AI Dashboard)
+
+export type AiAskStatus = "ok" | "unsupported" | "unavailable";
+
+export interface AiAskResponse {
+  answer: string;
+  category: string | null;
+  status: AiAskStatus;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  status?: AiAskStatus;
+}
+
+export type InsightType = "branch_sales_drop" | "stale_products" | "best_sales_day";
+
+export interface AiInsight {
+  id: string;
+  type: InsightType;
+  severity: "info" | "warning";
+  message: string;
+  aiPhrased: boolean;
+  data: unknown;
+}
+
+export interface AiInsightsResponse {
+  generatedAt: string;
+  insights: AiInsight[];
+  detectorErrors: string[];
+}
+
+export type ChartSummaryKey =
+  | "revenue_trend"
+  | "top_products"
+  | "hourly_heatmap"
+  | "branch_comparison"
+  | "payment_breakdown";
+
+export interface AiChartSummary {
+  chart: ChartSummaryKey;
+  summary: string;
+  aiPhrased: boolean;
+}
+
+export interface AiChartSummariesResponse {
+  generatedAt: string;
+  rangeDays: number;
+  summaries: AiChartSummary[];
+}

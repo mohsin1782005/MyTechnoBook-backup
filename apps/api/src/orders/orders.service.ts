@@ -697,6 +697,54 @@ export class OrdersService {
     };
   }
 
+  // Milestone 5 (AI Dashboard): the one gap found against the chatbot's 6
+  // question categories - nothing in this codebase previously aggregated
+  // sales by cashier at all. Same groupBy shape as getSalesSummary above,
+  // just grouped by cashierId instead of paymentMethod. Prisma's groupBy
+  // can't join, so cashier names are resolved in a second, small query
+  // against just the ids that came back (never the whole User table).
+  async getSalesByCashier(
+    tenantId: string,
+    branchId?: string,
+    fromDate?: string,
+    toDate?: string,
+  ) {
+    const where = {
+      tenantId,
+      status: 'COMPLETED' as const,
+      ...(branchId && { branchId }),
+      ...(fromDate &&
+        toDate && {
+          createdAt: {
+            gte: new Date(fromDate),
+            lte: new Date(toDate),
+          },
+        }),
+    };
+
+    const byCashier = await this.prisma.order.groupBy({
+      by: ['cashierId'],
+      where,
+      _sum: { totalAmount: true },
+      _count: true,
+    });
+
+    const cashiers = await this.prisma.user.findMany({
+      where: { id: { in: byCashier.map((c) => c.cashierId) } },
+      select: { id: true, name: true },
+    });
+    const nameById = new Map(cashiers.map((c) => [c.id, c.name]));
+
+    return byCashier
+      .map((c) => ({
+        cashierId: c.cashierId,
+        cashierName: nameById.get(c.cashierId) ?? 'Unknown',
+        totalSales: Number(c._sum.totalAmount ?? 0),
+        transactionCount: c._count,
+      }))
+      .sort((a, b) => b.totalSales - a.totalSales);
+  }
+
   // UI-CRIT-01 (analytics dashboard): daily revenue for the trend line.
   // Prisma's query builder has no date-truncation, so this is raw SQL - same
   // precedent as products.service.ts's getProductBundle. Built with
