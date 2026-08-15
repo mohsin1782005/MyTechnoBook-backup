@@ -54,7 +54,17 @@ export class ProductsService {
     pageSize = DEFAULT_PAGE_SIZE,
     branchId?: string,
   ) {
-    const taxRateSelect = { taxRate: { select: { id: true, name: true, rate: true } } };
+    // Bug found live (2026-08-15): this select was missing isActive, so the
+    // POS cart-panel's client-side tax preview (which checks
+    // line.product.taxRate?.isActive before applying the rate) always saw
+    // `undefined` here and silently treated every taxed product as
+    // untaxed, computing $0.00 regardless of the real rate - the server-
+    // side authoritative calculation in createOrder was never affected (it
+    // fetches products with a full `include: { taxRate: true }`, not this
+    // trimmed select), so real sales/receipts were always correct; only
+    // this pre-sale estimate was wrong. Matches the select shape
+    // getProductById/updateProduct already use elsewhere in this file.
+    const taxRateSelect = { taxRate: { select: { id: true, name: true, rate: true, isActive: true } } };
 
     if (barcode) {
       return this.prisma.product.findFirst({
