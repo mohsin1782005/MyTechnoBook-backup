@@ -31,6 +31,8 @@ import { BudgetsModule } from './budgets/budgets.module';
 import { RecurringTransactionsModule } from './recurring-transactions/recurring-transactions.module';
 import { AuditLogModule } from './audit-log/audit-log.module';
 import { AiDashboardModule } from './ai-dashboard/ai-dashboard.module';
+import { TaxRatesModule } from './tax-rates/tax-rates.module';
+import { OpeningBalancesModule } from './opening-balances/opening-balances.module';
 
 @Module({
   imports: [
@@ -76,6 +78,8 @@ import { AiDashboardModule } from './ai-dashboard/ai-dashboard.module';
     RecurringTransactionsModule,
     AuditLogModule,
     AiDashboardModule,
+    TaxRatesModule,
+    OpeningBalancesModule,
   ],
   providers: [
     {

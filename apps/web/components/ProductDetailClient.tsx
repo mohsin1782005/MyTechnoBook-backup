@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
-import type { Product, UnitOfMeasure, ProductBatch, ProductSerial } from "@/lib/types";
+import type { Product, UnitOfMeasure, ProductBatch, ProductSerial, TaxRate } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
@@ -28,6 +28,10 @@ export default function ProductDetailClient({ productId }: { productId: string }
   const [units, setUnits] = useState<UnitOfMeasure[]>([]);
   const [batches, setBatches] = useState<ProductBatch[]>([]);
   const [serials, setSerials] = useState<ProductSerial[]>([]);
+  // Tax build (Tier 1): every rate, not just active ones - a product
+  // currently assigned a rate that's since been deactivated must still
+  // show it selected, not silently fall back to blank.
+  const [taxRates, setTaxRates] = useState<TaxRate[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -41,6 +45,7 @@ export default function ProductDetailClient({ productId }: { productId: string }
     unitPrice: "",
     costPrice: "",
     category: "",
+    taxRateId: "",
   });
 
   useEffect(() => {
@@ -50,11 +55,12 @@ export default function ProductDetailClient({ productId }: { productId: string }
       setIsLoading(true);
       setError(null);
       try {
-        const [productData, unitsData, batchesData, serialsData] = await Promise.all([
+        const [productData, unitsData, batchesData, serialsData, taxRatesData] = await Promise.all([
           apiFetch<Product>(`/products/${productId}`),
           apiFetch<UnitOfMeasure[]>(`/units-of-measure?productId=${productId}`),
           apiFetch<ProductBatch[]>(`/product-batches?productId=${productId}`),
           apiFetch<ProductSerial[]>(`/product-serials?productId=${productId}`),
+          apiFetch<TaxRate[]>(`/tax-rates`),
         ]);
         setProduct(productData);
         setForm({
@@ -64,7 +70,9 @@ export default function ProductDetailClient({ productId }: { productId: string }
           unitPrice: String(productData.unitPrice),
           costPrice: String(productData.costPrice ?? "0"),
           category: productData.category ?? "",
+          taxRateId: productData.taxRateId ?? "",
         });
+        setTaxRates(taxRatesData);
         recordRecentlyViewed({
           type: "product",
           id: productData.id,
@@ -102,6 +110,9 @@ export default function ProductDetailClient({ productId }: { productId: string }
           unitPrice: Number(form.unitPrice),
           costPrice: Number(form.costPrice) || 0,
           category: form.category || undefined,
+          // Tax build (Tier 1): explicit null clears the assignment - "" in
+          // the <select> means "No tax" (see the Field below).
+          taxRateId: form.taxRateId || null,
         }),
       });
       setProduct(updated);
@@ -243,6 +254,21 @@ export default function ProductDetailClient({ productId }: { productId: string }
             <p className="flex h-9 items-center px-1 text-sm font-medium text-dark-text">
               {formatMarginPct(form.unitPrice, form.costPrice)}
             </p>
+          </Field>
+          <Field label="Tax Rate">
+            <select
+              value={form.taxRateId}
+              disabled={!canEdit}
+              onChange={(e) => setForm({ ...form, taxRateId: e.target.value })}
+              className="input"
+            >
+              <option value="">No tax</option>
+              {taxRates.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ({Number(r.rate).toFixed(2)}%){!r.isActive ? " - inactive" : ""}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
 

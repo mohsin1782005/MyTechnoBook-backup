@@ -13,6 +13,37 @@ export interface Product {
   updatedAt: string;
   // Only present when `GET /products` is called with a `branchId` (POS checkout search).
   stockQuantity?: number;
+  // Tax build (Tier 1): null = untaxed (the default for every product
+  // until explicitly assigned a rate).
+  taxRateId?: string | null;
+  taxRate?: TaxRate | null;
+}
+
+// Tax build (Tier 1)
+export interface TaxRate {
+  id: string;
+  tenantId: string;
+  name: string;
+  rate: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface TaxReportRateRow {
+  taxRateId: string;
+  taxRateName: string;
+  ratePct: number;
+  taxableSales: number;
+  taxCollected: number;
+  taxReversedByReturns: number;
+  netTax: number;
+}
+
+export interface TaxReport {
+  fromDate: string;
+  toDate: string;
+  netTaxPayable: number;
+  byRate: TaxReportRateRow[];
 }
 
 export interface PaginatedProducts {
@@ -242,6 +273,11 @@ export interface ReturnWithItems {
   branchId: string;
   reason: string;
   status: ReturnStatus;
+  // Tax build (Tier 1): subtotal/taxAmount default to 0/totalAmount on any
+  // return predating this feature (see the schema backfill) - always safe
+  // to read.
+  subtotal: string;
+  taxAmount: string;
   totalAmount: string;
   processedBy: string;
   createdAt: string;
@@ -253,6 +289,7 @@ export interface ReturnWithItems {
     quantity: number;
     unitPrice: string;
     subtotal: string;
+    taxAmount: string;
     restocked: boolean;
     product: Product | null;
   }[];
@@ -473,6 +510,7 @@ export interface OrderWithItems extends Order {
     quantity: number;
     unitPrice: string;
     subtotal: string;
+    taxAmount: string;
     product: Product | null;
   }[];
 }
@@ -498,6 +536,11 @@ export interface Order {
   customerId: string | null;
   status: string;
   paymentMethod: RealPaymentMethod;
+  // Tax build (Tier 1): subtotal/taxAmount default to 0/totalAmount on any
+  // order predating this feature (see the schema backfill) - always safe
+  // to read, never undefined.
+  subtotal: string;
+  taxAmount: string;
   totalAmount: string;
   createdAt: string;
   voidedAt?: string | null;

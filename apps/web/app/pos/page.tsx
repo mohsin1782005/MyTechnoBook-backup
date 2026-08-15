@@ -102,7 +102,10 @@ interface ReceiptData {
   giftCard: { code: string; amount: number } | null;
   loyalty: { points: number; value: number } | null;
   remainderMethod: RealPaymentMethod;
-  cartTotal: number;
+  // Tax build (Tier 1): subtotal/tax/total are read directly off the real
+  // order returned by POST /orders (order.subtotal/taxAmount/totalAmount) -
+  // authoritative, server-computed, not a client-side re-derivation. See
+  // ReceiptModal below.
 }
 
 // Same threshold/coloring convention as Inventory by Branch and Cross-Branch Lookup.
@@ -365,14 +368,30 @@ export default function PosCheckoutPage() {
     setCart((prev) => prev.filter((line) => line.product.id !== productId));
   }
 
+  // cartTotal is the pre-tax subtotal (name kept as-is - it's read in several
+  // places below that genuinely want the subtotal, not the tax-inclusive
+  // figure). Tax build (Tier 1): cartTaxAmount/cartGrandTotal are a live
+  // client-side ESTIMATE only, computed from each cart line's product.taxRate
+  // - the authoritative figure is always whatever createOrder actually
+  // computes and returns server-side (see handleCompleteSale/ReceiptModal,
+  // which read the real order.subtotal/taxAmount/totalAmount rather than
+  // trusting this estimate). A product with no rate assigned contributes $0,
+  // so a business that's never touched Tax Rates sees cartTaxAmount === 0
+  // and cartGrandTotal === cartTotal everywhere below, unchanged from
+  // before this feature existed.
   const cartTotal = cart.reduce((sum, line) => sum + line.quantity * Number(line.product.unitPrice), 0);
+  const cartTaxAmount = cart.reduce((sum, line) => {
+    const rate = line.product.taxRate?.isActive ? Number(line.product.taxRate.rate) : 0;
+    return sum + line.quantity * Number(line.product.unitPrice) * (rate / 100);
+  }, 0);
+  const cartGrandTotal = cartTotal + cartTaxAmount;
 
   // A cashier can apply both a gift card and loyalty points to the same sale - each is
   // capped so together they can never exceed the cart total, and points are additionally
   // capped at the account balance. The backend re-derives and re-validates all of this
   // from the tenant's own stored rate; these are just live UI previews.
   const redeemRate = loyaltyRates?.redeemRate ?? 0;
-  const remainingAfterGiftCard = Math.max(0, cartTotal - giftCardAmount);
+  const remainingAfterGiftCard = Math.max(0, cartGrandTotal - giftCardAmount);
   const maxRedeemablePoints =
     redeemRate > 0
       ? Math.min(loyaltyAccount?.pointsBalance ?? 0, Math.floor(remainingAfterGiftCard / redeemRate))
@@ -396,7 +415,7 @@ export default function PosCheckoutPage() {
         return;
       }
       setGiftCardLookup(card);
-      setGiftCardAmount(Math.min(Number(card.currentBalance), cartTotal));
+      setGiftCardAmount(Math.min(Number(card.currentBalance), cartGrandTotal));
     } catch {
       setGiftCardError("Gift card not found.");
     } finally {
@@ -501,7 +520,7 @@ export default function PosCheckoutPage() {
       if (paymentMethod === "GIFT_CARD" && giftCardLookup) {
         const redeemAmount = Math.min(
           giftCardAmount,
-          cartTotal,
+          cartGrandTotal,
           Number(giftCardLookup.currentBalance),
         );
         await apiFetch(`/gift-cards/${giftCardLookup.id}/redeem`, {
@@ -558,7 +577,6 @@ export default function PosCheckoutPage() {
         giftCard: giftCardCodeUsed ? { code: giftCardCodeUsed, amount: giftCardRedeemed } : null,
         loyalty: pointsToRedeem > 0 ? { points: pointsToRedeem, value: pointsToRedeem * redeemRate } : null,
         remainderMethod: finalMethod,
-        cartTotal,
       });
       resetForNextSale();
     } catch (e) {
@@ -1024,9 +1042,27 @@ export default function PosCheckoutPage() {
                 </div>
               )}
 
-              <div className="flex shrink-0 items-center justify-between border-t border-zinc-200 bg-light-grey px-4 py-2.5">
-                <span className="text-base font-medium text-dark-text">Total</span>
-                <span className="text-2xl font-bold text-navy">{formatCurrency(cartTotal)}</span>
+              <div className="flex shrink-0 flex-col gap-1 border-t border-zinc-200 bg-light-grey px-4 py-2.5">
+                {/* Tax build (Tier 1): only shown once tax exists on this cart -
+                    a business that's never assigned a tax rate to any product
+                    sees exactly the same single "Total" line as before this
+                    feature existed, no visual change at all. */}
+                {cartTaxAmount > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-sm text-muted-text">
+                      <span>Subtotal</span>
+                      <span>{formatCurrency(cartTotal)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm text-muted-text">
+                      <span>Tax</span>
+                      <span>{formatCurrency(cartTaxAmount)}</span>
+                    </div>
+                  </>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-base font-medium text-dark-text">Total</span>
+                  <span className="text-2xl font-bold text-navy">{formatCurrency(cartGrandTotal)}</span>
+                </div>
               </div>
             </div>
 
@@ -1167,7 +1203,7 @@ export default function PosCheckoutPage() {
                           type="number"
                           min={0}
                           max={Math.min(
-                            Math.max(0, cartTotal - loyaltyValue),
+                            Math.max(0, cartGrandTotal - loyaltyValue),
                             Number(giftCardLookup.currentBalance),
                           )}
                           step="0.01"
@@ -1179,7 +1215,7 @@ export default function PosCheckoutPage() {
                       <p className="text-sm text-muted-text">
                         Remaining balance to charge:{" "}
                         <span className="font-semibold text-dark-text">
-                          {formatCurrency(Math.max(0, cartTotal - giftCardAmount - loyaltyValue))}
+                          {formatCurrency(Math.max(0, cartGrandTotal - giftCardAmount - loyaltyValue))}
                         </span>
                       </p>
                       <label className="flex flex-col gap-1">
@@ -1220,6 +1256,12 @@ export default function PosCheckoutPage() {
                     <span>Subtotal</span>
                     <span>{formatCurrency(cartTotal)}</span>
                   </div>
+                  {cartTaxAmount > 0 && (
+                    <div className="flex items-center justify-between text-muted-text">
+                      <span>Tax</span>
+                      <span>{formatCurrency(cartTaxAmount)}</span>
+                    </div>
+                  )}
                   {giftCardAmount > 0 && (
                     <div className="flex items-center justify-between text-teal">
                       <span>Gift card</span>
@@ -1234,7 +1276,7 @@ export default function PosCheckoutPage() {
                   )}
                   <div className="flex items-center justify-between border-t border-zinc-300 pt-1 font-semibold text-navy">
                     <span>Amount due</span>
-                    <span>{formatCurrency(Math.max(0, cartTotal - giftCardAmount - loyaltyValue))}</span>
+                    <span>{formatCurrency(Math.max(0, cartGrandTotal - giftCardAmount - loyaltyValue))}</span>
                   </div>
                 </div>
               )}
@@ -1454,9 +1496,14 @@ export default function PosCheckoutPage() {
 // it gets Escape/backdrop/X-close for free from the same place every other
 // modal in the app does.
 function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () => void }) {
+  // Tax build (Tier 1): subtotal/tax read straight off the real order - the
+  // one thing that actually got posted to the ledger - not recomputed here.
+  const orderSubtotal = Number(receipt.order.subtotal);
+  const orderTax = Number(receipt.order.taxAmount);
+  const orderGrandTotal = Number(receipt.order.totalAmount);
   const total = Math.max(
     0,
-    receipt.cartTotal - (receipt.giftCard?.amount ?? 0) - (receipt.loyalty?.value ?? 0),
+    orderGrandTotal - (receipt.giftCard?.amount ?? 0) - (receipt.loyalty?.value ?? 0),
   );
 
   function handlePrint() {
@@ -1512,6 +1559,18 @@ function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () 
           </div>
         ))}
         <div className="receipt-divider" />
+        {orderTax > 0 && (
+          <>
+            <div className="receipt-row">
+              <span>Subtotal</span>
+              <span>{formatCurrency(orderSubtotal)}</span>
+            </div>
+            <div className="receipt-row">
+              <span>Tax</span>
+              <span>{formatCurrency(orderTax)}</span>
+            </div>
+          </>
+        )}
         {receipt.giftCard && (
           <div className="receipt-row">
             <span>Gift card ({receipt.giftCard.code})</span>
@@ -1554,8 +1613,14 @@ function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () 
         <div className="flex flex-col gap-2 border-t border-zinc-200 bg-light-grey px-5 py-4">
           <div className="flex items-center justify-between text-base text-dark-text">
             <span>Subtotal</span>
-            <span>{formatCurrency(receipt.cartTotal)}</span>
+            <span>{formatCurrency(orderSubtotal)}</span>
           </div>
+          {orderTax > 0 && (
+            <div className="flex items-center justify-between text-base text-dark-text">
+              <span>Tax</span>
+              <span>{formatCurrency(orderTax)}</span>
+            </div>
+          )}
           {receipt.giftCard && (
             <div className="flex items-center justify-between text-base text-teal">
               <span>Gift card ({receipt.giftCard.code})</span>

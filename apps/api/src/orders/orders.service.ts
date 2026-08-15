@@ -20,6 +20,17 @@ const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
   CREDIT: '1020',
 };
 
+// Tax build (Tier 1): the one Chart of Accounts code every tax journal
+// posting goes through - see accounting.service.ts's seedChartOfAccounts.
+const TAX_PAYABLE_ACCOUNT_CODE = '2010';
+
+// Standard half-up cents rounding for a tax line - avoids floating-point
+// drift (e.g. 15.005 vs 15.004999999) ever reaching the database or a
+// receipt. Used everywhere a tax amount is computed from a percentage.
+function roundToCents(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
 // UI-HIGH-01 / LOW-05: same page-size convention as products.service.ts's
 // DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE.
 const ORDERS_DEFAULT_PAGE_SIZE = 50;
@@ -113,10 +124,46 @@ export class OrdersService {
       }
     }
 
-    const totalAmount = items.reduce(
-      (sum, item) => sum + item.quantity * item.unitPrice,
-      0,
+    // Tax build (Tier 1): one fetch, before the transaction opens - each
+    // item's tax rate is resolved from its product's CURRENT taxRateId
+    // assignment (never trusted from the request/frontend, same discipline
+    // as loyalty's redemption value). A product with no rate assigned
+    // (taxRateId null) or an inactive rate contributes $0 tax, so a tenant
+    // that's never touched Tax Rates gets byte-identical totals to before
+    // this feature existed. Computed once here and reused inside the
+    // transaction below rather than re-querying - a rate can't change
+    // mid-request, and this keeps the whole calculation in one place.
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: [...new Set(items.map((i) => i.productId))] }, tenantId },
+      include: { taxRate: true },
+    });
+    const productById = new Map(products.map((p) => [p.id, p]));
+
+    const itemsWithTax = items.map((item) => {
+      const product = productById.get(item.productId);
+      const rate = product?.taxRate?.isActive ? Number(product.taxRate.rate) : 0;
+      const subtotal = item.quantity * item.unitPrice;
+      const taxAmount = roundToCents(subtotal * (rate / 100));
+      return {
+        ...item,
+        subtotal,
+        taxAmount,
+        taxRateId: rate > 0 ? (product!.taxRate!.id) : null,
+      };
+    });
+
+    const subtotalAmount = roundToCents(
+      itemsWithTax.reduce((sum, item) => sum + item.subtotal, 0),
     );
+    const taxAmount = roundToCents(
+      itemsWithTax.reduce((sum, item) => sum + item.taxAmount, 0),
+    );
+    // totalAmount is the grand total (subtotal + tax) - every downstream use
+    // (gift card cap, credit owed, remainder charged to the real tender)
+    // deliberately uses this, not subtotalAmount, since a customer paying
+    // by any method owes the full tax-inclusive amount. Loyalty earning is
+    // the one deliberate exception - see calculateEarnedPoints below.
+    const totalAmount = roundToCents(subtotalAmount + taxAmount);
 
     if (
       giftCardAmount !== undefined &&
@@ -193,18 +240,22 @@ export class OrdersService {
           cashierId,
           customerId,
           paymentMethod: paymentMethod as any,
+          subtotal: subtotalAmount,
+          taxAmount,
           totalAmount,
           status: 'COMPLETED',
         },
       });
 
       await tx.orderItem.createMany({
-        data: items.map((item) => ({
+        data: itemsWithTax.map((item) => ({
           orderId: newOrder.id,
           productId: item.productId,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
-          subtotal: item.quantity * item.unitPrice,
+          subtotal: item.subtotal,
+          taxRateId: item.taxRateId,
+          taxAmount: item.taxAmount,
         })),
       });
 
@@ -286,9 +337,19 @@ export class OrdersService {
       }
 
       if (customerId && loyaltyEnabled && awardLoyaltyPoints !== false) {
+        // Tax build (Tier 1), deliberate policy call: earning is based on
+        // subtotalAmount (pre-tax), not the tax-inclusive totalAmount.
+        // Standard retail-loyalty practice is to reward what the customer
+        // actually paid the business for goods, not the tax collected on
+        // the government's behalf and passed straight through to Tax
+        // Payable - rewarding tax would effectively pay the customer a
+        // percentage of money that was never the business's to begin with.
+        // For any product with no tax rate assigned (the default, and the
+        // only case that existed before this feature), subtotalAmount ===
+        // totalAmount, so this is a no-op change for untaxed sales.
         const earnedPoints = await this.loyaltyService.calculateEarnedPoints(
           tenantId,
-          totalAmount,
+          subtotalAmount,
           tx,
         );
         if (earnedPoints > 0) {
@@ -338,16 +399,29 @@ export class OrdersService {
         });
       }
 
+      // Tax build (Tier 1): Sales Revenue is credited for the pre-tax
+      // subtotal only now, never the tax-inclusive total - tax collected on
+      // a government's behalf was never the business's revenue. Tax Payable
+      // is credited separately for the tax portion (omitted entirely when
+      // $0, same "don't post a zero line" convention as the debit lines
+      // above) - same split-credit pattern this entry already uses for
+      // gift-card/loyalty on the debit side. Total debits still equal total
+      // credits: remainderAmount + giftCardAmount + loyaltyValueRedeemed ===
+      // totalAmount === subtotalAmount + taxAmount, unchanged by this split.
+      const creditLines: { accountCode: string; direction: 'CREDIT'; amount: number }[] = [
+        { accountCode: '4000', direction: 'CREDIT', amount: subtotalAmount },
+      ];
+      if (taxAmount > 0) {
+        creditLines.push({ accountCode: TAX_PAYABLE_ACCOUNT_CODE, direction: 'CREDIT', amount: taxAmount });
+      }
+
       await this.accountingService.createJournalEntry(
         tenantId,
         'ORDER',
         newOrder.id,
         `Sale - order ${newOrder.id}`,
         cashierId,
-        [
-          ...debitLines,
-          { accountCode: '4000', direction: 'CREDIT', amount: totalAmount },
-        ],
+        [...debitLines, ...creditLines],
         tx,
         branchId,
       );

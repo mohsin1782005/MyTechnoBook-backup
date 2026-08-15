@@ -54,9 +54,12 @@ export class ProductsService {
     pageSize = DEFAULT_PAGE_SIZE,
     branchId?: string,
   ) {
+    const taxRateSelect = { taxRate: { select: { id: true, name: true, rate: true } } };
+
     if (barcode) {
       return this.prisma.product.findFirst({
         where: { tenantId, barcode, isActive: true },
+        include: taxRateSelect,
       });
     }
 
@@ -87,6 +90,7 @@ export class ProductsService {
     const [data, total] = await Promise.all([
       this.prisma.product.findMany({
         where,
+        include: taxRateSelect,
         orderBy: { name: 'asc' },
         skip: (safePage - 1) * safePageSize,
         take: safePageSize,
@@ -141,6 +145,7 @@ export class ProductsService {
       category?: string;
       branchId?: string;
       quantity?: number;
+      taxRateId?: string;
     },
     createdBy: string,
   ) {
@@ -158,6 +163,9 @@ export class ProductsService {
     if (data.costPrice !== undefined && data.costPrice < 0) {
       throw new BadRequestException('costPrice cannot be negative');
     }
+    if (data.taxRateId) {
+      await this.assertTaxRateBelongsToTenant(tenantId, data.taxRateId);
+    }
 
     const product = await this.prisma.product.create({
       data: {
@@ -168,6 +176,7 @@ export class ProductsService {
         unitPrice: data.unitPrice ?? 0,
         costPrice: data.costPrice ?? 0,
         category: data.category?.trim() || undefined,
+        taxRateId: data.taxRateId || undefined,
       },
     });
 
@@ -251,11 +260,23 @@ export class ProductsService {
   async getProductById(tenantId: string, id: string) {
     const product = await this.prisma.product.findFirst({
       where: { id, tenantId },
+      include: { taxRate: { select: { id: true, name: true, rate: true, isActive: true } } },
     });
     if (!product) {
       throw new NotFoundException('Product not found');
     }
     return product;
+  }
+
+  // Tax build (Tier 1): shared by createProduct/updateProduct - a taxRateId
+  // must belong to the caller's own tenant (never trust an id from the
+  // request alone) and Prisma's FK constraint would reject a bogus one
+  // anyway, but that surfaces as an opaque P2003 rather than a clear 400.
+  private async assertTaxRateBelongsToTenant(tenantId: string, taxRateId: string) {
+    const rate = await this.prisma.taxRate.findFirst({ where: { id: taxRateId, tenantId } });
+    if (!rate) {
+      throw new BadRequestException('Tax rate not found');
+    }
   }
 
   // Single-round-trip bundle for the Product Detail screen: one SQL statement using
@@ -274,7 +295,10 @@ export class ProductsService {
         p.*,
         COALESCE(u.units, '[]'::json) AS "unitsOfMeasure",
         COALESCE(b.batches, '[]'::json) AS "batches",
-        COALESCE(s.serials, '[]'::json) AS "serials"
+        COALESCE(s.serials, '[]'::json) AS "serials",
+        tr.name AS "taxRateName",
+        tr.rate AS "taxRatePct",
+        tr."isActive" AS "taxRateActive"
       FROM products p
       LEFT JOIN LATERAL (
         SELECT json_agg(uom.* ORDER BY uom."isBaseUnit" DESC) AS units
@@ -291,6 +315,7 @@ export class ProductsService {
         FROM product_serials ps
         WHERE ps."productId" = p.id
       ) s ON true
+      LEFT JOIN tax_rates tr ON tr.id = p."taxRateId"
       WHERE p.id = ${id} AND p."tenantId" = ${tenantId}
     `;
 
@@ -298,8 +323,24 @@ export class ProductsService {
       throw new NotFoundException('Product not found');
     }
 
-    const { unitsOfMeasure, batches, serials, ...product } = rows[0];
-    return { product, unitsOfMeasure, batches, serials };
+    // Tax build (Tier 1): p.* above already brought back taxRateId as a
+    // plain column - taxRateName/taxRatePct are the only new fields this
+    // join adds, pulled off the row and reshaped into a nested `taxRate`
+    // object so the frontend gets the same {id,name,rate} shape
+    // getProductById's Prisma include already returns, not two different
+    // shapes for the same relation depending on which endpoint was called.
+    const { unitsOfMeasure, batches, serials, taxRateName, taxRatePct, taxRateActive, ...product } = rows[0];
+    return {
+      product: {
+        ...product,
+        taxRate: product.taxRateId
+          ? { id: product.taxRateId, name: taxRateName, rate: taxRatePct, isActive: taxRateActive }
+          : null,
+      },
+      unitsOfMeasure,
+      batches,
+      serials,
+    };
   }
 
   async updateProduct(
@@ -313,16 +354,25 @@ export class ProductsService {
       costPrice?: number;
       category?: string;
       isActive?: boolean;
+      // Tax build (Tier 1): null clears the assignment (back to untaxed),
+      // undefined leaves it untouched - the usual tri-state PATCH
+      // convention this codebase already uses elsewhere (e.g. Promotion's
+      // productId).
+      taxRateId?: string | null;
     },
   ) {
     await this.getProductById(tenantId, id);
     if (data.costPrice !== undefined && data.costPrice < 0) {
       throw new BadRequestException('costPrice cannot be negative');
     }
+    if (data.taxRateId) {
+      await this.assertTaxRateBelongsToTenant(tenantId, data.taxRateId);
+    }
 
     return this.prisma.product.update({
       where: { id },
       data,
+      include: { taxRate: { select: { id: true, name: true, rate: true, isActive: true } } },
     });
   }
 

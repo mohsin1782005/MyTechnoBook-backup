@@ -21,6 +21,9 @@ import {
   Trash2,
   BarChart3,
   PlayCircle,
+  Percent,
+  Receipt,
+  Scale,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -42,8 +45,19 @@ import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
 import GuidanceBanner from "@/components/GuidanceBanner";
+import TaxRatesTab from "@/components/TaxRatesTab";
+import TaxReportTab from "@/components/TaxReportTab";
+import OpeningBalancesTab from "@/components/OpeningBalancesTab";
 
-type Tab = "assets" | "periods" | "reconciliation" | "budgets" | "recurring";
+type Tab =
+  | "assets"
+  | "periods"
+  | "reconciliation"
+  | "budgets"
+  | "recurring"
+  | "taxRates"
+  | "taxReport"
+  | "openingBalances";
 
 export default function FinancialToolsPage() {
   const session = useRequireSession();
@@ -150,6 +164,27 @@ export default function FinancialToolsPage() {
           >
             Recurring Transactions
           </TabButton>
+          <TabButton
+            active={tab === "taxRates"}
+            onClick={() => setTab("taxRates")}
+            icon={<Percent className="h-4 w-4" />}
+          >
+            Tax Rates
+          </TabButton>
+          <TabButton
+            active={tab === "taxReport"}
+            onClick={() => setTab("taxReport")}
+            icon={<Receipt className="h-4 w-4" />}
+          >
+            Tax Report
+          </TabButton>
+          <TabButton
+            active={tab === "openingBalances"}
+            onClick={() => setTab("openingBalances")}
+            icon={<Scale className="h-4 w-4" />}
+          >
+            Opening Balances
+          </TabButton>
         </div>
 
         {!refLoaded ? (
@@ -161,6 +196,9 @@ export default function FinancialToolsPage() {
             {tab === "reconciliation" && <BankReconciliationTab accounts={accounts} />}
             {tab === "budgets" && <BudgetsTab accounts={accounts} />}
             {tab === "recurring" && <RecurringTransactionsTab accounts={accounts} />}
+            {tab === "taxRates" && <TaxRatesTab />}
+            {tab === "taxReport" && <TaxReportTab branches={branches} />}
+            {tab === "openingBalances" && <OpeningBalancesTab accounts={accounts} />}
           </>
         )}
       </div>

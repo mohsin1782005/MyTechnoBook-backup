@@ -11,6 +11,13 @@ const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
   CREDIT: '1020',
 };
 
+// Tax build (Tier 1): same code as orders.service.ts's TAX_PAYABLE_ACCOUNT_CODE.
+const TAX_PAYABLE_ACCOUNT_CODE = '2010';
+
+function roundToCents(amount: number): number {
+  return Math.round(amount * 100) / 100;
+}
+
 @Injectable()
 export class ReturnsService {
   constructor(
@@ -59,6 +66,8 @@ export class ReturnsService {
       quantity: number;
       unitPrice: number;
       subtotal: number;
+      taxRateId: string | null;
+      taxAmount: number;
     }[] = [];
 
     for (const requested of items) {
@@ -83,15 +92,25 @@ export class ReturnsService {
       }
 
       const unitPrice = Number(orderItem.unitPrice);
+      // Tax build (Tier 1): prorated from the original line's tax, per unit
+      // - a partial return only reverses the tax on the units actually
+      // coming back, not the whole line's tax regardless of quantity.
+      // orderItem.quantity is always > 0 (enforced at sale time), so this
+      // division is safe. Untaxed items (taxAmount 0) naturally prorate to 0.
+      const perUnitTax = Number(orderItem.taxAmount) / orderItem.quantity;
       returnItemsData.push({
         productId: requested.productId,
         quantity: requested.quantity,
         unitPrice,
         subtotal: unitPrice * requested.quantity,
+        taxRateId: orderItem.taxRateId,
+        taxAmount: roundToCents(perUnitTax * requested.quantity),
       });
     }
 
-    const totalAmount = returnItemsData.reduce((sum, item) => sum + item.subtotal, 0);
+    const subtotalAmount = roundToCents(returnItemsData.reduce((sum, item) => sum + item.subtotal, 0));
+    const taxAmount = roundToCents(returnItemsData.reduce((sum, item) => sum + item.taxAmount, 0));
+    const totalAmount = roundToCents(subtotalAmount + taxAmount);
 
     return this.prisma.return.create({
       data: {
@@ -100,6 +119,8 @@ export class ReturnsService {
         branchId: order.branchId,
         reason,
         status: 'PENDING',
+        subtotal: subtotalAmount,
+        taxAmount,
         totalAmount,
         processedBy,
         items: { create: returnItemsData },
@@ -219,8 +240,23 @@ export class ReturnsService {
         });
       }
 
+      const subtotalAmount = Number(returnRecord.subtotal);
+      const taxAmount = Number(returnRecord.taxAmount);
       const totalAmount = Number(returnRecord.totalAmount);
       const creditAccountCode = PAYMENT_METHOD_ACCOUNT_CODE[returnRecord.order.paymentMethod];
+
+      // Tax build (Tier 1): mirrors the sale's split, reversed - Dr Sales
+      // Revenue for the pre-tax portion, Dr Tax Payable for the tax
+      // portion (omitted at $0), Cr [tender] for the full refund. A return
+      // against an order created before this field existed has taxAmount
+      // 0/subtotal === totalAmount (see the schema backfill), so this
+      // degrades to exactly the old single-line behavior for old data.
+      const debitLines: { accountCode: string; direction: 'DEBIT'; amount: number }[] = [
+        { accountCode: '4000', direction: 'DEBIT', amount: subtotalAmount },
+      ];
+      if (taxAmount > 0) {
+        debitLines.push({ accountCode: TAX_PAYABLE_ACCOUNT_CODE, direction: 'DEBIT', amount: taxAmount });
+      }
 
       await this.accountingService.createJournalEntry(
         tenantId,
@@ -229,7 +265,7 @@ export class ReturnsService {
         `Return processed for order ${returnRecord.orderId}`,
         processedBy,
         [
-          { accountCode: '4000', direction: 'DEBIT', amount: totalAmount },
+          ...debitLines,
           { accountCode: creditAccountCode, direction: 'CREDIT', amount: totalAmount },
         ],
         tx,

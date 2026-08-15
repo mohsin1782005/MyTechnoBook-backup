@@ -217,6 +217,47 @@ export class SuppliersService {
     });
   }
 
+  // Opening balances build (Tier 1): mirrors customers.service.ts's
+  // recordOpeningBalance - see its comment for why tx is required (not
+  // optional) here. DEBIT - for a supplier ledger, DEBIT increases what the
+  // business owes them (same convention recordPurchase already uses),
+  // which is exactly what "we owed this supplier this much as of this
+  // date" means.
+  async recordOpeningBalance(
+    tenantId: string,
+    supplierId: string,
+    amount: number,
+    createdBy: string,
+    tx: PrismaTx,
+    asOfDate?: string,
+  ) {
+    if (amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+    const supplier = await tx.supplier.findFirst({ where: { id: supplierId, tenantId } });
+    if (!supplier) {
+      throw new NotFoundException('Supplier not found');
+    }
+
+    const latestEntry = await tx.supplierLedgerEntry.findFirst({
+      where: { tenantId, supplierId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+
+    return tx.supplierLedgerEntry.create({
+      data: {
+        tenantId,
+        supplierId,
+        direction: 'DEBIT',
+        amount,
+        runningBalance: currentBalance + amount,
+        note: `Opening balance${asOfDate ? ` as of ${asOfDate}` : ''}`,
+        createdBy,
+      },
+    });
+  }
+
   private async getSupplierOrThrow(tenantId: string, id: string) {
     const supplier = await this.prisma.supplier.findFirst({ where: { id, tenantId } });
     if (!supplier) {

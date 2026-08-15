@@ -55,6 +55,7 @@ export class ProductsController {
       category?: string;
       branchId?: string;
       quantity?: number;
+      taxRateId?: string;
     },
   ) {
     return this.productsService.createProduct(
@@ -88,6 +89,7 @@ export class ProductsController {
       costPrice?: number;
       category?: string;
       isActive?: boolean;
+      taxRateId?: string | null;
     },
   ) {
     return this.productsService.updateProduct(req.user.tenantId, id, body);

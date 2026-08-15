@@ -113,4 +113,23 @@ export class AccountingController {
       toDate,
     );
   }
+
+  // Tax build (Tier 1): "tax collected, by rate" - see
+  // accounting.service.ts's getTaxReport for the netTaxPayable vs byRate
+  // distinction. Section 3.1-style branchId auto-pin for MANAGER.
+  @Get('tax-report')
+  @Roles('ADMIN', 'MANAGER')
+  async getTaxReport(
+    @Request() req: any,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('branchId') branchId?: string,
+  ) {
+    return this.accountingService.getTaxReport(
+      req.user.tenantId,
+      fromDate,
+      toDate,
+      branchId,
+    );
+  }
 }

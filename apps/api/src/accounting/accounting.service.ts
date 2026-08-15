@@ -22,6 +22,21 @@ const DEFAULT_CHART_OF_ACCOUNTS: { code: string; name: string; type: string }[] 
   { code: '5060', name: 'Depreciation Expense', type: 'EXPENSE' },
   { code: '2020', name: 'Gift Card Clearing', type: 'LIABILITY' },
   { code: '2030', name: 'Loyalty Points Clearing', type: 'LIABILITY' },
+  // Tax build (Tier 1): every taxed sale credits this, every taxed return
+  // debits it (see orders.service.ts/returns.service.ts) - tracks what's
+  // actually owed to the tax authority, separate from revenue. Re-running
+  // the idempotent seed endpoint backfills this onto every existing
+  // tenant, same pattern as 1040/5060/2020/2030 before it.
+  { code: '2010', name: 'Tax Payable', type: 'LIABILITY' },
+  // Opening balances build (Tier 1): the plug account every opening-balance
+  // entry balances against - standard accounting term (this is literally
+  // what QuickBooks/Xero call it), used exactly once per account/customer/
+  // supplier balance entered at setup time, then normally left alone. Not
+  // code '3900' - that code is already used as a purely virtual, never-
+  // persisted line label inside getBalanceSheet's "Retained Earnings
+  // (computed)" output, so reusing it here would collide with an unrelated
+  // meaning on the same screen.
+  { code: '3100', name: 'Opening Balance Equity', type: 'EQUITY' },
 ];
 
 type JournalLineInput = {
@@ -504,6 +519,116 @@ export class AccountingService {
     };
   }
 
+  // Tax build (Tier 1): "tax collected over a period, by rate" - the one
+  // basic report every business needs for filing, regardless of country
+  // (this reads whatever rates/percentages the tenant configured
+  // themselves in Tax Rates, nothing hardcoded to Zimbabwe or any other
+  // jurisdiction's rules).
+  //
+  // Two figures, deliberately not merged into one number:
+  //  - netTaxPayable: the ledger-accurate total - summed straight off the
+  //    Tax Payable(2010) account's actual JournalEntryLine activity, so it
+  //    automatically nets out sales, returns, AND voids correctly (void's
+  //    reversal is a generic flip of whatever lines the original entry
+  //    had - see orders.service.ts's voidOrder - so a voided taxed sale's
+  //    Tax Payable credit is already reversed in this account's real
+  //    balance). This is the one number that should tie out to the Trial
+  //    Balance/Balance Sheet's own 2010 balance for this same range.
+  //  - byRate: a breakdown of collected-minus-returned tax per rate, from
+  //    OrderItem/ReturnItem directly (the only place a per-rate dimension
+  //    exists - JournalEntryLine has no rate breakdown, only an account
+  //    total). Both queries filter on status: 'COMPLETED', so a voided
+  //    order's items are excluded automatically - live-verified (see
+  //    scripts/test-tax-e2e.ts) that byRate and netTaxPayable agree exactly
+  //    for a sale + return + void all happening within the same reported
+  //    window, which covers the normal case (checking this week's/month's
+  //    tax). The one real edge case: byRate filters on the order's CURRENT
+  //    status, not its status as of the report's date range - so re-running
+  //    a report for a PAST period, after an order from that period has
+  //    since been voided, retroactively excludes it from byRate (voided
+  //    "as of now") while netTaxPayable stays ledger-dated (the void's
+  //    reversing entry, posted later, falls outside that past window and
+  //    doesn't touch it). netTaxPayable is the one to trust as the actual
+  //    ledger balance for a given range; byRate is for seeing which rate
+  //    it came from.
+  async getTaxReport(tenantId: string, fromDate?: string, toDate?: string, branchId?: string) {
+    const { from, to } = resolveRange(fromDate, toDate);
+
+    const taxPayableAccount = await this.prisma.chartOfAccount.findFirst({
+      where: { tenantId, code: '2010' },
+    });
+    let netTaxPayable = 0;
+    if (taxPayableAccount) {
+      const totals = await this.sumLinesByAccount(tenantId, {
+        accountIds: [taxPayableAccount.id],
+        createdAtGte: from,
+        createdAtLte: to,
+        branchId,
+      });
+      const t = totals.get(taxPayableAccount.id) ?? { debit: 0, credit: 0 };
+      netTaxPayable = t.credit - t.debit;
+    }
+
+    const rates = await this.prisma.taxRate.findMany({ where: { tenantId } });
+    const rateById = new Map(rates.map((r) => [r.id, r]));
+
+    const collectedRows = await this.prisma.orderItem.groupBy({
+      by: ['taxRateId'],
+      where: {
+        taxRateId: { not: null },
+        order: {
+          tenantId,
+          status: 'COMPLETED',
+          createdAt: { gte: from, lte: to },
+          ...(branchId && { branchId }),
+        },
+      },
+      _sum: { taxAmount: true, subtotal: true },
+    });
+
+    const reversedRows = await this.prisma.returnItem.groupBy({
+      by: ['taxRateId'],
+      where: {
+        taxRateId: { not: null },
+        return: {
+          tenantId,
+          status: 'COMPLETED',
+          createdAt: { gte: from, lte: to },
+          ...(branchId && { branchId }),
+        },
+      },
+      _sum: { taxAmount: true },
+    });
+    const reversedByRate = new Map(
+      reversedRows.map((r) => [r.taxRateId as string, Number(r._sum.taxAmount ?? 0)]),
+    );
+
+    const byRate = collectedRows
+      .filter((r) => r.taxRateId)
+      .map((r) => {
+        const rate = rateById.get(r.taxRateId as string);
+        const collected = Number(r._sum.taxAmount ?? 0);
+        const reversed = reversedByRate.get(r.taxRateId as string) ?? 0;
+        return {
+          taxRateId: r.taxRateId as string,
+          taxRateName: rate?.name ?? 'Unknown rate',
+          ratePct: rate ? Number(rate.rate) : 0,
+          taxableSales: Number(r._sum.subtotal ?? 0),
+          taxCollected: collected,
+          taxReversedByReturns: reversed,
+          netTax: roundToCents(collected - reversed),
+        };
+      })
+      .sort((a, b) => b.netTax - a.netTax);
+
+    return {
+      fromDate: from.toISOString(),
+      toDate: to.toISOString(),
+      netTaxPayable,
+      byRate,
+    };
+  }
+
   // Shared by all three statements: sums JournalEntryLine amounts per
   // account, split by direction, over an optional date window.
   private async sumLinesByAccount(
@@ -577,4 +702,11 @@ function resolveRange(fromDate?: string, toDate?: string): { from: Date; to: Dat
   const from = new Date(to);
   from.setDate(from.getDate() - 30);
   return { from, to };
+}
+
+// Tax build (Tier 1): same half-up cents rounding as orders.service.ts/
+// returns.service.ts - avoids floating-point drift in the tax report's
+// per-rate net figures.
+function roundToCents(amount: number): number {
+  return Math.round(amount * 100) / 100;
 }

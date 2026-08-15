@@ -118,6 +118,9 @@ enum JournalReferenceType {
   DEPRECIATION
   RECURRING_TRANSACTION
   ORDER_VOID
+  // Opening balances build (Tier 1): one balanced entry per
+  // POST /opening-balances call - see opening-balances.service.ts.
+  OPENING_BALANCE
 }
 enum AccountType {
   ASSET
@@ -299,8 +302,18 @@ model Product {
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  // Tax build (Tier 1): nullable and defaults to unset on every existing
+  // product - a product with no rate assigned is simply never taxed
+  // (createOrder treats a null taxRateId as $0 tax), so rolling this out
+  // never silently starts taxing an existing catalog. onDelete: Restrict -
+  // a rate that's ever been assigned to a product can't be hard-deleted out
+  // from under it (TaxRatesService only ever supports isActive:false
+  // anyway, so this is a belt-and-suspenders constraint, not the primary
+  // safeguard).
+  taxRateId String?
 
   tenant     Tenant            @relation(fields: [tenantId], references: [id])
+  taxRate    TaxRate?          @relation(fields: [taxRateId], references: [id])
   inventory  BranchInventory[]
   orderItems OrderItem[]
   stockTransfers StockTransfer[]
@@ -362,6 +375,14 @@ model Order {
   customerId    String?
   status        OrderStatus   @default(COMPLETED)
   paymentMethod PaymentMethod
+  // Tax build (Tier 1): totalAmount's meaning is unchanged for any sale with
+  // no taxed line items (subtotal === totalAmount, taxAmount 0) - additive,
+  // backward-compatible split, not a redefinition. subtotal/taxAmount
+  // default to totalAmount/0 via the backfill migration so every
+  // pre-existing order stays internally consistent (subtotal + taxAmount =
+  // totalAmount holds for every row, old and new alike).
+  subtotal      Decimal       @default(0) @db.Decimal(12, 2)
+  taxAmount     Decimal       @default(0) @db.Decimal(12, 2)
   totalAmount   Decimal       @db.Decimal(12, 2)
   createdAt     DateTime      @default(now())
   voidedAt      DateTime?
@@ -396,9 +417,18 @@ model OrderItem {
   quantity  Int
   unitPrice Decimal @db.Decimal(12, 2)
   subtotal  Decimal @db.Decimal(12, 2)
+  // Tax build (Tier 1): a snapshot of the product's tax rate/amount AT SALE
+  // TIME, not a live reference - the same reasoning as unitPrice already
+  // being copied rather than looked up live, so a rate edited or
+  // deactivated later never rewrites history. taxRateId is nullable (no
+  // rate assigned = untaxed line, taxAmount stays 0) and onDelete: Restrict
+  // for the same never-orphan-a-posted-figure reason as Product.taxRateId.
+  taxRateId String?
+  taxAmount Decimal @default(0) @db.Decimal(12, 2)
 
-  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id])
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product  @relation(fields: [productId], references: [id])
+  taxRate TaxRate? @relation(fields: [taxRateId], references: [id])
 
   @@index([orderId])
   @@map("order_items")
@@ -731,6 +761,10 @@ model Return {
   branchId    String
   reason      String
   status      ReturnStatus
+  // Tax build (Tier 1): same additive subtotal/taxAmount split as Order,
+  // same backward-compatible backfill (subtotal = old totalAmount, tax 0).
+  subtotal    Decimal      @default(0) @db.Decimal(12, 2)
+  taxAmount   Decimal      @default(0) @db.Decimal(12, 2)
   totalAmount Decimal      @db.Decimal(12, 2)
   processedBy String
   createdAt   DateTime     @default(now())
@@ -753,9 +787,17 @@ model ReturnItem {
   unitPrice    Decimal @db.Decimal(12, 2)
   subtotal     Decimal @db.Decimal(12, 2)
   restocked    Boolean @default(false)
+  // Tax build (Tier 1): copied from the original OrderItem, prorated to the
+  // quantity actually being returned (per-unit tax * returned quantity) -
+  // see returns.service.ts's createReturn. Lets completeReturn reverse
+  // Sales Revenue and Tax Payable in the correct proportion instead of
+  // treating a partial return as if the whole line's tax applied.
+  taxRateId    String?
+  taxAmount    Decimal @default(0) @db.Decimal(12, 2)
 
-  return  Return  @relation(fields: [returnId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id])
+  return  Return   @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  product Product  @relation(fields: [productId], references: [id])
+  taxRate TaxRate? @relation(fields: [taxRateId], references: [id])
 
   @@index([returnId])
   @@map("return_items")
@@ -841,6 +883,17 @@ model TaxRate {
   rate      Decimal  @db.Decimal(5, 2) // e.g. 15.00 for 15%
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
+
+  // Tax build (Tier 1): brought this table to life - was schema-only since
+  // Milestone 3. No hard delete anywhere (isActive-only, like most of this
+  // schema's other soft-disable patterns) since a rate referenced by
+  // historical OrderItem/ReturnItem rows must never disappear from past
+  // records - see products/orderItems/returnItems below, all onDelete:
+  // Restrict for the same reason (never silently orphan a tax figure that
+  // already fed a real journal entry).
+  products    Product[]
+  orderItems  OrderItem[]
+  returnItems ReturnItem[]
 
   @@index([tenantId])
   @@map("tax_rates")

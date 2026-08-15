@@ -401,6 +401,53 @@ export class CustomersService {
     });
   }
 
+  // Opening balances build (Tier 1): always called with an external tx from
+  // OpeningBalancesService, as one of potentially several ledger writes that
+  // must all land atomically alongside the single aggregate journal entry
+  // covering every account/customer/supplier balance in that call - unlike
+  // recordCreditSale/recordPayment/recordCorrection above, tx isn't
+  // optional here since there's no standalone "set one customer's opening
+  // balance" endpoint (POST /opening-balances handles both the initial
+  // batch setup and adding one more customer discovered later - same
+  // endpoint, just a shorter array). DEBIT only - an opening balance is
+  // always "this customer owed us this much as of this date", never a
+  // credit (a customer with a credit balance at migration time is a real
+  // scenario this doesn't model - out of scope for this pass).
+  async recordOpeningBalance(
+    tenantId: string,
+    customerId: string,
+    amount: number,
+    createdBy: string,
+    tx: PrismaTx,
+    asOfDate?: string,
+  ) {
+    if (amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero');
+    }
+    const customer = await tx.customer.findFirst({ where: { id: customerId, tenantId } });
+    if (!customer) {
+      throw new NotFoundException('Customer not found');
+    }
+
+    const latestEntry = await tx.customerLedgerEntry.findFirst({
+      where: { tenantId, customerId },
+      orderBy: { createdAt: 'desc' },
+    });
+    const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
+
+    return tx.customerLedgerEntry.create({
+      data: {
+        tenantId,
+        customerId,
+        direction: 'DEBIT',
+        amount,
+        runningBalance: currentBalance + amount,
+        note: `Opening balance${asOfDate ? ` as of ${asOfDate}` : ''}`,
+        createdBy,
+      },
+    });
+  }
+
   private async getCustomerOrThrow(tenantId: string, id: string) {
     const customer = await this.prisma.customer.findFirst({
       where: { id, tenantId },
