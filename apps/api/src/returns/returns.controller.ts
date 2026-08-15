@@ -8,15 +8,11 @@ import {
   Request,
 } from '@nestjs/common';
 import { ReturnsService } from './returns.service';
-import { AuthService } from '../auth/auth.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
 @Controller('returns')
 export class ReturnsController {
-  constructor(
-    private returnsService: ReturnsService,
-    private authService: AuthService,
-  ) {}
+  constructor(private returnsService: ReturnsService) {}
 
   @Post()
   @Roles('CASHIER', 'ADMIN', 'MANAGER')
@@ -66,24 +62,15 @@ export class ReturnsController {
     return this.returnsService.rejectReturn(req.user.tenantId, id);
   }
 
-  // Section 5.2: a Manager can create, approve, AND complete the same
-  // return alone - restocking, reversing revenue, and refunding a credit
-  // customer with zero second-person involvement. Completion (the step
-  // that actually moves money/stock) now needs Admin approval; approve/
-  // reject (above) stay ungated - they're a checkpoint, not the point
-  // where anything irreversible happens.
+  // Reversal of Section 5.2's step-up on this one action (confirmed
+  // deliberate, not an oversight - the rest of the 5.2 step-up ladder is
+  // untouched: Order Void, Supplier Payment, Cheque Clear, Fixed Asset
+  // Dispose, and PO Receive still require Admin approval for a Manager
+  // caller). Both Admin and Manager can complete a return directly now,
+  // with no separate approval step - same as approve/reject just above.
   @Post(':id/complete')
   @Roles('ADMIN', 'MANAGER')
-  async completeReturn(
-    @Request() req: any,
-    @Param('id') id: string,
-    @Body() body?: { adminStepUp?: { email?: string; password?: string } },
-  ) {
-    await this.authService.requireStepUpForManager(
-      req.user.role,
-      req.user.tenantId,
-      body?.adminStepUp,
-    );
+  async completeReturn(@Request() req: any, @Param('id') id: string) {
     return this.returnsService.completeReturn(
       req.user.tenantId,
       id,

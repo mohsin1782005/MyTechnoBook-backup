@@ -1,10 +1,15 @@
 // End-to-end test for Sections 5.2/5.3: Manager -> Admin step-up tier.
 //   5.2 gated: Order Void (Manager-performed), supplier payment, cheque
-//   clear, fixed-asset dispose, purchase-order receive, return complete.
+//   clear, fixed-asset dispose, purchase-order receive.
 //   5.3: Order Void by an ADMIN caller now needs NO step-up at all (was
 //   previously required to re-verify their own password unconditionally).
 // Also confirms the customer ledger correction endpoint was deliberately
 // left ungated (a past decision, not revisited by 5.2).
+//
+// Update (later, explicit client request): Return complete's step-up was
+// REMOVED - reversed deliberately, not an oversight. It's no longer part
+// of the gated suite above; see test #6 below, which now confirms the
+// opposite (a Manager can complete a return directly, no approval step).
 // Requires the dev server running on localhost:3000.
 // Run with: npx ts-node scripts/test-manager-stepup-e2e.ts
 import { PrismaClient } from '@prisma/client';
@@ -220,25 +225,26 @@ async function main() {
   );
 
   // ============================================================
-  await runStepUpSuite(
-    '6. POST /returns/:id/complete',
-    async () => {
-      const { json: order } = await api(adminToken, 'POST', '/orders', {
-        branchId: branch.id,
-        tillId: till.id,
-        paymentMethod: 'CASH',
-        items: [{ productId: product.id, quantity: 1, unitPrice: 40 }],
-      });
-      const { json: ret } = await api(adminToken, 'POST', '/returns', {
-        orderId: order.id,
-        reason: 'Sec 5.2 test',
-        items: [{ productId: product.id, quantity: 1 }],
-      });
-      await api(adminToken, 'POST', `/returns/${ret.id}/approve`);
-      return ret.id;
-    },
-    (token, returnId, body) => api(token, 'POST', `/returns/${returnId}/complete`, body ?? {}),
-  );
+  console.log('\n--- 6. POST /returns/:id/complete (step-up REMOVED - Manager completes directly, no approval) ---');
+  {
+    const { json: order } = await api(adminToken, 'POST', '/orders', {
+      branchId: branch.id,
+      tillId: till.id,
+      paymentMethod: 'CASH',
+      items: [{ productId: product.id, quantity: 1, unitPrice: 40 }],
+    });
+    const { json: ret } = await api(managerToken, 'POST', '/returns', {
+      orderId: order.id,
+      reason: 'Sec 5.2 reversal test - return complete',
+      items: [{ productId: product.id, quantity: 1 }],
+    });
+    await api(managerToken, 'POST', `/returns/${ret.id}/approve`);
+    const managerComplete = await api(managerToken, 'POST', `/returns/${ret.id}/complete`);
+    assert(
+      managerComplete.status === 201 || managerComplete.status === 200,
+      `Manager completes a return directly, no step-up required (got ${managerComplete.status}: ${JSON.stringify(managerComplete.json)})`,
+    );
+  }
 
   // ============================================================
   console.log('\n7. Customer ledger correction stays ungated (a past deliberate decision, not revisited by 5.2):');

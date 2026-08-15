@@ -3,12 +3,12 @@ import { ReturnsController } from './returns.controller';
 import { ReturnsService } from './returns.service';
 import { AccountingModule } from '../accounting/accounting.module';
 import { CustomersModule } from '../customers/customers.module';
-import { AuthModule } from '../auth/auth.module';
 
+// AuthModule was only ever imported here for the Manager->Admin step-up
+// check on completeReturn (Section 5.2) - removed by explicit later
+// request, so this module no longer needs it.
 @Module({
-  // Section 5.2: AuthModule for the shared requireStepUpForManager() check
-  // on completeReturn.
-  imports: [AccountingModule, CustomersModule, AuthModule],
+  imports: [AccountingModule, CustomersModule],
   controllers: [ReturnsController],
   providers: [ReturnsService],
 })
