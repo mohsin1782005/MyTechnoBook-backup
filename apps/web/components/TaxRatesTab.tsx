@@ -3,13 +3,13 @@
 // Tax build (Tier 1): "a tenant should be able to configure one or more tax
 // rates during setup or from settings" - this is that settings screen, a
 // tab on Financial Tools (same low-frequency-housekeeping home as Fixed
-// Assets/Fiscal Periods/etc., not a daily-use screen). Deliberately no
-// hard delete anywhere - a rate already assigned to a product or referenced
-// by a historical OrderItem/ReturnItem can never disappear (schema-level
-// onDelete: Restrict backs this up), so only isActive toggling is offered,
-// same pattern as Promotions.
+// Assets/Fiscal Periods/etc., not a daily-use screen). A rate can be
+// permanently deleted only if it's never been used on a real order/return
+// line (see tax-rates.service.ts's deleteTaxRate) - one already referenced
+// by history stays deactivate-only, same as before, with a clear message
+// explaining why if delete is attempted anyway.
 import { useCallback, useEffect, useState } from "react";
-import { PlusCircle, AlertCircle, Pencil, Ban, RotateCcw, Percent } from "lucide-react";
+import { PlusCircle, AlertCircle, Pencil, Ban, RotateCcw, Percent, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import type { TaxRate } from "@/lib/types";
 import Spinner from "@/components/Spinner";
@@ -24,6 +24,9 @@ export default function TaxRatesTab() {
   const [editTarget, setEditTarget] = useState<TaxRate | null>(null);
   const [actioningId, setActioningId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaxRate | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -55,6 +58,24 @@ export default function TaxRatesTab() {
       setActionError(e instanceof ApiError ? e.message : "Could not update this tax rate.");
     } finally {
       setActioningId(null);
+    }
+  }
+
+  async function handleDelete() {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiFetch(`/tax-rates/${deleteTarget.id}`, { method: "DELETE" });
+      setDeleteTarget(null);
+      await load();
+    } catch (e) {
+      // Shown inline in the confirm modal, not closed - the message
+      // explains exactly why (used on N records) so deactivating instead
+      // is the obvious next step, not a dead end.
+      setDeleteError(e instanceof ApiError ? e.message : "Could not delete this tax rate.");
+    } finally {
+      setIsDeleting(false);
     }
   }
 
@@ -173,6 +194,16 @@ export default function TaxRatesTab() {
                           </>
                         )}
                       </button>
+                      <button
+                        onClick={() => {
+                          setDeleteTarget(r);
+                          setDeleteError(null);
+                        }}
+                        className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-error transition-colors duration-150 hover:bg-error-bg"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -190,6 +221,32 @@ export default function TaxRatesTab() {
             await load();
           }}
         />
+      )}
+
+      {deleteTarget && (
+        <Modal title="Delete tax rate" onClose={() => setDeleteTarget(null)}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-dark-text">
+              Permanently delete <strong>{deleteTarget.name}</strong> ({Number(deleteTarget.rate).toFixed(2)}%)?
+              This only succeeds if it&apos;s never been used on a real sale or return - if it has, deactivate
+              it instead so past records stay intact.
+            </p>
+            {deleteError && (
+              <p className="banner-error">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {deleteError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary">
+                Cancel
+              </button>
+              <button type="button" onClick={handleDelete} disabled={isDeleting} className="btn-danger">
+                {isDeleting ? "Deleting..." : "Delete permanently"}
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );

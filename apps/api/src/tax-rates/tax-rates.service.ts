@@ -1,13 +1,19 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 // Tax build (Tier 1): brings TaxRate to life - it existed in the schema
-// since Milestone 3 but had no module at all until now. Deliberately no
-// hard delete anywhere (isActive-only, same pattern as Promotions
-// deactivate) - a rate referenced by even one historical OrderItem/
-// ReturnItem must never disappear (the schema's onDelete: Restrict on both
-// FKs backs this up at the DB level too, so a delete endpoint would just
-// fail unpredictably depending on whether the rate had ever been used).
+// since Milestone 3 but had no module at all until now.
+//
+// deleteTaxRate (added after the initial build, per explicit client
+// request): a real hard delete, but ONLY if the rate has never been
+// referenced by a real OrderItem/ReturnItem - checked explicitly up front
+// so the rejection message is clear ("used on N sales/returns, deactivate
+// instead") rather than an opaque FK-violation. The schema's onDelete:
+// Restrict on both FKs is a second, redundant backstop (belt-and-suspenders
+// against a sale slipping in between the check and the delete), caught
+// below and turned into the same clear message rather than a raw P2003.
+// A rate that HAS been used stays deactivate-only, same as before.
 @Injectable()
 export class TaxRatesService {
   constructor(private prisma: PrismaService) {}
@@ -61,5 +67,36 @@ export class TaxRatesService {
         ...(data.isActive !== undefined && { isActive: data.isActive }),
       },
     });
+  }
+
+  async deleteTaxRate(tenantId: string, id: string) {
+    await this.getTaxRateById(tenantId, id);
+
+    const [orderUsage, returnUsage] = await Promise.all([
+      this.prisma.orderItem.count({ where: { taxRateId: id } }),
+      this.prisma.returnItem.count({ where: { taxRateId: id } }),
+    ]);
+    const usageCount = orderUsage + returnUsage;
+    if (usageCount > 0) {
+      throw new BadRequestException(
+        `This tax rate has been used on ${usageCount} order/return line${usageCount === 1 ? '' : 's'} and can't be deleted - deactivate it instead so past records stay intact.`,
+      );
+    }
+
+    try {
+      await this.prisma.taxRate.delete({ where: { id } });
+    } catch (err) {
+      // Belt-and-suspenders: a sale could theoretically reference this rate
+      // in the gap between the count check above and this delete. Same
+      // clear message as the explicit check, not a raw FK-violation.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+        throw new BadRequestException(
+          "This tax rate has just been used on a sale or return and can't be deleted - deactivate it instead so past records stay intact.",
+        );
+      }
+      throw err;
+    }
+
+    return { deleted: true };
   }
 }

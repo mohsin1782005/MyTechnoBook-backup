@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Request } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Request } from '@nestjs/common';
 import { TaxRatesService } from './tax-rates.service';
 import { Roles } from '../common/decorators/roles.decorator';
 
@@ -37,5 +37,14 @@ export class TaxRatesController {
     @Body() body: { name?: string; rate?: number; isActive?: boolean },
   ) {
     return this.taxRatesService.updateTaxRate(req.user.tenantId, id, body);
+  }
+
+  // Real hard-delete, but only when the rate has never been used - see
+  // tax-rates.service.ts's deleteTaxRate. Same ADMIN/MANAGER bar as the
+  // rest of this controller.
+  @Delete(':id')
+  @Roles('ADMIN', 'MANAGER')
+  async deleteTaxRate(@Request() req: any, @Param('id') id: string) {
+    return this.taxRatesService.deleteTaxRate(req.user.tenantId, id);
   }
 }
