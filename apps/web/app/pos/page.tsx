@@ -1043,22 +1043,21 @@ export default function PosCheckoutPage() {
               )}
 
               <div className="flex shrink-0 flex-col gap-1 border-t border-zinc-200 bg-light-grey px-4 py-2.5">
-                {/* Tax build (Tier 1): only shown once tax exists on this cart -
-                    a business that's never assigned a tax rate to any product
-                    sees exactly the same single "Total" line as before this
-                    feature existed, no visual change at all. */}
-                {cartTaxAmount > 0 && (
-                  <>
-                    <div className="flex items-center justify-between text-sm text-muted-text">
-                      <span>Subtotal</span>
-                      <span>{formatCurrency(cartTotal)}</span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm text-muted-text">
-                      <span>Tax</span>
-                      <span>{formatCurrency(cartTaxAmount)}</span>
-                    </div>
-                  </>
-                )}
+                {/* Real gap fix: always visible, not conditional on tax
+                    being present - a cashier needs to see the Subtotal/
+                    Tax/Total breakdown before completing the sale, not
+                    only discover it on the receipt afterward. Shows
+                    "Tax $0.00" plainly for an untaxed cart rather than
+                    hiding the line, same principle as the receipt always
+                    showing Subtotal unconditionally. */}
+                <div className="flex items-center justify-between text-sm text-muted-text">
+                  <span>Subtotal</span>
+                  <span>{formatCurrency(cartTotal)}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm text-muted-text">
+                  <span>Tax</span>
+                  <span>{formatCurrency(cartTaxAmount)}</span>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="text-base font-medium text-dark-text">Total</span>
                   <span className="text-2xl font-bold text-navy">{formatCurrency(cartGrandTotal)}</span>
