@@ -269,12 +269,15 @@ export default function QuotationBuilderClient({
 
     setIsConverting(true);
     try {
-      const order = await apiFetch<{ id: string }>(`/quotations/${quotation.id}/convert`, {
-        method: "POST",
-        body: JSON.stringify({ tillId, paymentMethod }),
-      });
+      const order = await apiFetch<{ id: string; orderNumber: string | null }>(
+        `/quotations/${quotation.id}/convert`,
+        {
+          method: "POST",
+          body: JSON.stringify({ tillId, paymentMethod }),
+        },
+      );
       setQuotation({ ...quotation, status: "CONVERTED" });
-      setConvertedOrderId(order.id);
+      setConvertedOrderId(order.orderNumber ?? `order #${order.id.slice(0, 8)}`);
     } catch (e) {
       setConvertError(e instanceof ApiError ? e.message : "Could not convert this quotation.");
     } finally {
@@ -600,7 +603,7 @@ export default function QuotationBuilderClient({
           {convertedOrderId && (
             <p className="banner-success">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              Converted to order #{convertedOrderId.slice(0, 8)}.
+              Converted to {convertedOrderId}.
             </p>
           )}
 

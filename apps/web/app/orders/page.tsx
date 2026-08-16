@@ -363,7 +363,7 @@ export function OrderHistoryContent({ session }: { session: StoredSession }) {
                         )}
                       </td>
                       <td className="px-4 py-3 font-medium text-dark-text">
-                        #{o.id.slice(0, 8)}
+                        {o.orderNumber ?? `#${o.id.slice(0, 8)}`}
                       </td>
                       <td className="px-4 py-3 text-muted-text">
                         {new Date(o.createdAt).toLocaleString()}
@@ -479,7 +479,8 @@ export function OrderHistoryContent({ session }: { session: StoredSession }) {
       <Modal title="Void this sale" onClose={closeVoidModal}>
         <div className="flex flex-col gap-4">
           <p className="text-sm text-dark-text">
-            This reverses order <span className="font-medium">#{voidTarget.id.slice(0, 8)}</span>{" "}
+            This reverses order{" "}
+            <span className="font-medium">{voidTarget.orderNumber ?? `#${voidTarget.id.slice(0, 8)}`}</span>{" "}
             ({formatCurrency(voidTarget.totalAmount)}) - restocking its items, reversing its
             accounting entries, and undoing any credit, loyalty, or gift-card effects. This
             cannot be undone.

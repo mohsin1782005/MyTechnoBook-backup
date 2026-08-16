@@ -119,6 +119,29 @@ export class QuotationsService {
         }
       }
 
+      // Sequential numbering build (Tier 2/3 #1): this is a SECOND, separate
+      // order-creation path from orders.service.ts's createOrder - it
+      // pre-dates the Tax build and was never wired into it (no
+      // taxRateId/taxAmount on QuotationItem, no AccountingService injected
+      // into this module at all - confirmed while adding numbering here,
+      // not a change made by this build). Fixed to the minimum needed for
+      // numbering correctness only:
+      //  1. orderNumber - same atomic counter as createOrder (assigned as
+      //     the LAST write, right before commit - see the long comment in
+      //     createOrder for why that ordering matters for lock contention),
+      //     so a quotation-converted sale isn't a silent gap in the sequence.
+      //  2. subtotal - set equal to totalAmount (taxAmount stays its 0
+      //     default) so the documented "subtotal + taxAmount = totalAmount"
+      //     invariant (every Order row, old and new) actually holds here
+      //     too - previously this path left subtotal at 0 while totalAmount
+      //     was the full quotation total, silently breaking that invariant.
+      // NOT fixed here, flagged for a separate decision instead: this path
+      // still posts no journal entry whatsoever (Sales Revenue is never
+      // credited, no tender account is ever debited for a converted
+      // quotation) and still can't apply a product's tax rate - both are
+      // pre-existing gaps, not something introduced by or in scope for
+      // sequential numbering, and fixing them means changing what hits the
+      // books for every tenant using quotations.
       const order = await tx.order.create({
         data: {
           tenantId,
@@ -127,6 +150,7 @@ export class QuotationsService {
           cashierId,
           customerId: quotation.customerId,
           paymentMethod: paymentMethod as any,
+          subtotal: quotation.totalAmount,
           totalAmount: quotation.totalAmount,
           status: 'COMPLETED',
         },
@@ -171,7 +195,18 @@ export class QuotationsService {
         data: { status: 'CONVERTED', convertedOrderId: order.id },
       });
 
-      return order;
+      const tenantCounter = await tx.tenant.update({
+        where: { id: tenantId },
+        data: { nextOrderNumber: { increment: 1 } },
+        select: { nextOrderNumber: true },
+      });
+      const assignedOrderNumber = tenantCounter.nextOrderNumber - 1;
+      const orderNumber = `INV-${String(assignedOrderNumber).padStart(6, '0')}`;
+
+      return tx.order.update({
+        where: { id: order.id },
+        data: { orderNumber },
+      });
     }, TRANSACTION_OPTIONS);
   }
 }

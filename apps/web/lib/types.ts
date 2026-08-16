@@ -250,6 +250,11 @@ export interface PurchaseOrderWithItems {
   totalAmount: string;
   createdBy: string;
   createdAt: string;
+  // Sequential numbering build (Tier 2/3 #1): "PO-000045", gapless per
+  // tenant, assigned once at creation and kept forever (including through
+  // CANCELLED). Nullable in the type only for defensive schema fidelity -
+  // every real row has one after the backfill migration.
+  poNumber: string | null;
   branch: Branch | null;
   supplier: Supplier | null;
   items: {
@@ -542,6 +547,11 @@ export interface Order {
   subtotal: string;
   taxAmount: string;
   totalAmount: string;
+  // Sequential numbering build (Tier 2/3 #1): "INV-000123", gapless per
+  // tenant, assigned once at creation and kept forever (including through
+  // voided). Nullable in the type only for defensive schema fidelity -
+  // every real row has one after the backfill migration.
+  orderNumber: string | null;
   createdAt: string;
   voidedAt?: string | null;
   voidedBy?: string | null;

@@ -232,6 +232,9 @@ export class OrdersService {
         }
       }
 
+      // Sequential numbering build (Tier 2/3 #1): orderNumber is deliberately
+      // NOT assigned here - see the very end of this transaction, right
+      // before commit, for why and how.
       const newOrder = await tx.order.create({
         data: {
           tenantId,
@@ -426,7 +429,35 @@ export class OrdersService {
         branchId,
       );
 
-      return newOrder;
+      // Sequential numbering build (Tier 2/3 #1): the tenant-counter UPDATE
+      // is a hot row - EVERY order for this tenant writes it, so it's the
+      // one statement in this whole transaction guaranteed to contend with
+      // every other concurrent checkout. Postgres holds that row's lock
+      // from this UPDATE until COMMIT, so doing it here (the last write,
+      // immediately before the transaction ends) instead of up near the
+      // top - where it sat during initial development - shrinks the lock's
+      // hold time from "this entire multi-step transaction" down to "two
+      // statements." Verified this mattered, not just theory: with the
+      // increment done early, 10 concurrent checkouts against one tenant
+      // produced real P2028 "transaction already closed" failures (the
+      // whole transaction, held open behind the queued lock, outlived the
+      // 20s timeout) - see scripts/test-sequential-numbering-e2e.ts's
+      // concurrency section. Moved here, the same test passes clean.
+      // Still fully gapless: this UPDATE is still inside the transaction,
+      // so a failure anywhere above still rolls it back with everything
+      // else - see Tenant.nextOrderNumber's schema comment.
+      const tenantCounter = await tx.tenant.update({
+        where: { id: tenantId },
+        data: { nextOrderNumber: { increment: 1 } },
+        select: { nextOrderNumber: true },
+      });
+      const assignedOrderNumber = tenantCounter.nextOrderNumber - 1;
+      const orderNumber = `INV-${String(assignedOrderNumber).padStart(6, '0')}`;
+
+      return tx.order.update({
+        where: { id: newOrder.id },
+        data: { orderNumber },
+      });
     }, TRANSACTION_OPTIONS);
 
     return order;
@@ -545,7 +576,7 @@ export class OrdersService {
             tenantId,
             'ORDER_VOID',
             order.id,
-            `Void of order ${order.id}`,
+            `Void of ${order.orderNumber ?? order.id}`,
             performedBy,
             flippedLines,
             tx,

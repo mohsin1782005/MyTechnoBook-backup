@@ -264,6 +264,7 @@ export default function PurchaseOrdersPage() {
             <thead className="bg-navy text-xs uppercase tracking-wide text-white">
               <tr>
                 <th className="w-8 px-4 py-3" />
+                <th className="px-4 py-3">PO #</th>
                 <th className="px-4 py-3">Supplier</th>
                 <th className="px-4 py-3">Branch</th>
                 <th className="px-4 py-3">Items</th>
@@ -276,14 +277,14 @@ export default function PurchaseOrdersPage() {
             <tbody>
               {isLoading && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8">
+                  <td colSpan={9} className="px-4 py-8">
                     <Spinner label="Loading purchase orders..." />
                   </td>
                 </tr>
               )}
               {!isLoading && !error && orders.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-muted-text">
+                  <td colSpan={9} className="px-4 py-8 text-center text-muted-text">
                     No purchase orders found.
                   </td>
                 </tr>
@@ -311,6 +312,9 @@ export default function PurchaseOrdersPage() {
                           ) : (
                             <ChevronRight className="h-4 w-4" />
                           )}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-dark-text">
+                          {po.poNumber ?? `#${po.id.slice(0, 8)}`}
                         </td>
                         <td className="px-4 py-3 font-medium text-dark-text">
                           {po.supplier?.name ?? "Unknown supplier"}
@@ -407,7 +411,7 @@ export default function PurchaseOrdersPage() {
                       {isOpen && (
                         <tr className="border-t border-zinc-100 bg-light-grey/40">
                           <td />
-                          <td colSpan={7} className="px-4 py-3">
+                          <td colSpan={8} className="px-4 py-3">
                             <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-text">
                               Line items
                             </p>
@@ -473,7 +477,9 @@ export default function PurchaseOrdersPage() {
         {/* UI-CRIT-04: print-only, see globals.css's .printable-doc rule. */}
         {printTarget && (
           <div className="printable-doc" style={{ display: "none" }}>
-            <p className="doc-title">Purchase Order</p>
+            <p className="doc-title">
+              Purchase Order {printTarget.poNumber ?? `#${printTarget.id.slice(0, 8)}`}
+            </p>
             <p className="doc-subtitle">
               {new Date(printTarget.createdAt).toLocaleDateString()} · {printTarget.status}
             </p>

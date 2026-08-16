@@ -1533,7 +1533,7 @@ function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () 
             <CheckCircle2 className="h-7 w-7 text-success" />
           </div>
           <p className="text-sm text-muted-text">
-            Order #{receipt.order.id.slice(0, 8)} · {new Date(receipt.order.createdAt).toLocaleString()}
+            {receipt.order.orderNumber ?? `Order #${receipt.order.id.slice(0, 8)}`} · {new Date(receipt.order.createdAt).toLocaleString()}
           </p>
         </div>
 
@@ -1546,7 +1546,7 @@ function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () 
           {new Date(receipt.order.createdAt).toLocaleString()}
         </div>
         <div className="receipt-header" style={{ fontWeight: "normal" }}>
-          Order #{receipt.order.id.slice(0, 8)}
+          {receipt.order.orderNumber ?? `Order #${receipt.order.id.slice(0, 8)}`}
         </div>
         <div className="receipt-divider" />
         {receipt.lines.map((line, index) => (

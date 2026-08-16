@@ -24,25 +24,49 @@ export class PurchaseOrdersService {
       0,
     );
 
-    return this.prisma.purchaseOrder.create({
-      data: {
-        tenantId,
-        branchId,
-        supplierId,
-        createdBy,
-        status: 'DRAFT',
-        totalAmount,
-        items: {
-          create: items.map((item) => ({
-            productId: item.productId,
-            quantity: item.quantity,
-            unitCost: item.unitCost ?? null,
-            subtotal: item.unitCost != null ? item.quantity * item.unitCost : null,
-          })),
+    // Sequential numbering build (Tier 2/3 #1): same atomic get-and-increment
+    // pattern as orders.service.ts's createOrder, including the same "assign
+    // the number as the LAST write, right before commit" ordering - see the
+    // long comment in createOrder for why (the tenant counter row is a hot
+    // row every checkout/PO contends on, so minimizing how long its lock is
+    // held under this transaction matters even here, where the rest of the
+    // work is already small). Wrapped in a transaction (this endpoint
+    // previously had none) purely so a failed create can't consume a
+    // number; nothing else here needed transactional protection before this.
+    return this.prisma.$transaction(async (tx) => {
+      const po = await tx.purchaseOrder.create({
+        data: {
+          tenantId,
+          branchId,
+          supplierId,
+          createdBy,
+          status: 'DRAFT',
+          totalAmount,
+          items: {
+            create: items.map((item) => ({
+              productId: item.productId,
+              quantity: item.quantity,
+              unitCost: item.unitCost ?? null,
+              subtotal: item.unitCost != null ? item.quantity * item.unitCost : null,
+            })),
+          },
         },
-      },
-      include: { items: true },
-    });
+      });
+
+      const tenantCounter = await tx.tenant.update({
+        where: { id: tenantId },
+        data: { nextPoNumber: { increment: 1 } },
+        select: { nextPoNumber: true },
+      });
+      const assignedPoNumber = tenantCounter.nextPoNumber - 1;
+      const poNumber = `PO-${String(assignedPoNumber).padStart(6, '0')}`;
+
+      return tx.purchaseOrder.update({
+        where: { id: po.id },
+        data: { poNumber },
+        include: { items: true },
+      });
+    }, TRANSACTION_OPTIONS);
   }
 
   async getPurchaseOrders(tenantId: string, branchId?: string, status?: string) {
