@@ -99,6 +99,42 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
                 quantity = parsed;
               }
 
+              // Extracted so both the "brand-new product" path below and the
+              // "product already existed, re-run against another branch" path
+              // in the P2002 catch can seed the same branch's stock the same
+              // way, instead of duplicating this transaction twice.
+              const seedBranchStock = async (productId: string) => {
+                await prisma.$transaction(async (tx) => {
+                  const existing = await tx.branchInventory.findUnique({
+                    where: {
+                      branchId_productId: { branchId, productId },
+                    },
+                  });
+                  if (existing) {
+                    await tx.branchInventory.update({
+                      where: {
+                        branchId_productId: { branchId, productId },
+                      },
+                      data: { quantity: { increment: quantity } },
+                    });
+                  } else {
+                    await tx.branchInventory.create({
+                      data: { tenantId, branchId, productId, quantity },
+                    });
+                  }
+                  await tx.inventoryMovement.create({
+                    data: {
+                      tenantId,
+                      branchId,
+                      productId,
+                      movementType: 'ADJUSTMENT',
+                      quantity,
+                      createdBy,
+                    },
+                  });
+                });
+              };
+
               try {
                 const product = await prisma.product.create({
                   data: {
@@ -111,59 +147,51 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
                   },
                 });
 
+                // Same upsert-BranchInventory + log-InventoryMovement logic as
+                // InventoryService.adjustStock() (movement type ADJUSTMENT, same as
+                // the manual "Add Product" quantity field) - inlined because this
+                // worker runs its own PrismaClient outside Nest's DI graph, so the
+                // injectable service isn't reachable from here.
                 if (quantity > 0) {
-                  // Same upsert-BranchInventory + log-InventoryMovement logic as
-                  // InventoryService.adjustStock() (movement type ADJUSTMENT, same as
-                  // the manual "Add Product" quantity field) - inlined because this
-                  // worker runs its own PrismaClient outside Nest's DI graph, so the
-                  // injectable service isn't reachable from here.
-                  await prisma.$transaction(async (tx) => {
-                    const existing = await tx.branchInventory.findUnique({
-                      where: {
-                        branchId_productId: { branchId, productId: product.id },
-                      },
-                    });
-                    if (existing) {
-                      await tx.branchInventory.update({
-                        where: {
-                          branchId_productId: {
-                            branchId,
-                            productId: product.id,
-                          },
-                        },
-                        data: { quantity: { increment: quantity } },
-                      });
-                    } else {
-                      await tx.branchInventory.create({
-                        data: {
-                          tenantId,
-                          branchId,
-                          productId: product.id,
-                          quantity,
-                        },
-                      });
-                    }
-                    await tx.inventoryMovement.create({
-                      data: {
-                        tenantId,
-                        branchId,
-                        productId: product.id,
-                        movementType: 'ADJUSTMENT',
-                        quantity,
-                        createdBy,
-                      },
-                    });
-                  });
+                  await seedBranchStock(product.id);
                 }
 
                 processedCount += 1;
               } catch (error) {
-                // Duplicate SKU for this tenant - same silent skip as skipDuplicates
-                // above, not counted as an error.
+                // Tier 4 #1 fix: this used to be a bare `continue` - correct the
+                // first time a business imports their catalog (this branch's stock
+                // was already seeded when the product was first created), but wrong
+                // every time after: re-running the *same* file with a *different*
+                // branchId to seed a second branch's stock hit this exact case for
+                // every single row (SKU already exists for this tenant) and silently
+                // seeded nothing for that branch - a 10-branch business had no way to
+                // bulk-seed branches 2 through 10 at all. Now: a duplicate SKU still
+                // never creates or overwrites the product itself (that part is
+                // unchanged), but if this row carries a quantity, it looks the
+                // existing product up by its tenant-scoped SKU and seeds *this*
+                // branch's stock for it, same as if the product were brand new.
                 if (
                   error instanceof Prisma.PrismaClientKnownRequestError &&
                   error.code === 'P2002'
                 ) {
+                  const sku = row.sku || row.SKU || null;
+                  if (quantity > 0 && sku) {
+                    const existingProduct = await prisma.product.findFirst({
+                      where: { tenantId, sku },
+                    });
+                    if (existingProduct) {
+                      try {
+                        await seedBranchStock(existingProduct.id);
+                        processedCount += 1;
+                      } catch {
+                        errorCount += 1;
+                      }
+                    }
+                    // No matching product found (shouldn't happen - P2002 on the
+                    // sku unique constraint means one exists - but if the lookup
+                    // somehow misses, fall through to the same silent skip as
+                    // before rather than erroring a row that isn't actually wrong).
+                  }
                   continue;
                 }
                 errorCount += 1;

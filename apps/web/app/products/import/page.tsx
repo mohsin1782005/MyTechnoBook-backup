@@ -276,8 +276,10 @@ export default function CsvBulkImportPage() {
               <span className="text-xs text-muted-text">
                 Each row&apos;s <strong>quantity</strong> column (if present and a valid
                 whole number) becomes that product&apos;s opening stock at this branch. A
-                blank or missing quantity leaves the product at 0 stock, same as not
-                picking a branch at all - it does not fail the row.
+                blank or missing quantity leaves the product at 0 stock. To seed stock at
+                more than one branch, run this same file again and pick a different branch
+                each time - a SKU that already exists still won&apos;t be duplicated, but
+                its stock at the newly picked branch is added correctly.
               </span>
             )}
           </label>
