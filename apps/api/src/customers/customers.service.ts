@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { Prisma } from '@prisma/client';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
@@ -16,6 +17,7 @@ export class CustomersService {
   constructor(
     private prisma: PrismaService,
     private accountingService: AccountingService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createCustomer(
@@ -349,11 +351,26 @@ export class CustomersService {
       throw new BadRequestException('A note explaining the correction is required');
     }
 
-    return this.prisma.$transaction(
+    const entry = await this.prisma.$transaction(
       (tx) =>
         this.writeCorrection(tx, tenantId, customerId, direction, amount, createdBy, note.trim()),
       TRANSACTION_OPTIONS,
     );
+
+    // Audit-trail expansion (Tier 2/3 #2): direct parity with
+    // JOURNAL_CORRECTION, which already logs - a manual ledger override is
+    // exactly as audit-worthy whether it lands on one customer's ledger or
+    // the general ledger.
+    await this.auditLogService.log({
+      tenantId,
+      userId: createdBy,
+      action: 'CUSTOMER_LEDGER_CORRECTION',
+      tableName: 'customer_ledger_entries',
+      recordId: entry.id,
+      newData: { customerId, direction, amount, note: note.trim() },
+    });
+
+    return entry;
   }
 
   private async writeCorrection(

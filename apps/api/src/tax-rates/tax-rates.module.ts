@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { TaxRatesController } from './tax-rates.controller';
 import { TaxRatesService } from './tax-rates.service';
+import { AuditLogModule } from '../audit-log/audit-log.module';
 
 @Module({
+  imports: [AuditLogModule],
   controllers: [TaxRatesController],
   providers: [TaxRatesService],
   // Tax build (Tier 1): orders.service.ts resolves each item's tax rate via

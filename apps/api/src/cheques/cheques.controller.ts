@@ -92,6 +92,6 @@ export class ChequesController {
   @Roles('ADMIN', 'MANAGER')
   @RequiresFeature('cheques')
   async bounceCheque(@Request() req: any, @Param('id') id: string) {
-    return this.chequesService.bounceCheque(req.user.tenantId, id);
+    return this.chequesService.bounceCheque(req.user.tenantId, id, req.user.id);
   }
 }

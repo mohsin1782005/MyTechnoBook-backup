@@ -45,6 +45,6 @@ export class TaxRatesController {
   @Delete(':id')
   @Roles('ADMIN', 'MANAGER')
   async deleteTaxRate(@Request() req: any, @Param('id') id: string) {
-    return this.taxRatesService.deleteTaxRate(req.user.tenantId, id);
+    return this.taxRatesService.deleteTaxRate(req.user.tenantId, id, req.user.id);
   }
 }

@@ -66,6 +66,7 @@ export class AdminController {
     return this.adminService.updateTenantCurrency(
       targetTenantId,
       body.currency,
+      req.user.id,
     );
   }
 
@@ -121,6 +122,7 @@ export class AdminController {
       targetTenantId,
       body.earnRate,
       body.redeemRate,
+      req.user.id,
     );
   }
 
@@ -137,6 +139,7 @@ export class AdminController {
     return this.adminService.updateFeatures(
       targetTenantId,
       body.enabledFeatures,
+      req.user.id,
     );
   }
 

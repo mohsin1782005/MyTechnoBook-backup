@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 
 // Tax build (Tier 1): brings TaxRate to life - it existed in the schema
 // since Milestone 3 but had no module at all until now.
@@ -16,7 +17,10 @@ import { PrismaService } from '../prisma/prisma.service';
 // A rate that HAS been used stays deactivate-only, same as before.
 @Injectable()
 export class TaxRatesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private auditLogService: AuditLogService,
+  ) {}
 
   async createTaxRate(tenantId: string, name: string, rate: number) {
     if (!name?.trim()) {
@@ -69,8 +73,8 @@ export class TaxRatesService {
     });
   }
 
-  async deleteTaxRate(tenantId: string, id: string) {
-    await this.getTaxRateById(tenantId, id);
+  async deleteTaxRate(tenantId: string, id: string, deletedBy: string) {
+    const rate = await this.getTaxRateById(tenantId, id);
 
     const [orderUsage, returnUsage] = await Promise.all([
       this.prisma.orderItem.count({ where: { taxRateId: id } }),
@@ -96,6 +100,17 @@ export class TaxRatesService {
       }
       throw err;
     }
+
+    // Audit-trail expansion (Tier 2/3 #2): a real, permanent destruction of
+    // tax configuration - worth a trail same as PRODUCT_DELETED.
+    await this.auditLogService.log({
+      tenantId,
+      userId: deletedBy,
+      action: 'TAX_RATE_DELETED',
+      tableName: 'tax_rates',
+      recordId: id,
+      oldData: { name: rate.name, rate: rate.rate },
+    });
 
     return { deleted: true };
   }

@@ -64,6 +64,7 @@ export class StaffController {
       body.role,
       body.branchId,
       this.supabase,
+      req.user.id,
     );
   }
 
@@ -74,7 +75,7 @@ export class StaffController {
 
   @Patch(':id/reactivate')
   async reactivateStaff(@Request() req: any, @Param('id') id: string) {
-    return this.staffService.reactivateStaff(req.user.tenantId, id);
+    return this.staffService.reactivateStaff(req.user.tenantId, id, req.user.id);
   }
 
   // Section 2 (Ex-Staff): distinct from deactivate/reactivate above -

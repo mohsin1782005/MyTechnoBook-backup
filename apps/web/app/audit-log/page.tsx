@@ -26,6 +26,24 @@ const ACTION_LABELS: Record<string, string> = {
   // Section 2 (Ex-Staff): distinct from STAFF_DEACTIVATED above.
   STAFF_DELETED: "Staff deleted",
   JOURNAL_CORRECTION: "Journal correction posted",
+  // Audit-trail expansion (Tier 2/3 #2): every action added in this pass -
+  // see the individual services' "Audit-trail expansion" comments for why
+  // each one was picked.
+  RETURN_COMPLETED: "Return completed",
+  CUSTOMER_LEDGER_CORRECTION: "Customer ledger correction posted",
+  PURCHASE_ORDER_RECEIVED: "Purchase order received",
+  PURCHASE_ORDER_CANCELLED: "Purchase order cancelled",
+  CHEQUE_CLEARED: "Cheque cleared",
+  CHEQUE_BOUNCED: "Cheque bounced",
+  TAX_RATE_DELETED: "Tax rate deleted",
+  PRODUCT_DELETED: "Product deleted",
+  TENANT_FEATURES_CHANGED: "Feature toggles changed",
+  TENANT_CURRENCY_CHANGED: "Currency changed",
+  TENANT_LOYALTY_RATES_CHANGED: "Loyalty rates changed",
+  STAFF_INVITED: "Staff invited",
+  STAFF_REACTIVATED: "Staff reactivated",
+  FIXED_ASSET_DISPOSED: "Fixed asset disposed",
+  OPENING_BALANCE_RECORDED: "Opening balance recorded",
 };
 
 const ACTION_BADGE: Record<string, string> = {
@@ -35,11 +53,32 @@ const ACTION_BADGE: Record<string, string> = {
   STAFF_DEACTIVATED: "badge-warning",
   STAFF_DELETED: "badge-error",
   JOURNAL_CORRECTION: "badge-neutral",
+  // Reversal/destructive actions read as errors, config/manual-override
+  // actions as neutral, and positive additions as success - same grouping
+  // logic as the original five above.
+  RETURN_COMPLETED: "badge-error",
+  CUSTOMER_LEDGER_CORRECTION: "badge-neutral",
+  PURCHASE_ORDER_RECEIVED: "badge-neutral",
+  PURCHASE_ORDER_CANCELLED: "badge-warning",
+  CHEQUE_CLEARED: "badge-neutral",
+  CHEQUE_BOUNCED: "badge-error",
+  TAX_RATE_DELETED: "badge-error",
+  PRODUCT_DELETED: "badge-error",
+  TENANT_FEATURES_CHANGED: "badge-neutral",
+  TENANT_CURRENCY_CHANGED: "badge-neutral",
+  TENANT_LOYALTY_RATES_CHANGED: "badge-neutral",
+  STAFF_INVITED: "badge-success",
+  STAFF_REACTIVATED: "badge-success",
+  FIXED_ASSET_DISPOSED: "badge-error",
+  OPENING_BALANCE_RECORDED: "badge-neutral",
 };
 
 // LOW-01: read-only view of the audit_logs table - see AuditLogService for
 // what gets written (tenant approvals/suspensions, order voids, staff
-// deactivations, journal corrections) and why.
+// deactivations, journal corrections, and the Tier 2/3 #2 expansion above)
+// and why. Any action string not in these maps still renders fine (falls
+// back to the raw action name + a neutral badge, see below) - these maps
+// are a display nicety, not a completeness gate.
 export default function AuditLogPage() {
   const session = useRequireSession();
   const router = useRouter();

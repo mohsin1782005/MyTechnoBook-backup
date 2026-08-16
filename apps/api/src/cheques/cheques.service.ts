@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { CustomersService } from '../customers/customers.service';
 import { SuppliersService } from '../suppliers/suppliers.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class ChequesService {
     private prisma: PrismaService,
     private customersService: CustomersService,
     private suppliersService: SuppliersService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createCheque(
@@ -115,20 +117,51 @@ export class ChequesService {
         where: { id: cheque.id },
         data: { status: 'CLEARED', clearedDate: new Date() },
       });
-    }, TRANSACTION_OPTIONS);
+    }, TRANSACTION_OPTIONS).then(async (cleared) => {
+      // Audit-trail expansion (Tier 2/3 #2): logged after commit, same
+      // pattern as ORDER_VOIDED - clearing posts a real payment (ledger +
+      // journal entry), so it's exactly the kind of money-moving action
+      // this trail exists for.
+      await this.auditLogService.log({
+        tenantId,
+        userId: processedBy,
+        action: 'CHEQUE_CLEARED',
+        tableName: 'cheques',
+        recordId: cheque.id,
+        oldData: { status: 'PENDING' },
+        newData: { status: 'CLEARED', chequeNumber: cheque.chequeNumber, amount: Number(cheque.amount) },
+      });
+      return cleared;
+    });
   }
 
-  async bounceCheque(tenantId: string, id: string) {
+  async bounceCheque(tenantId: string, id: string, processedBy: string) {
     const cheque = await this.getChequeOrThrow(tenantId, id);
 
     if (cheque.status !== 'PENDING') {
       throw new BadRequestException(`Cheque is already ${cheque.status.toLowerCase()}, cannot bounce`);
     }
 
-    return this.prisma.cheque.update({
+    const bounced = await this.prisma.cheque.update({
       where: { id },
       data: { status: 'BOUNCED' },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): bouncing posts no ledger/journal
+    // entry (nothing to reverse - see the controller's comment), but it's
+    // still worth a trail: it blocks a payment that was expected to clear,
+    // and could be misused to quietly write off a bad cheque.
+    await this.auditLogService.log({
+      tenantId,
+      userId: processedBy,
+      action: 'CHEQUE_BOUNCED',
+      tableName: 'cheques',
+      recordId: cheque.id,
+      oldData: { status: 'PENDING' },
+      newData: { status: 'BOUNCED', chequeNumber: cheque.chequeNumber, amount: Number(cheque.amount) },
+    });
+
+    return bounced;
   }
 
   private async getChequeOrThrow(tenantId: string, id: string) {

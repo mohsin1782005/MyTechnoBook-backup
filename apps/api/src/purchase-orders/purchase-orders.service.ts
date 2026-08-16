@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SuppliersService } from '../suppliers/suppliers.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 @Injectable()
@@ -8,6 +9,7 @@ export class PurchaseOrdersService {
   constructor(
     private prisma: PrismaService,
     private suppliersService: SuppliersService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createPurchaseOrder(
@@ -253,10 +255,25 @@ export class PurchaseOrdersService {
         where: { id: po.id },
         data: { status: 'RECEIVED', totalAmount: receivedTotal },
       });
-    }, TRANSACTION_OPTIONS);
+    }, TRANSACTION_OPTIONS).then(async (received) => {
+      // Audit-trail expansion (Tier 2/3 #2): logged after commit, same
+      // pattern as ORDER_VOIDED - the largest supplier-side financial event
+      // in this system (creates an AP liability + inventory increase in
+      // one shot), worth a trail of who received it and for how much.
+      await this.auditLogService.log({
+        tenantId,
+        userId: receivedBy,
+        action: 'PURCHASE_ORDER_RECEIVED',
+        tableName: 'purchase_orders',
+        recordId: po.id,
+        oldData: { status: 'SENT' },
+        newData: { status: 'RECEIVED', totalAmount: received.totalAmount, poNumber: po.poNumber },
+      });
+      return received;
+    });
   }
 
-  async cancelPurchaseOrder(tenantId: string, id: string) {
+  async cancelPurchaseOrder(tenantId: string, id: string, cancelledBy: string) {
     const po = await this.getPoOrThrow(tenantId, id);
 
     if (po.status === 'RECEIVED' || po.status === 'CANCELLED') {
@@ -265,10 +282,24 @@ export class PurchaseOrdersService {
       );
     }
 
-    return this.prisma.purchaseOrder.update({
+    const cancelled = await this.prisma.purchaseOrder.update({
       where: { id },
       data: { status: 'CANCELLED' },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): could otherwise be used to
+    // quietly walk back a placed commitment with no trace.
+    await this.auditLogService.log({
+      tenantId,
+      userId: cancelledBy,
+      action: 'PURCHASE_ORDER_CANCELLED',
+      tableName: 'purchase_orders',
+      recordId: id,
+      oldData: { status: po.status },
+      newData: { status: 'CANCELLED', poNumber: po.poNumber },
+    });
+
+    return cancelled;
   }
 
   private async getPoOrThrow(tenantId: string, id: string) {

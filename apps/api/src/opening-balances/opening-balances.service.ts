@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { CustomersService } from '../customers/customers.service';
 import { SuppliersService } from '../suppliers/suppliers.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const OPENING_BALANCE_EQUITY_CODE = '3100';
@@ -51,6 +52,7 @@ export class OpeningBalancesService {
     private accountingService: AccountingService,
     private customersService: CustomersService,
     private suppliersService: SuppliersService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async recordOpeningBalances(
@@ -156,7 +158,26 @@ export class OpeningBalancesService {
       }
 
       return entry;
-    }, TRANSACTION_OPTIONS);
+    }, TRANSACTION_OPTIONS).then(async (entry) => {
+      // Audit-trail expansion (Tier 2/3 #2): a one-time-per-call but
+      // high-impact posting (sets day-one balances across potentially many
+      // accounts/customers/suppliers at once) - worth a trail same as
+      // JOURNAL_CORRECTION.
+      await this.auditLogService.log({
+        tenantId,
+        userId: createdBy,
+        action: 'OPENING_BALANCE_RECORDED',
+        tableName: 'journal_entries',
+        recordId: entry.id,
+        newData: {
+          asOfDate: data.asOfDate ?? null,
+          accountLines: lines.length,
+          customerBalances: customerBalances.length,
+          supplierBalances: supplierBalances.length,
+        },
+      });
+      return entry;
+    });
   }
 
   async getOpeningBalanceHistory(tenantId: string) {

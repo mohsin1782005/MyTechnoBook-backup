@@ -61,6 +61,11 @@ export class StaffService {
     role: string,
     branchId: string | undefined,
     supabase: any,
+    // Audit-trail expansion (Tier 2/3 #2): the admin doing the inviting -
+    // parity with deactivateStaff/deleteStaff below, which already log.
+    // Creating a new privileged account is exactly as audit-worthy as
+    // removing one.
+    invitedBy: string,
   ) {
     if (!INVITABLE_ROLES.includes(role)) {
       throw new BadRequestException(`Role must be one of: ${INVITABLE_ROLES.join(', ')}`);
@@ -180,6 +185,15 @@ export class StaffService {
       }
     }
 
+    await this.auditLogService.log({
+      tenantId,
+      userId: invitedBy,
+      action: 'STAFF_INVITED',
+      tableName: 'users',
+      recordId: user.id,
+      newData: { name, role, branchId: branchId ?? null, usedGeneratedId: !usedRealEmail },
+    });
+
     // tempPassword is returned once, here, since Resend is sandbox-only right now and
     // won't actually deliver to a real staff inbox - the admin can share it manually.
     // On the generated-Staff-ID path, `email` here IS the Staff ID/login the admin
@@ -289,14 +303,29 @@ export class StaffService {
     return updated;
   }
 
-  async reactivateStaff(tenantId: string, id: string) {
+  async reactivateStaff(tenantId: string, id: string, requestingUserId: string) {
     await this.getUserOrThrow(tenantId, id);
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data: { isActive: true },
       include: { branch: true },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): parity with STAFF_DEACTIVATED -
+    // reversing a deactivation is just as worth a trail as the deactivation
+    // itself.
+    await this.auditLogService.log({
+      tenantId,
+      userId: requestingUserId,
+      action: 'STAFF_REACTIVATED',
+      tableName: 'users',
+      recordId: id,
+      oldData: { isActive: false },
+      newData: { isActive: true },
+    });
+
+    return updated;
   }
 
   private async getUserOrThrow(tenantId: string, id: string) {

@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { Queue } from 'bullmq';
 import { boundedRedisRetryStrategy } from '../common/redis-connection.constants';
 
@@ -22,6 +23,7 @@ export class ProductsService {
   constructor(
     private prisma: PrismaService,
     private inventoryService: InventoryService,
+    private auditLogService: AuditLogService,
   ) {
     this.csvQueue = new Queue('csv-import', {
       connection: {
@@ -218,11 +220,24 @@ export class ProductsService {
   // rest of this codebase uses for staff/customers/gift cards - nothing referencing the
   // product breaks, and it disappears from every isActive:true-filtered view (Catalog,
   // POS search) exactly as if it had been deleted.
-  async deleteProduct(tenantId: string, id: string) {
+  async deleteProduct(tenantId: string, id: string, deletedBy: string) {
     const product = await this.getProductById(tenantId, id);
 
+    // Audit-trail expansion (Tier 2/3 #2): one action either way (real
+    // delete or the isActive:false fallback), since both outcomes mean
+    // the same thing from the catalog's perspective - the product is gone
+    // from every normal view. The outcome itself is recorded in newData
+    // so it's still distinguishable on the audit log.
     try {
       await this.prisma.product.delete({ where: { id } });
+      await this.auditLogService.log({
+        tenantId,
+        userId: deletedBy,
+        action: 'PRODUCT_DELETED',
+        tableName: 'products',
+        recordId: id,
+        newData: { name: product.name, outcome: 'hard_deleted' },
+      });
       return { deleted: true, name: product.name };
     } catch (err) {
       if (
@@ -232,6 +247,14 @@ export class ProductsService {
         await this.prisma.product.update({
           where: { id },
           data: { isActive: false },
+        });
+        await this.auditLogService.log({
+          tenantId,
+          userId: deletedBy,
+          action: 'PRODUCT_DELETED',
+          tableName: 'products',
+          recordId: id,
+          newData: { name: product.name, outcome: 'deactivated' },
         });
         return { deleted: false, name: product.name };
       }
@@ -244,7 +267,7 @@ export class ProductsService {
   // hits the FK-violation case above - one product with order history would silently
   // block every other product in the selection from being deleted. Looping keeps each
   // product's outcome (deleted vs. fell back to deactivated) independent of the others.
-  async bulkDeleteProducts(tenantId: string, productIds: string[]) {
+  async bulkDeleteProducts(tenantId: string, productIds: string[], deletedBy: string) {
     if (!productIds?.length) {
       throw new BadRequestException('No products selected');
     }
@@ -254,7 +277,7 @@ export class ProductsService {
 
     for (const id of productIds) {
       try {
-        const result = await this.deleteProduct(tenantId, id);
+        const result = await this.deleteProduct(tenantId, id, deletedBy);
         if (result.deleted) deletedCount++;
         else deactivatedCount++;
       } catch (err) {

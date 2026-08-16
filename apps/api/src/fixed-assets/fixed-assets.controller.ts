@@ -87,6 +87,6 @@ export class FixedAssetsController {
       req.user.tenantId,
       body?.adminStepUp,
     );
-    return this.fixedAssetsService.disposeAsset(req.user.tenantId, id);
+    return this.fixedAssetsService.disposeAsset(req.user.tenantId, id, req.user.id);
   }
 }

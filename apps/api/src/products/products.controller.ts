@@ -104,13 +104,14 @@ export class ProductsController {
     return this.productsService.bulkDeleteProducts(
       req.user.tenantId,
       body.productIds,
+      req.user.id,
     );
   }
 
   @Delete(':id')
   @Roles('ADMIN', 'MANAGER')
   async deleteProduct(@Request() req: any, @Param('id') id: string) {
-    return this.productsService.deleteProduct(req.user.tenantId, id);
+    return this.productsService.deleteProduct(req.user.tenantId, id, req.user.id);
   }
 
   // Section 6.2: only this action, not the rest of the product catalog -

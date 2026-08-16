@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { CustomersService } from '../customers/customers.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
@@ -24,6 +25,7 @@ export class ReturnsService {
     private prisma: PrismaService,
     private accountingService: AccountingService,
     private customersService: CustomersService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createReturn(
@@ -288,7 +290,25 @@ export class ReturnsService {
         where: { id: returnRecord.id },
         data: { status: 'COMPLETED' },
       });
-    }, TRANSACTION_OPTIONS);
+    }, TRANSACTION_OPTIONS).then(async (completed) => {
+      // Audit-trail expansion (Tier 2/3 #2): logged after commit, same
+      // pattern as ORDER_VOIDED - a best-effort side record, not part of
+      // the atomic completion itself. Direct parity with that action: this
+      // also reverses part of a sale's money/stock/journal effect, and
+      // Section 5.2 deliberately removed this specific action's Manager
+      // step-up requirement earlier this session, making an audit trail
+      // here a meaningful compensating control.
+      await this.auditLogService.log({
+        tenantId,
+        userId: processedBy,
+        action: 'RETURN_COMPLETED',
+        tableName: 'returns',
+        recordId: returnRecord.id,
+        oldData: { status: 'APPROVED' },
+        newData: { status: 'COMPLETED', orderId: returnRecord.orderId },
+      });
+      return completed;
+    });
   }
 
   private async getReturnOrThrow(tenantId: string, id: string) {

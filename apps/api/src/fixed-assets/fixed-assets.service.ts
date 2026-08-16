@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 @Injectable()
@@ -8,6 +9,7 @@ export class FixedAssetsService {
   constructor(
     private prisma: PrismaService,
     private accountingService: AccountingService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createAsset(
@@ -100,17 +102,31 @@ export class FixedAssetsService {
     }, TRANSACTION_OPTIONS);
   }
 
-  async disposeAsset(tenantId: string, id: string) {
+  async disposeAsset(tenantId: string, id: string, disposedBy: string) {
     const asset = await this.getAssetOrThrow(tenantId, id);
 
     if (!asset.isActive) {
       throw new BadRequestException('Asset is already disposed');
     }
 
-    return this.prisma.fixedAsset.update({
+    const updated = await this.prisma.fixedAsset.update({
       where: { id },
       data: { isActive: false },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): removes an asset from the books
+    // - worth a trail same as the other destructive/reversal actions.
+    await this.auditLogService.log({
+      tenantId,
+      userId: disposedBy,
+      action: 'FIXED_ASSET_DISPOSED',
+      tableName: 'fixed_assets',
+      recordId: id,
+      oldData: { isActive: true },
+      newData: { isActive: false, name: asset.name },
+    });
+
+    return updated;
   }
 
   private async getAssetOrThrow(tenantId: string, id: string) {

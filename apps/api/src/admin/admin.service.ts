@@ -178,7 +178,7 @@ export class AdminService {
     return updated;
   }
 
-  async updateTenantCurrency(tenantId: string, currency: string) {
+  async updateTenantCurrency(tenantId: string, currency: string, updatedBy: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
     });
@@ -194,10 +194,25 @@ export class AdminService {
       );
     }
 
-    return this.prisma.tenant.update({
+    const updated = await this.prisma.tenant.update({
       where: { id: tenantId },
       data: { currency: code },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): changes every money display
+    // tenant-wide - worth a trail same as the other tenant-config changes
+    // below.
+    await this.auditLogService.log({
+      tenantId,
+      userId: updatedBy,
+      action: 'TENANT_CURRENCY_CHANGED',
+      tableName: 'tenants',
+      recordId: tenantId,
+      oldData: { currency: tenant.currency },
+      newData: { currency: code },
+    });
+
+    return updated;
   }
 
   // Section 6.1/6.4: the trial-gate popup's (and now the Owner Dashboard
@@ -337,6 +352,7 @@ export class AdminService {
     tenantId: string,
     earnRate: number,
     redeemRate: number,
+    updatedBy: string,
   ) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -347,10 +363,24 @@ export class AdminService {
       throw new BadRequestException('Both rates must be greater than zero');
     }
 
-    return this.prisma.tenant.update({
+    const updated = await this.prisma.tenant.update({
       where: { id: tenantId },
       data: { loyaltyEarnRate: earnRate, loyaltyRedeemRate: redeemRate },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): a financial policy change - what
+    // every future sale earns/redeems tenant-wide.
+    await this.auditLogService.log({
+      tenantId,
+      userId: updatedBy,
+      action: 'TENANT_LOYALTY_RATES_CHANGED',
+      tableName: 'tenants',
+      recordId: tenantId,
+      oldData: { earnRate: tenant.loyaltyEarnRate, redeemRate: tenant.loyaltyRedeemRate },
+      newData: { earnRate, redeemRate },
+    });
+
+    return updated;
   }
 
   private static readonly TOGGLEABLE_FEATURES = [
@@ -363,6 +393,7 @@ export class AdminService {
   async updateFeatures(
     tenantId: string,
     enabledFeatures: Record<string, boolean>,
+    updatedBy: string,
   ) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
@@ -380,10 +411,25 @@ export class AdminService {
       }
     }
 
-    return this.prisma.tenant.update({
+    const updated = await this.prisma.tenant.update({
       where: { id: tenantId },
       data: { enabledFeatures: next },
     });
+
+    // Audit-trail expansion (Tier 2/3 #2): turns whole modules on/off
+    // tenant-wide (loyalty, gift cards, cheques, promotions) - worth a
+    // trail of who flipped what and when.
+    await this.auditLogService.log({
+      tenantId,
+      userId: updatedBy,
+      action: 'TENANT_FEATURES_CHANGED',
+      tableName: 'tenants',
+      recordId: tenantId,
+      oldData: current,
+      newData: next,
+    });
+
+    return updated;
   }
 
   async createBranch(tenantId: string, name: string, location?: string) {

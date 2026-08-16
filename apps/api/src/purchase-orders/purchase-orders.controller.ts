@@ -103,6 +103,7 @@ export class PurchaseOrdersController {
     return this.purchaseOrdersService.cancelPurchaseOrder(
       req.user.tenantId,
       id,
+      req.user.id,
     );
   }
 }
