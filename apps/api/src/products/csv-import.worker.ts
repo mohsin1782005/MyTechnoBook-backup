@@ -51,12 +51,26 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
       const { filePath, tenantId, branchId, createdBy } = job.data;
 
       let processedCount = 0;
+      // Bug fix (found in manual browser testing of the Tier 4 multi-branch
+      // fix): a duplicate-SKU row that successfully seeded an *existing*
+      // product's branch stock (the P2002 catch below) used to be counted
+      // into this same processedCount as if it were a brand-new product row
+      // - the raw total was correct, but a run that's 100% duplicate-SKU
+      // stock-seeding (the normal case when re-running to seed a second
+      // branch) looked identical on the summary screen to "0 new products,
+      // nothing happened", even though real stock changes landed. Tracked
+      // separately now so the UI can say what actually happened instead of
+      // folding two different outcomes into one number.
+      let stockUpdatedCount = 0;
       let errorCount = 0;
       const batchSize = 300;
       let batch: any[] = [];
 
-      return new Promise<{ processedCount: number; errorCount: number }>(
-        (resolve, reject) => {
+      return new Promise<{
+        processedCount: number;
+        stockUpdatedCount: number;
+        errorCount: number;
+      }>((resolve, reject) => {
           const stream = fs.createReadStream(filePath).pipe(csv());
 
           // No branchId chosen for this import - identical to the original bulk path,
@@ -195,7 +209,7 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
                     if (existingProduct) {
                       try {
                         await seedBranchStock(existingProduct.id);
-                        processedCount += 1;
+                        stockUpdatedCount += 1;
                       } catch {
                         errorCount += 1;
                       }
@@ -221,7 +235,10 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
             } else {
               await processBatchWithoutStock(currentBatch);
             }
-            await job.updateProgress(processedCount);
+            // Both counts, not just processedCount - a batch that's 100%
+            // duplicate-SKU stock seeding would otherwise report 0 progress
+            // the entire way through even while genuinely working.
+            await job.updateProgress(processedCount + stockUpdatedCount);
           };
 
           stream.on('data', (row) => {
@@ -237,7 +254,7 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
             if (fs.existsSync(filePath)) {
               fs.unlinkSync(filePath);
             }
-            resolve({ processedCount, errorCount });
+            resolve({ processedCount, stockUpdatedCount, errorCount });
           });
 
           stream.on('error', reject);

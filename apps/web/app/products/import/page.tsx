@@ -25,6 +25,18 @@ import TrialUpgradeGate from "@/components/TrialUpgradeGate";
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 const POLL_INTERVAL_MS = 1000;
 const SLOW_IMPORT_WARNING_MS = 30000;
+// Bug fix (found in manual testing): BullMQ/Redis can report a job's state
+// as "completed" one poll before its returnvalue is actually readable back
+// from Redis (separate writes on completion, not atomic - the same
+// Upstash-latency quirk CLAUDE.md already documents). This used to be taken
+// at face value the instant status flipped to "completed" - result would be
+// undefined, and the summary screen fell back to defaults of 0 for every
+// count, showing "Imported: 0, Failed rows: 0" even when the import (very
+// much including a duplicate-SKU stock-seeding run, which finishes fast
+// enough to make this race more likely to be hit) had genuinely succeeded.
+// This many extra polls gives Redis time to catch up before giving up and
+// showing "counts unconfirmed" instead of a fabricated zero.
+const MAX_COMPLETED_WITHOUT_RESULT_POLLS = 15;
 
 type Phase = "idle" | "uploading" | "processing" | "completed" | "failed";
 
@@ -46,12 +58,23 @@ export default function CsvBulkImportPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [processedCount, setProcessedCount] = useState(0);
   const [result, setResult] = useState<ImportStatus["result"]>(undefined);
+  // True only if every extra poll (see MAX_COMPLETED_WITHOUT_RESULT_POLLS)
+  // still came back without a result - distinguishes "we genuinely don't
+  // know the counts" from "there were zero of something", per this
+  // project's own "never let an error render as a legitimate-looking empty
+  // state" rule.
+  const [resultUnconfirmed, setResultUnconfirmed] = useState(false);
   const [failedReason, setFailedReason] = useState<string | null>(null);
   const [isSlow, setIsSlow] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const slowTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completedWithoutResultAttemptsRef = useRef(0);
+  // Snapshot of whether this specific run seeded stock - branchId itself is
+  // reset to nothing meaningful mid-run, but the completed-summary render
+  // needs to know whether "stock updated" is a relevant category to show.
+  const usedBranchIdRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -108,6 +131,21 @@ export default function CsvBulkImportPage() {
         const status = await apiFetch<ImportStatus>(`/products/import-status/${jobId}`);
 
         if (status.status === "completed") {
+          if (status.result === undefined) {
+            // See MAX_COMPLETED_WITHOUT_RESULT_POLLS's comment - the job is
+            // done, but Redis hasn't made its return value readable yet.
+            // Keep polling a bit longer instead of finalizing on a
+            // fabricated zero.
+            completedWithoutResultAttemptsRef.current += 1;
+            if (completedWithoutResultAttemptsRef.current < MAX_COMPLETED_WITHOUT_RESULT_POLLS) {
+              pollStatus(jobId);
+              return;
+            }
+            setResult(undefined);
+            setResultUnconfirmed(true);
+            setPhase("completed");
+            return;
+          }
           // Functional update, not the closed-over `processedCount`: this function
           // recurses via setTimeout using the closure from when polling started, so a
           // plain reference here would be stale rather than reflecting the latest poll.
@@ -170,6 +208,9 @@ export default function CsvBulkImportPage() {
 
       setPhase("processing");
       setProcessedCount(0);
+      setResultUnconfirmed(false);
+      completedWithoutResultAttemptsRef.current = 0;
+      usedBranchIdRef.current = !!branchId;
       slowTimeoutRef.current = setTimeout(() => setIsSlow(true), SLOW_IMPORT_WARNING_MS);
       pollStatus(data.jobId);
     } catch (e) {
@@ -188,6 +229,8 @@ export default function CsvBulkImportPage() {
     setPhase("idle");
     setProcessedCount(0);
     setResult(undefined);
+    setResultUnconfirmed(false);
+    completedWithoutResultAttemptsRef.current = 0;
     setFailedReason(null);
     setIsSlow(false);
   }
@@ -394,39 +437,78 @@ export default function CsvBulkImportPage() {
             <p className="mt-1 text-sm text-muted-text">{file?.name}</p>
           </div>
 
-          <div className="grid w-full grid-cols-2 gap-4">
-            <div className="rounded-lg bg-success-bg px-4 py-3">
-              <p className="text-2xl font-bold text-success">
-                {(result?.processedCount ?? processedCount).toLocaleString()}
-              </p>
-              <p className="text-sm text-success">Imported</p>
-            </div>
-            <div
-              className={`rounded-lg px-4 py-3 ${
-                (result?.errorCount ?? 0) > 0 ? "bg-error-bg" : "bg-light-grey"
-              }`}
-            >
-              <p
-                className={`text-2xl font-bold ${
-                  (result?.errorCount ?? 0) > 0 ? "text-error" : "text-dark-text"
-                }`}
-              >
-                {(result?.errorCount ?? 0).toLocaleString()}
-              </p>
-              <p className={(result?.errorCount ?? 0) > 0 ? "text-error" : "text-muted-text"}>
-                Failed rows
-              </p>
-            </div>
-          </div>
-
-          {(result?.errorCount ?? 0) > 0 && (
+          {resultUnconfirmed ? (
             <p className="banner-warning text-left">
               <Info className="h-4 w-4 shrink-0" />
-              Some rows could not be imported - typically a missing name, a duplicate SKU, or
-              (if a branch was picked to seed opening stock) a quantity that isn&apos;t a
-              whole number. Fix them in the source file and re-import just those rows;
-              existing products are never overwritten.
+              The import finished, but a temporary hiccup checking on its final status means
+              the exact counts couldn&apos;t be confirmed here - this doesn&apos;t mean nothing
+              happened. Check Product Catalog{usedBranchIdRef.current ? " or Inventory by Branch" : ""}{" "}
+              to see what landed, or view this job&apos;s status again in a moment.
             </p>
+          ) : (
+            <>
+              <div
+                className={`grid w-full gap-4 ${
+                  usedBranchIdRef.current && (result?.stockUpdatedCount ?? 0) > 0
+                    ? "grid-cols-3"
+                    : "grid-cols-2"
+                }`}
+              >
+                <div className="rounded-lg bg-success-bg px-4 py-3">
+                  <p className="text-2xl font-bold text-success">
+                    {(result?.processedCount ?? processedCount).toLocaleString()}
+                  </p>
+                  <p className="text-sm text-success">
+                    {usedBranchIdRef.current ? "New products" : "Imported"}
+                  </p>
+                </div>
+                {usedBranchIdRef.current && (result?.stockUpdatedCount ?? 0) > 0 && (
+                  <div className="rounded-lg bg-light-grey px-4 py-3">
+                    <p className="text-2xl font-bold text-navy">
+                      {(result?.stockUpdatedCount ?? 0).toLocaleString()}
+                    </p>
+                    <p className="text-sm text-muted-text">
+                      Stock updated (existing products)
+                    </p>
+                  </div>
+                )}
+                <div
+                  className={`rounded-lg px-4 py-3 ${
+                    (result?.errorCount ?? 0) > 0 ? "bg-error-bg" : "bg-light-grey"
+                  }`}
+                >
+                  <p
+                    className={`text-2xl font-bold ${
+                      (result?.errorCount ?? 0) > 0 ? "text-error" : "text-dark-text"
+                    }`}
+                  >
+                    {(result?.errorCount ?? 0).toLocaleString()}
+                  </p>
+                  <p className={(result?.errorCount ?? 0) > 0 ? "text-error" : "text-muted-text"}>
+                    Failed rows
+                  </p>
+                </div>
+              </div>
+
+              {usedBranchIdRef.current && (result?.stockUpdatedCount ?? 0) > 0 && (result?.processedCount ?? 0) === 0 && (
+                <p className="banner-success text-left">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  No new products this run - every SKU already existed. That&apos;s expected
+                  when re-running a file to seed a different branch&apos;s stock, and this
+                  branch&apos;s stock was updated for all {result?.stockUpdatedCount} of them.
+                </p>
+              )}
+
+              {(result?.errorCount ?? 0) > 0 && (
+                <p className="banner-warning text-left">
+                  <Info className="h-4 w-4 shrink-0" />
+                  Some rows could not be imported - typically a missing name, a duplicate SKU, or
+                  (if a branch was picked to seed opening stock) a quantity that isn&apos;t a
+                  whole number. Fix them in the source file and re-import just those rows;
+                  existing products are never overwritten.
+                </p>
+              )}
+            </>
           )}
 
           <div className="flex gap-2">

@@ -79,6 +79,12 @@ export type ImportJobStatus =
 
 export interface ImportJobResult {
   processedCount: number;
+  // Tier 4 #1 follow-up: a duplicate-SKU row that only seeded an *existing*
+  // product's branch stock (re-running against a second branch) used to be
+  // folded into processedCount as if it were a new product - tracked
+  // separately now so a run that's 100% stock-seeding doesn't look
+  // identical to "nothing happened" on the summary screen.
+  stockUpdatedCount: number;
   errorCount: number;
 }
 
