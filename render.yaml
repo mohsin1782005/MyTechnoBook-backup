@@ -1,0 +1,54 @@
+# Infrastructure-as-code documentation for the API's Render deployment.
+#
+# IMPORTANT: adding/editing this file does NOT automatically apply itself to
+# the existing "POS_System" service. Render only reads and applies a
+# render.yaml when a service is explicitly created or linked as a Blueprint
+# via the dashboard ("New -> Blueprint") - that flow shows a review/diff
+# step and requires deliberate action first. This service was created
+# manually through the dashboard, not as a Blueprint, so it currently
+# ignores this file entirely; it exists here purely as version-controlled
+# documentation of the real configuration, confirmed against the dashboard
+# on 2026-08-17 (not assumed/templated).
+#
+# If this is ever deliberately adopted as a real Blueprint later, note that
+# env vars marked `sync: false` below are never overwritten by Render on
+# a Blueprint sync - their values stay exactly whatever is set in the
+# dashboard.
+services:
+  - type: web
+    name: POS_System
+    runtime: node
+    rootDir: apps/api
+    region: ohio
+    plan: free
+    buildCommand: npm ci --include=dev && npx --no-install prisma generate && npm run build && ls -la dist/main.js
+    startCommand: npm run start:prod
+    # No healthCheckPath is set here because none is configured on the real
+    # service, and one shouldn't be added speculatively: this API has no
+    # unauthenticated route (JwtAuthGuard is applied globally in main.ts,
+    # and there is no AppController) - a path like "/" currently 404s, so
+    # pointing a health check at it would make Render treat a healthy
+    # deploy as failing.
+    envVars:
+      - key: NODE_ENV
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
