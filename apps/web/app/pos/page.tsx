@@ -1012,7 +1012,18 @@ export default function PosCheckoutPage() {
               </div>
 
               {cart.length === 0 ? (
-                <div className="px-4 py-8 text-center text-base text-muted-text">
+                // Bug fix (production, confirmed via screenshot): this used to have no
+                // flex-1/min-h-0, so it sat at its own natural content height regardless of
+                // how much room was actually available - unlike the populated-cart branch
+                // below, which already correctly shrinks/scrolls via flex-1 + min-h-0. The
+                // outer card is a fixed-height flex column with overflow-hidden (the whole
+                // POS page is h-screen + overflow-hidden), so when this message's natural
+                // height didn't leave enough room for the always-rendered Subtotal/Tax/Total
+                // footer below it, the footer got clipped rather than pushed into a scroll
+                // area. Matching the populated branch's sizing behavior here means this
+                // middle section now shrinks to fit whatever space remains, exactly like the
+                // real list already does - the footer can never be squeezed out again.
+                <div className="flex min-h-0 flex-1 items-center justify-center px-4 py-8 text-center text-base text-muted-text">
                   Cart is empty. Search and tap a product to add it.
                 </div>
               ) : (
