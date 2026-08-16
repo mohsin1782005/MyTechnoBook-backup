@@ -23,6 +23,42 @@ import SupplierSelect from "@/components/SupplierSelect";
 // the plug account itself, never entered directly.
 const EXCLUDED_CODES = new Set(["1020", "2000", "3100"]);
 
+// Tier 4 #4: the account code the seeded Chart of Accounts uses for
+// Inventory - same hardcoded-account-code convention already used
+// throughout the backend (e.g. suppliers.service.ts's '1030' in
+// writePurchase). This is the one line here that has real underlying data
+// to check itself against (imported products + their branch stock).
+const INVENTORY_ACCOUNT_CODE = "1030";
+
+interface ComputedInventory {
+  computedValue: number;
+  productCount: number;
+  totalQuantity: number;
+}
+
+// Advisory only, not a hard rule - a business's real inventory value can
+// legitimately differ from what CSV-imported cost data implies (a product
+// never priced from a PO receipt still sits at $0 cost, See CLAUDE.md's own
+// "products imported via CSV never get costPrice set" note) - this just
+// flags a difference worth double-checking, it never blocks submission.
+function inventoryMismatchWarning(entered: number, computed: ComputedInventory | null): string | null {
+  if (!computed || !entered) return null;
+  if (computed.computedValue === 0) {
+    return `The system has no cost data to check this against - imported products currently show $0 cost price (CSV import doesn't set one unless a cost column was included), or no stock has been recorded at any branch yet. Double-check this figure carefully; it can't be verified automatically.`;
+  }
+  const relativeDiff = Math.abs(entered - computed.computedValue) / computed.computedValue;
+  if (relativeDiff > 0.1) {
+    return `This differs from the system's computed value of ${formatCurrency(
+      computed.computedValue,
+    )} by more than 10% (computed from ${computed.productCount} product${
+      computed.productCount === 1 ? "" : "s"
+    } with stock across all branches, ${computed.totalQuantity} unit${
+      computed.totalQuantity === 1 ? "" : "s"
+    } total) - double check this is correct before posting.`;
+  }
+  return null;
+}
+
 function todayInput() {
   const d = new Date();
   const offset = d.getTimezoneOffset();
@@ -67,6 +103,11 @@ export default function OpeningBalancesTab({ accounts }: { accounts: ChartOfAcco
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  // Tier 4 #4: fetched once, alongside history - cheap (one aggregate
+  // query), and the Inventory line's row can reference it immediately
+  // rather than firing a fresh request every time that account is picked.
+  const [computedInventory, setComputedInventory] = useState<ComputedInventory | null>(null);
+
   const loadHistory = useCallback(async () => {
     try {
       setHistory(await apiFetch<JournalEntryWithLines[]>("/opening-balances"));
@@ -81,6 +122,13 @@ export default function OpeningBalancesTab({ accounts }: { accounts: ChartOfAcco
   useEffect(() => {
     (async () => {
       await loadHistory();
+      try {
+        setComputedInventory(
+          await apiFetch<ComputedInventory>("/opening-balances/computed-inventory-value"),
+        );
+      } catch {
+        // Non-fatal: the Inventory line just won't show a computed comparison.
+      }
     })();
   }, [loadHistory]);
 
@@ -168,49 +216,72 @@ export default function OpeningBalancesTab({ accounts }: { accounts: ChartOfAcco
           {accountLines.length === 0 && (
             <p className="text-sm text-muted-text">e.g. Cash, Bank, Inventory - whatever this account&apos;s balance was as of the date above.</p>
           )}
-          {accountLines.map((line) => (
-            <div key={line.key} className="flex items-end gap-2">
-              <label className="flex flex-1 flex-col gap-1">
-                <span className="text-xs text-muted-text">Account</span>
-                <select
-                  value={line.accountCode}
-                  onChange={(e) =>
-                    setAccountLines((prev) =>
-                      prev.map((l) => (l.key === line.key ? { ...l, accountCode: e.target.value } : l)),
-                    )
-                  }
-                  className="input"
-                >
-                  <option value="">Select an account...</option>
-                  {selectableAccounts.map((a) => (
-                    <option key={a.code} value={a.code}>
-                      {a.code} · {a.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex w-40 flex-col gap-1">
-                <span className="text-xs text-muted-text">Balance</span>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={line.amount}
-                  onChange={(e) =>
-                    setAccountLines((prev) => prev.map((l) => (l.key === line.key ? { ...l, amount: e.target.value } : l)))
-                  }
-                  className="input"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => setAccountLines((prev) => prev.filter((l) => l.key !== line.key))}
-                className="flex h-9 w-9 items-center justify-center rounded-md text-error transition-colors duration-150 hover:bg-error-bg"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
+          {accountLines.map((line) => {
+            const isInventoryLine = line.accountCode === INVENTORY_ACCOUNT_CODE;
+            const enteredAmount = Number(line.amount) || 0;
+            const mismatchWarning = isInventoryLine
+              ? inventoryMismatchWarning(enteredAmount, computedInventory)
+              : null;
+            return (
+              <div key={line.key} className="flex flex-col gap-1.5">
+                <div className="flex items-end gap-2">
+                  <label className="flex flex-1 flex-col gap-1">
+                    <span className="text-xs text-muted-text">Account</span>
+                    <select
+                      value={line.accountCode}
+                      onChange={(e) =>
+                        setAccountLines((prev) =>
+                          prev.map((l) => (l.key === line.key ? { ...l, accountCode: e.target.value } : l)),
+                        )
+                      }
+                      className="input"
+                    >
+                      <option value="">Select an account...</option>
+                      {selectableAccounts.map((a) => (
+                        <option key={a.code} value={a.code}>
+                          {a.code} · {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex w-40 flex-col gap-1">
+                    <span className="text-xs text-muted-text">Balance</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={line.amount}
+                      onChange={(e) =>
+                        setAccountLines((prev) => prev.map((l) => (l.key === line.key ? { ...l, amount: e.target.value } : l)))
+                      }
+                      className="input"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAccountLines((prev) => prev.filter((l) => l.key !== line.key))}
+                    className="flex h-9 w-9 items-center justify-center rounded-md text-error transition-colors duration-150 hover:bg-error-bg"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+                {isInventoryLine && computedInventory && (
+                  <p className="pl-1 text-xs text-muted-text">
+                    System-computed value from imported stock:{" "}
+                    <strong className="text-dark-text">{formatCurrency(computedInventory.computedValue)}</strong>{" "}
+                    ({computedInventory.productCount} product{computedInventory.productCount === 1 ? "" : "s"},{" "}
+                    {computedInventory.totalQuantity} unit{computedInventory.totalQuantity === 1 ? "" : "s"} across all branches)
+                  </p>
+                )}
+                {mismatchWarning && (
+                  <p className="banner-warning">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    {mismatchWarning}
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Customer opening balances -> Accounts Receivable */}

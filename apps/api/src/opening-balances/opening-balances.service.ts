@@ -193,4 +193,39 @@ export class OpeningBalancesService {
   async getOpeningBalanceHistory(tenantId: string) {
     return this.accountingService.getJournalEntries(tenantId, 'OPENING_BALANCE');
   }
+
+  // Tier 4 #4: the gap this closes - the Inventory(1030) line above is a
+  // manually-typed lump sum with nothing checking it against the actual
+  // imported product/stock data, and since CSV-imported products default to
+  // costPrice 0 (see csv-import.worker.ts) there was previously no reliable
+  // number to check it against even if something tried. Sums
+  // quantity * costPrice across every branch for the tenant in one raw
+  // query - Prisma's aggregate/groupBy can't multiply two columns together,
+  // only sum a single field, so a raw query is the only way to compute this
+  // in the database rather than pulling every BranchInventory row into Node
+  // to multiply there (a real cost with ~9,924 products x branches). Tenant-
+  // wide, not per-branch, matching how the Inventory line itself is entered
+  // (Chart of Accounts stays tenant-wide by design - see JournalEntry's own
+  // schema comment). This is advisory only - nothing here blocks or alters
+  // what CommonBalancesService.recordOpeningBalances actually posts.
+  async getComputedInventoryValue(tenantId: string) {
+    const rows = await this.prisma.$queryRaw<
+      Array<{ computedValue: string; productCount: bigint; totalQuantity: bigint }>
+    >`
+      SELECT
+        COALESCE(SUM(bi.quantity * p."costPrice"), 0) AS "computedValue",
+        COUNT(DISTINCT p.id) AS "productCount",
+        COALESCE(SUM(bi.quantity), 0) AS "totalQuantity"
+      FROM branch_inventory bi
+      JOIN products p ON p.id = bi."productId"
+      WHERE bi."tenantId" = ${tenantId} AND bi.quantity > 0
+    `;
+
+    const row = rows[0];
+    return {
+      computedValue: row ? Number(row.computedValue) : 0,
+      productCount: row ? Number(row.productCount) : 0,
+      totalQuantity: row ? Number(row.totalQuantity) : 0,
+    };
+  }
 }

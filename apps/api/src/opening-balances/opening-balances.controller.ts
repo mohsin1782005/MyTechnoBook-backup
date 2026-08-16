@@ -33,4 +33,10 @@ export class OpeningBalancesController {
   async getOpeningBalanceHistory(@Request() req: any) {
     return this.openingBalancesService.getOpeningBalanceHistory(req.user.tenantId);
   }
+
+  // Tier 4 #4: read-only, advisory - see the service method's own comment.
+  @Get('computed-inventory-value')
+  async getComputedInventoryValue(@Request() req: any) {
+    return this.openingBalancesService.getComputedInventoryValue(req.user.tenantId);
+  }
 }
