@@ -19,6 +19,17 @@ function parseRowPrice(row: Record<string, string>): number {
   return parseFloat(raw) || 0;
 }
 
+// Tier 4 #2: without this, every CSV-imported product silently got
+// costPrice's schema default of 0 - correct-looking catalog, wrong margin
+// on every sale until the product happened to go through a PO receive
+// (the only other thing that ever touches costPrice). Same
+// accept-both-header-styles trap-avoidance as parseRowPrice above, plus
+// costPrice/CostPrice since that's the actual Prisma field name.
+function parseRowCost(row: Record<string, string>): number {
+  const raw = row.cost ?? row.Cost ?? row.costPrice ?? row.CostPrice ?? '0';
+  return parseFloat(raw) || 0;
+}
+
 // Bug fix (production "max clients reached in session mode - pool_size: 15"
 // from Supabase): this worker previously did `new PrismaClient()` at module
 // scope, opening a second, independent connection pool alongside the
@@ -62,6 +73,7 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
                   sku: row.sku || row.SKU || null,
                   barcode: row.barcode || row.Barcode || null,
                   unitPrice: parseRowPrice(row),
+                  costPrice: parseRowCost(row),
                   category: row.category || row.Category || null,
                 })),
                 skipDuplicates: true,
@@ -143,6 +155,7 @@ export function createCsvImportWorker(redisUrl: string, prisma: PrismaClient) {
                     sku: row.sku || row.SKU || null,
                     barcode: row.barcode || row.Barcode || null,
                     unitPrice: parseRowPrice(row),
+                    costPrice: parseRowCost(row),
                     category: row.category || row.Category || null,
                   },
                 });

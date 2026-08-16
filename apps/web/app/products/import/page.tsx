@@ -252,7 +252,8 @@ export default function CsvBulkImportPage() {
             <Info className="h-4 w-4 shrink-0" />
             <span>
               Expected columns: <strong>name</strong>, sku, barcode, price (or unitPrice),
-              category, quantity (optional). Existing SKUs are skipped, not overwritten.
+              cost (or costPrice, optional - defaults to 0 if omitted), category, quantity
+              (optional). Existing SKUs are never overwritten or duplicated.
             </span>
           </div>
 
