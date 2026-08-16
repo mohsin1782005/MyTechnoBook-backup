@@ -1,16 +1,23 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { Prisma } from '@prisma/client';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
+import { parseCsvBuffer } from '../common/csv-parse-buffer.util';
 
 type PrismaTx = Prisma.TransactionClient;
+
+// Tier 4 #3: same backstop/reasoning as customers.service.ts's identical constant.
+const SUPPLIERS_IMPORT_MAX_ROWS = 5000;
 
 @Injectable()
 export class SuppliersService {
   constructor(
     private prisma: PrismaService,
     private accountingService: AccountingService,
+    private auditLogService: AuditLogService,
   ) {}
 
   async createSupplier(
@@ -25,6 +32,69 @@ export class SuppliersService {
     return this.prisma.supplier.create({
       data: { tenantId, name, phone, email, address, contactPerson, paymentTerms },
     });
+  }
+
+  // Tier 4 #3: bulk onboarding equivalent of createSupplier above - same
+  // "no dedup" reasoning as customers.service.ts's importCustomersCsv (see
+  // its comment): Supplier has no unique constraint on name/phone/email
+  // either, so this is "Add Supplier, N times, from a file", not a smarter
+  // import that might silently drop a real one.
+  async importSuppliersCsv(tenantId: string, fileBuffer: Buffer, createdBy: string) {
+    const rows = await parseCsvBuffer(fileBuffer);
+    if (rows.length === 0) {
+      throw new BadRequestException('This CSV file has no data rows');
+    }
+    if (rows.length > SUPPLIERS_IMPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        `This file has ${rows.length} rows - supplier import supports up to ${SUPPLIERS_IMPORT_MAX_ROWS} rows per file. Split it into smaller files and import each separately.`,
+      );
+    }
+
+    let createdCount = 0;
+    const errors: { row: number; reason: string }[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowNumber = i + 2;
+
+      const name = (row.name || row.Name || row.NAME || '').trim();
+      if (!name) {
+        errors.push({ row: rowNumber, reason: 'Missing name' });
+        continue;
+      }
+
+      try {
+        await this.prisma.supplier.create({
+          data: {
+            tenantId,
+            name,
+            phone: (row.phone || row.Phone || '').trim() || undefined,
+            email: (row.email || row.Email || '').trim() || undefined,
+            address: (row.address || row.Address || '').trim() || undefined,
+            contactPerson:
+              (row.contactPerson || row.ContactPerson || row.contact_person || '').trim() ||
+              undefined,
+            paymentTerms:
+              (row.paymentTerms || row.PaymentTerms || row.payment_terms || '').trim() ||
+              undefined,
+          },
+        });
+        createdCount += 1;
+      } catch {
+        errors.push({ row: rowNumber, reason: 'Could not create this row' });
+      }
+    }
+
+    await this.auditLogService.log({
+      tenantId,
+      userId: createdBy,
+      action: 'SUPPLIERS_IMPORTED',
+      tableName: 'suppliers',
+      recordId: randomUUID(),
+      newData: { rows: rows.length, createdCount, errorCount: errors.length },
+    });
+
+    return { createdCount, errorCount: errors.length, errors };
   }
 
   async getSuppliers(tenantId: string) {

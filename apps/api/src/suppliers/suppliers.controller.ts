@@ -1,7 +1,23 @@
-import { Controller, Post, Get, Body, Param, Request } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Get,
+  Body,
+  Param,
+  Request,
+  BadRequestException,
+  UseInterceptors,
+  UploadedFile,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import { SuppliersService } from './suppliers.service';
 import { AuthService } from '../auth/auth.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { BlockedDuringTrial } from '../common/decorators/blocked-during-trial.decorator';
+
+// Tier 4 #3: same cap/reasoning as customers.controller.ts's identical constant.
+const CSV_IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 @Controller('suppliers')
 export class SuppliersController {
@@ -32,6 +48,31 @@ export class SuppliersController {
       body.address,
       body.contactPerson,
       body.paymentTerms,
+    );
+  }
+
+  // Tier 4 #3: same ADMIN/MANAGER + trial-block pattern as
+  // customers.controller.ts's import endpoint.
+  @Post('import')
+  @Roles('ADMIN', 'MANAGER')
+  @BlockedDuringTrial('Supplier Import')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: CSV_IMPORT_MAX_FILE_BYTES },
+    }),
+  )
+  async importCsv(@Request() req: any, @UploadedFile() file: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('No file uploaded');
+    }
+    if (!file.originalname.toLowerCase().endsWith('.csv')) {
+      throw new BadRequestException('Please upload a .csv file');
+    }
+    return this.suppliersService.importSuppliersCsv(
+      req.user.tenantId,
+      file.buffer,
+      req.user.id,
     );
   }
 

@@ -7,7 +7,12 @@ import {
   Param,
   Query,
   Request,
+  BadRequestException,
+  UseInterceptors,
+  UploadedFile,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
 import {
   IsIn,
   IsNumber,
@@ -19,6 +24,13 @@ import {
 import { CustomersService } from './customers.service';
 import { AuthService } from '../auth/auth.service';
 import { Roles } from '../common/decorators/roles.decorator';
+import { BlockedDuringTrial } from '../common/decorators/blocked-during-trial.decorator';
+
+// Tier 4 #3: 5MB is generous for a customer list (products' import has no
+// cap here since it streams to disk instead of memory - see
+// csv-parse-buffer.util.ts's comment for why this one is memory-backed and
+// therefore does need one).
+const CSV_IMPORT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 // MED-01: customer/ledger endpoints are ADMIN/MANAGER/CASHIER-reachable and
 // move real money figures, so they're one of the "highest-risk inputs"
@@ -141,6 +153,34 @@ export class CustomersController {
       body.idNumber,
       body.creditLimit,
       body.address,
+    );
+  }
+
+  // Tier 4 #3: matches the ADMIN/MANAGER bar on createCustomer above - a
+  // bulk import is just createCustomer run many times, so it gets the same
+  // access rule. Trial-blocked the same way products' CSV import is
+  // (Section 6.2's BlockedDuringTrial), since it's the same category of
+  // "full catalog/customer-base onboarding" capability.
+  @Post('import')
+  @Roles('ADMIN', 'MANAGER')
+  @BlockedDuringTrial('Customer Import')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: CSV_IMPORT_MAX_FILE_BYTES },
+    }),
+  )
+  async importCsv(@Request() req: any, @UploadedFile() file: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException('No file uploaded');
+    }
+    if (!file.originalname.toLowerCase().endsWith('.csv')) {
+      throw new BadRequestException('Please upload a .csv file');
+    }
+    return this.customersService.importCustomersCsv(
+      req.user.tenantId,
+      file.buffer,
+      req.user.id,
     );
   }
 

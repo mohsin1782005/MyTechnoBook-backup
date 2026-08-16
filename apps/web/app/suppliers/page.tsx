@@ -2,14 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Truck, PlusCircle, AlertCircle, Search, CheckCircle2, ShieldAlert, ArrowLeft } from "lucide-react";
+import {
+  Truck,
+  PlusCircle,
+  AlertCircle,
+  Search,
+  CheckCircle2,
+  ShieldAlert,
+  ArrowLeft,
+  UploadCloud,
+  Sparkles,
+} from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { dashboardPathForRole } from "@/lib/auth";
+import { isInTrial } from "@/lib/trial";
 import type { Supplier } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
+import CsvImportModal from "@/components/CsvImportModal";
+import UpgradeRequestModal from "@/components/UpgradeRequestModal";
 
 export default function SuppliersListPage() {
   const session = useRequireSession();
@@ -20,7 +33,13 @@ export default function SuppliersListPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Tier 4 #3: mirrors the backend's @BlockedDuringTrial('Supplier Import') -
+  // same soft-upsell-only-on-the-import-action stance as Customers' list page.
+  const trialBlocksImport = isInTrial();
 
   async function load() {
     try {
@@ -87,6 +106,17 @@ export default function SuppliersListPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => (trialBlocksImport ? setIsUpgradeOpen(true) : setIsImportOpen(true))}
+              className="btn-secondary"
+            >
+              {trialBlocksImport ? (
+                <Sparkles className="h-4 w-4" />
+              ) : (
+                <UploadCloud className="h-4 w-4" />
+              )}
+              Import CSV
+            </button>
             <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
               <PlusCircle className="h-4 w-4" />
               Add supplier
@@ -172,6 +202,28 @@ export default function SuppliersListPage() {
               setNotice(`${name} added.`);
               await load();
             }}
+          />
+        )}
+
+        {isImportOpen && (
+          <CsvImportModal
+            title="Import suppliers"
+            endpoint="/suppliers/import"
+            expectedColumnsNote="Expected columns: name (required), phone, email, address, contactPerson, paymentTerms (all optional). Every valid row creates a new supplier - same as adding them one at a time, just from a file."
+            onClose={() => setIsImportOpen(false)}
+            onImported={async () => {
+              setIsLoading(true);
+              await load();
+            }}
+          />
+        )}
+
+        {isUpgradeOpen && (
+          <UpgradeRequestModal
+            tenantId={session.user.tenantId!}
+            title="Unlock Supplier Import"
+            pitch="Bulk-import your existing supplier list from a CSV file instead of adding them one at a time. Unlock it with Full Access."
+            onClose={() => setIsUpgradeOpen(false)}
           />
         )}
       </div>

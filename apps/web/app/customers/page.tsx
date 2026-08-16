@@ -10,16 +10,21 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  UploadCloud,
+  Sparkles,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
+import { isInTrial } from "@/lib/trial";
 import type { StoredSession } from "@/lib/auth";
 import type { Customer, PaginatedCustomers } from "@/lib/types";
 import Spinner from "@/components/Spinner";
 import Modal from "@/components/Modal";
 import DashboardLayout from "@/components/DashboardLayout";
 import InlineEditableNumber from "@/components/InlineEditableNumber";
+import CsvImportModal from "@/components/CsvImportModal";
+import UpgradeRequestModal from "@/components/UpgradeRequestModal";
 
 export default function CustomersListPage() {
   const session = useRequireSession();
@@ -50,9 +55,16 @@ export function CustomersContent({ session }: { session: StoredSession }) {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isUpgradeOpen, setIsUpgradeOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const canCreate = session.user.role === "ADMIN" || session.user.role === "MANAGER";
+  // Tier 4 #3: mirrors the backend's @BlockedDuringTrial('Customer Import') -
+  // the rest of this screen (list, search, Add Customer) stays fully usable
+  // during a trial, only the bulk-import action is gated, same "soft upsell,
+  // not a silent block" stance as Product CSV Bulk Import's own page.
+  const trialBlocksImport = isInTrial();
 
   // Same out-of-order-response guard as Product Catalog/POS search.
   const requestIdRef = useRef(0);
@@ -135,6 +147,19 @@ export function CustomersContent({ session }: { session: StoredSession }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          {canCreate && (
+            <button
+              onClick={() => (trialBlocksImport ? setIsUpgradeOpen(true) : setIsImportOpen(true))}
+              className="btn-secondary"
+            >
+              {trialBlocksImport ? (
+                <Sparkles className="h-4 w-4" />
+              ) : (
+                <UploadCloud className="h-4 w-4" />
+              )}
+              Import CSV
+            </button>
+          )}
           {canCreate && (
             <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
               <PlusCircle className="h-4 w-4" />
@@ -273,6 +298,29 @@ export function CustomersContent({ session }: { session: StoredSession }) {
             setPage(1);
             await fetchCustomers(search, 1);
           }}
+        />
+      )}
+
+      {isImportOpen && (
+        <CsvImportModal
+          title="Import customers"
+          endpoint="/customers/import"
+          expectedColumnsNote="Expected columns: name (required), phone, idNumber, address, creditLimit (optional, defaults to 0). Every valid row creates a new customer - same as adding them one at a time, just from a file."
+          onClose={() => setIsImportOpen(false)}
+          onImported={async () => {
+            setIsLoading(true);
+            setPage(1);
+            await fetchCustomers(search, 1);
+          }}
+        />
+      )}
+
+      {isUpgradeOpen && (
+        <UpgradeRequestModal
+          tenantId={session.user.tenantId!}
+          title="Unlock Customer Import"
+          pitch="Bulk-import your existing customer list from a CSV file instead of adding them one at a time. Unlock it with Full Access."
+          onClose={() => setIsUpgradeOpen(false)}
         />
       )}
     </div>

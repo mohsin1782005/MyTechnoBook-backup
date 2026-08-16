@@ -1,9 +1,11 @@
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccountingService } from '../accounting/accounting.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { Prisma } from '@prisma/client';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
+import { parseCsvBuffer } from '../common/csv-parse-buffer.util';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -11,6 +13,10 @@ type PrismaTx = Prisma.TransactionClient;
 // DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE.
 const CUSTOMERS_DEFAULT_PAGE_SIZE = 50;
 const CUSTOMERS_MAX_PAGE_SIZE = 100;
+
+// Tier 4 #3: a safety backstop, not a real limit - see csv-parse-buffer.util.ts's
+// comment for why this is synchronous (no BullMQ job) in the first place.
+const CUSTOMERS_IMPORT_MAX_ROWS = 5000;
 
 @Injectable()
 export class CustomersService {
@@ -38,6 +44,91 @@ export class CustomersService {
         creditLimit: creditLimit ?? 0,
       },
     });
+  }
+
+  // Tier 4 #3: bulk onboarding equivalent of createCustomer above - same
+  // validation (name required, creditLimit >= 0), just run once per CSV row
+  // instead of once per form submission. Deliberately no dedup against
+  // existing customers or against other rows in the same file: Customer has
+  // no unique constraint on name/phone/idNumber (see schema.prisma), and two
+  // genuinely different customers legitimately sharing a name is a real
+  // scenario in retail - inventing a dedup heuristic here risks silently
+  // dropping a real customer that createCustomer's own one-at-a-time path
+  // would never have rejected. This is "Add Customer, N times, from a
+  // file", not a smarter import.
+  async importCustomersCsv(tenantId: string, fileBuffer: Buffer, createdBy: string) {
+    const rows = await parseCsvBuffer(fileBuffer);
+    if (rows.length === 0) {
+      throw new BadRequestException('This CSV file has no data rows');
+    }
+    if (rows.length > CUSTOMERS_IMPORT_MAX_ROWS) {
+      throw new BadRequestException(
+        `This file has ${rows.length} rows - customer import supports up to ${CUSTOMERS_IMPORT_MAX_ROWS} rows per file. Split it into smaller files and import each separately.`,
+      );
+    }
+
+    let createdCount = 0;
+    const errors: { row: number; reason: string }[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const rowNumber = i + 2; // header is row 1 in the source file
+
+      const name = (row.name || row.Name || row.NAME || '').trim();
+      if (!name) {
+        errors.push({ row: rowNumber, reason: 'Missing name' });
+        continue;
+      }
+
+      const creditLimitRaw =
+        row.creditLimit ?? row.CreditLimit ?? row.credit_limit ?? row.CREDITLIMIT;
+      let creditLimit = 0;
+      if (creditLimitRaw !== undefined && String(creditLimitRaw).trim() !== '') {
+        const parsed = Number(creditLimitRaw);
+        if (Number.isNaN(parsed) || parsed < 0) {
+          errors.push({ row: rowNumber, reason: 'creditLimit must be a non-negative number' });
+          continue;
+        }
+        creditLimit = parsed;
+      }
+
+      try {
+        await this.prisma.customer.create({
+          data: {
+            tenantId,
+            name,
+            phone: (row.phone || row.Phone || '').trim() || undefined,
+            idNumber: (row.idNumber || row.IdNumber || row.id_number || '').trim() || undefined,
+            address: (row.address || row.Address || '').trim() || undefined,
+            creditLimit,
+          },
+        });
+        createdCount += 1;
+      } catch {
+        errors.push({ row: rowNumber, reason: 'Could not create this row' });
+      }
+    }
+
+    // One batch-level audit entry, not one per row - matches the "coarse but
+    // high-impact action" logging OPENING_BALANCE_RECORDED already uses,
+    // since a single import call can create hundreds of records at once.
+    // No single record it's "about", so recordId is a fresh marker, not a
+    // real customer id - same pattern as opening-balances.service.ts's use
+    // of randomUUID() for its own batch-level journal entry.
+    await this.auditLogService.log({
+      tenantId,
+      userId: createdBy,
+      action: 'CUSTOMERS_IMPORTED',
+      tableName: 'customers',
+      recordId: randomUUID(),
+      newData: { rows: rows.length, createdCount, errorCount: errors.length },
+    });
+
+    // Full error list, not just a count - unlike the 9,924-row product
+    // catalog import, this file is realistically small enough that "why did
+    // row 47 fail" is a question worth answering inline rather than making
+    // the business re-derive it by diffing the file against what landed.
+    return { createdCount, errorCount: errors.length, errors };
   }
 
   // UI-HIGH-02: was a flat take:500 with client-side filtering on top - now
