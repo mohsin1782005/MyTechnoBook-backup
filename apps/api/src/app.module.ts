@@ -33,6 +33,7 @@ import { AuditLogModule } from './audit-log/audit-log.module';
 import { AiDashboardModule } from './ai-dashboard/ai-dashboard.module';
 import { TaxRatesModule } from './tax-rates/tax-rates.module';
 import { OpeningBalancesModule } from './opening-balances/opening-balances.module';
+import { CurrencyRatesModule } from './currency-rates/currency-rates.module';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import { OpeningBalancesModule } from './opening-balances/opening-balances.modul
     AuditLogModule,
     AiDashboardModule,
     TaxRatesModule,
+    CurrencyRatesModule,
     OpeningBalancesModule,
   ],
   providers: [

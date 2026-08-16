@@ -373,6 +373,11 @@ export function OrderHistoryContent({ session }: { session: StoredSession }) {
                       )}
                       <td className="px-4 py-3">
                         <span className="badge-neutral">{o.paymentMethod}</span>{" "}
+                        {o.tenderedCurrency && (
+                          <span className="badge-neutral" title={`Collected in ${o.tenderedCurrency}`}>
+                            {o.tenderedCurrency}
+                          </span>
+                        )}{" "}
                         {o.status === "VOIDED" && <span className="badge-error">Voided</span>}
                       </td>
                       <td className="px-4 py-3 text-muted-text">{itemCount}</td>

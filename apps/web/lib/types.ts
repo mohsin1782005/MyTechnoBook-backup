@@ -29,6 +29,20 @@ export interface TaxRate {
   createdAt: string;
 }
 
+// Multi-currency build (Tier 2/3 #4): a tenant-configured ALTERNATE
+// currency accepted as CASH at checkout, e.g. rateToBase="13500" meaning
+// 1 unit of the tenant's own base currency (Tenant.currency) = 13,500 of
+// this currency.
+export interface CurrencyRate {
+  id: string;
+  tenantId: string;
+  currencyCode: string;
+  rateToBase: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TaxReportRateRow {
   taxRateId: string;
   taxRateName: string;
@@ -552,6 +566,13 @@ export interface Order {
   // voided). Nullable in the type only for defensive schema fidelity -
   // every real row has one after the backfill migration.
   orderNumber: string | null;
+  // Multi-currency build (Tier 2/3 #4): all three null (the default) means
+  // paid in the tenant's own base currency - totalAmount above already IS
+  // that figure, nothing about it changes. Populated only when a cashier
+  // tendered CASH in a different, tenant-configured currency.
+  tenderedCurrency: string | null;
+  exchangeRateUsed: string | null;
+  tenderedAmountInCurrency: string | null;
   createdAt: string;
   voidedAt?: string | null;
   voidedBy?: string | null;

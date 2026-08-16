@@ -24,6 +24,7 @@ import {
   Percent,
   Receipt,
   Scale,
+  Coins,
 } from "lucide-react";
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -48,6 +49,7 @@ import GuidanceBanner from "@/components/GuidanceBanner";
 import TaxRatesTab from "@/components/TaxRatesTab";
 import TaxReportTab from "@/components/TaxReportTab";
 import OpeningBalancesTab from "@/components/OpeningBalancesTab";
+import CurrencyRatesTab from "@/components/CurrencyRatesTab";
 
 type Tab =
   | "assets"
@@ -57,7 +59,8 @@ type Tab =
   | "recurring"
   | "taxRates"
   | "taxReport"
-  | "openingBalances";
+  | "openingBalances"
+  | "currencyRates";
 
 export default function FinancialToolsPage() {
   const session = useRequireSession();
@@ -185,6 +188,13 @@ export default function FinancialToolsPage() {
           >
             Opening Balances
           </TabButton>
+          <TabButton
+            active={tab === "currencyRates"}
+            onClick={() => setTab("currencyRates")}
+            icon={<Coins className="h-4 w-4" />}
+          >
+            Currency Rates
+          </TabButton>
         </div>
 
         {!refLoaded ? (
@@ -199,6 +209,7 @@ export default function FinancialToolsPage() {
             {tab === "taxRates" && <TaxRatesTab />}
             {tab === "taxReport" && <TaxReportTab branches={branches} />}
             {tab === "openingBalances" && <OpeningBalancesTab accounts={accounts} />}
+            {tab === "currencyRates" && <CurrencyRatesTab />}
           </>
         )}
       </div>

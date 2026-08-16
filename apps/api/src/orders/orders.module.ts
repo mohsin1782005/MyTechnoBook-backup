@@ -7,6 +7,7 @@ import { LoyaltyModule } from '../loyalty/loyalty.module';
 import { GiftCardsModule } from '../gift-cards/gift-cards.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
+import { CurrencyRatesModule } from '../currency-rates/currency-rates.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
     GiftCardsModule,
     AuthModule,
     AuditLogModule,
+    CurrencyRatesModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

@@ -33,6 +33,9 @@ export class OrdersController {
       // manager/admin to approve it - their credentials, re-verified
       // server-side the same way Order Void's step-up is.
       managerStepUp?: { email: string; password: string };
+      // Multi-currency build (Tier 2/3 #4): omitted means paid in the
+      // tenant's own base currency, exactly as before.
+      tenderedCurrency?: string;
     },
   ) {
     return this.ordersService.createOrder(
@@ -48,6 +51,7 @@ export class OrdersController {
       body.awardLoyaltyPoints,
       req.user.role,
       body.managerStepUp,
+      body.tenderedCurrency,
     );
   }
 

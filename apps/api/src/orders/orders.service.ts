@@ -11,6 +11,7 @@ import { LoyaltyService } from '../loyalty/loyalty.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { AuthService } from '../auth/auth.service';
 import { AuditLogService } from '../audit-log/audit-log.service';
+import { CurrencyRatesService } from '../currency-rates/currency-rates.service';
 import { TRANSACTION_OPTIONS } from '../common/prisma-transaction.constants';
 
 const PAYMENT_METHOD_ACCOUNT_CODE: Record<string, string> = {
@@ -47,6 +48,7 @@ export class OrdersService {
     private giftCardsService: GiftCardsService,
     private authService: AuthService,
     private auditLogService: AuditLogService,
+    private currencyRatesService: CurrencyRatesService,
   ) {}
 
   async createOrder(
@@ -69,10 +71,24 @@ export class OrdersService {
     // this via HTTP without them) is unaffected.
     callerRole?: string,
     managerStepUp?: { email: string; password: string },
+    // Multi-currency build (Tier 2/3 #4): the ISO 4217 code of the
+    // alternate currency actually handed over, e.g. "ZWL" - undefined (the
+    // default, every existing caller) means paid in the tenant's own base
+    // currency, byte-identical to before this build. CASH-only: card/bank
+    // settle into whatever currency that account is denominated in
+    // (nothing this app can convert), and CREDIT isn't a physical tender
+    // at all - see the schema comment on Order.tenderedCurrency.
+    tenderedCurrency?: string,
   ) {
     if (paymentMethod === 'CREDIT' && !customerId) {
       throw new BadRequestException(
         'A customerId is required for credit sales',
+      );
+    }
+
+    if (tenderedCurrency && paymentMethod !== 'CASH') {
+      throw new BadRequestException(
+        'A tendered currency can only be set for CASH payments',
       );
     }
 
@@ -165,6 +181,22 @@ export class OrdersService {
     // the one deliberate exception - see calculateEarnedPoints below.
     const totalAmount = roundToCents(subtotalAmount + taxAmount);
 
+    // Multi-currency build (Tier 2/3 #4): resolved before the transaction
+    // opens, same as the tax rates above - a rate can't change mid-request,
+    // and this keeps the rate-lookup query outside the transaction's
+    // critical section (relevant after the concurrency work done for
+    // sequential numbering - every extra query inside the transaction is
+    // extra time the tenant-counter row's lock is held). Throws (not a
+    // silent fallback) if the currency isn't currently accepted - see
+    // CurrencyRatesService.getActiveRateOrThrow.
+    let tenderedAmountInCurrency: number | undefined;
+    let exchangeRateUsed: number | undefined;
+    if (tenderedCurrency) {
+      const rate = await this.currencyRatesService.getActiveRateOrThrow(tenantId, tenderedCurrency);
+      exchangeRateUsed = Number(rate.rateToBase);
+      tenderedAmountInCurrency = roundToCents(totalAmount * exchangeRateUsed);
+    }
+
     if (
       giftCardAmount !== undefined &&
       (giftCardAmount < 0 || giftCardAmount > totalAmount)
@@ -246,6 +278,9 @@ export class OrdersService {
           subtotal: subtotalAmount,
           taxAmount,
           totalAmount,
+          tenderedCurrency: tenderedCurrency?.toUpperCase(),
+          exchangeRateUsed,
+          tenderedAmountInCurrency,
           status: 'COMPLETED',
         },
       });

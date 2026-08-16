@@ -207,8 +207,45 @@ model Tenant {
   products   Product[]
   orders     Order[]
   customers   Customer[]
+  currencyRates TenantCurrencyRate[]
 
   @@map("tenants")
+}
+
+// Multi-currency build (Tier 2/3 #4): deliberately narrow scope - the
+// tenant's own Chart of Accounts/Journal Entries/reports stay
+// single-currency (Tenant.currency, the existing base/reporting
+// currency), exactly as before. This table only powers accepting CASH
+// tendered in a different currency at POS checkout (the real, common
+// Zimbabwean retail scenario the client's actual business operates
+// under - cash sales taken interchangeably in USD and local currency at
+// a daily rate) - see Order.tenderedCurrency below for how a sale
+// actually uses this. A full multi-currency ledger (FX gain/loss
+// accounts, revaluation, multi-currency Chart of Accounts) is a much
+// larger undertaking than what was asked for and isn't built here.
+model TenantCurrencyRate {
+  id           String   @id @default(uuid())
+  tenantId     String
+  /// ISO 4217 code of the ALTERNATE currency being accepted - never the
+  /// tenant's own base currency (Tenant.currency), which needs no rate
+  /// against itself.
+  currencyCode String
+  /// Units of currencyCode per 1 unit of the tenant's base currency, e.g.
+  /// if the base is USD and 1 USD = 13,500 ZWL, this is 13500. Admin-set
+  /// and admin-updated as real-world rates move - changing it only
+  /// affects future sales; Order.exchangeRateUsed snapshots the rate that
+  /// applied at sale time, so past receipts/journal-adjacent records
+  /// never silently reprice.
+  rateToBase   Decimal  @db.Decimal(18, 6)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, currencyCode])
+  @@index([tenantId])
+  @@map("tenant_currency_rates")
 }
 
 model User {
@@ -409,6 +446,20 @@ model Order {
   // order (oldest = 1) rather than left blank; nullability itself is just
   // defensive schema modelling, not an expected runtime state.
   orderNumber   String?
+  // Multi-currency build (Tier 2/3 #4): all three null (the default) means
+  // exactly what every order meant before this build existed - paid in the
+  // tenant's own base currency (Tenant.currency), totalAmount/subtotal/
+  // taxAmount already ARE that base-currency figure, nothing about them
+  // changes. Populated only when a cashier tenders CASH in a different,
+  // tenant-configured currency (see TenantCurrencyRate) - a snapshot of
+  // what was actually collected and at what rate, for the receipt and
+  // till reconciliation. The accounting entry this order posts is still
+  // Dr Cash(1000) for totalAmount in base currency, exactly as before -
+  // this is additive display/record-keeping only, not a second currency
+  // the books themselves operate in.
+  tenderedCurrency         String?
+  exchangeRateUsed         Decimal?  @db.Decimal(18, 6)
+  tenderedAmountInCurrency Decimal?  @db.Decimal(14, 2)
   createdAt     DateTime      @default(now())
   voidedAt      DateTime?
   voidedBy      String?

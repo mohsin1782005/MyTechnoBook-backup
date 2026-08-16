@@ -33,11 +33,12 @@ import {
 import { useRequireSession } from "@/lib/useSession";
 import { apiFetch, ApiError } from "@/lib/api";
 import { clearSession, dashboardPathForRole } from "@/lib/auth";
-import { formatCurrency } from "@/lib/currency";
+import { formatCurrency, getCurrentCurrency } from "@/lib/currency";
 import { isFeatureEnabled } from "@/lib/features";
 import { getParkedSales, parkSale, removeParkedSale, type ParkedSale } from "@/lib/parkedSales";
 import type {
   Branch,
+  CurrencyRate,
   Customer,
   GiftCard,
   LoyaltyAccount,
@@ -215,6 +216,14 @@ export default function PosCheckoutPage() {
   const [giftCardError, setGiftCardError] = useState<string | null>(null);
   const [isLookingUpGiftCard, setIsLookingUpGiftCard] = useState(false);
 
+  // Multi-currency build (Tier 2/3 #4): "" means the tenant's own base
+  // currency (existing behavior, untouched) - only offered for CASH,
+  // since card/bank settle in whatever currency that account already is
+  // and this app has no live payment gateway to convert through (see
+  // CRITICAL RULE 5).
+  const [currencyRates, setCurrencyRates] = useState<CurrencyRate[]>([]);
+  const [tenderedCurrency, setTenderedCurrency] = useState("");
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
@@ -238,12 +247,17 @@ export default function PosCheckoutPage() {
       setIsLoadingSetup(true);
       setSetupError(null);
       try {
-        const [branchData, rates] = await Promise.all([
+        const [branchData, rates, currencyRateData] = await Promise.all([
           apiFetch<Branch[]>("/branches"),
           apiFetch<LoyaltyRates>("/loyalty/rates"),
+          // Non-fatal: an empty list just means "no alt currencies offered
+          // today," same degrade-gracefully treatment as other optional
+          // POS reference data - never blocks checkout itself.
+          apiFetch<CurrencyRate[]>("/currency-rates?activeOnly=true").catch(() => []),
         ]);
         setBranches(branchData);
         setLoyaltyRates(rates);
+        setCurrencyRates(currencyRateData);
         // Prefer the cashier's assigned branch; fall back to the first branch for
         // unassigned staff (and for admins, who aren't pinned to anywhere).
         const preferred =
@@ -427,6 +441,7 @@ export default function PosCheckoutPage() {
     setCart([]);
     setPaymentMethod("CASH");
     setFallbackMethod("CASH");
+    setTenderedCurrency("");
     setGiftCardCodeInput("");
     setGiftCardLookup(null);
     setGiftCardAmount(0);
@@ -563,6 +578,7 @@ export default function PosCheckoutPage() {
           ...(loyaltyEnabled &&
             customerId && { awardLoyaltyPoints, ...(pointsToRedeem > 0 && { loyaltyPointsRedeemed: pointsToRedeem }) }),
           ...(stepUpCreds && { managerStepUp: stepUpCreds }),
+          ...(finalMethod === "CASH" && tenderedCurrency && { tenderedCurrency }),
         }),
       });
 
@@ -1146,7 +1162,11 @@ export default function PosCheckoutPage() {
                 <select
                   ref={paymentSelectRef}
                   value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as PaymentSelection)}
+                  onChange={(e) => {
+                    const next = e.target.value as PaymentSelection;
+                    setPaymentMethod(next);
+                    if (next !== "CASH") setTenderedCurrency("");
+                  }}
                   className="input py-2 text-base"
                 >
                   {(Object.keys(PAYMENT_LABELS) as PaymentSelection[])
@@ -1158,6 +1178,39 @@ export default function PosCheckoutPage() {
                     ))}
                 </select>
               </label>
+
+              {paymentMethod === "CASH" && currencyRates.length > 0 && (
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium text-dark-text">
+                    Currency tendered <span className="text-muted-text">(optional)</span>
+                  </span>
+                  <select
+                    value={tenderedCurrency}
+                    onChange={(e) => setTenderedCurrency(e.target.value)}
+                    className="input py-2 text-base"
+                  >
+                    <option value="">{getCurrentCurrency()} (this business&apos;s own currency)</option>
+                    {currencyRates.map((r) => (
+                      <option key={r.id} value={r.currencyCode}>
+                        {r.currencyCode}
+                      </option>
+                    ))}
+                  </select>
+                  {tenderedCurrency && (
+                    <p className="mt-1 rounded-md bg-teal/5 px-2.5 py-2 text-sm text-navy">
+                      Collect{" "}
+                      <span className="font-semibold">
+                        {formatCurrency(
+                          cartGrandTotal *
+                            Number(currencyRates.find((r) => r.currencyCode === tenderedCurrency)?.rateToBase ?? 0),
+                          tenderedCurrency,
+                        )}
+                      </span>{" "}
+                      at today&apos;s rate.
+                    </p>
+                  )}
+                </label>
+              )}
 
               {paymentMethod === "GIFT_CARD" && giftCardsEnabled && (
                 <div className="flex flex-col gap-2 rounded-lg border border-teal/30 bg-teal/5 p-3">
@@ -1586,6 +1639,14 @@ function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () 
           <span>TOTAL ({PAYMENT_LABELS[receipt.remainderMethod]})</span>
           <span>{formatCurrency(total)}</span>
         </div>
+        {receipt.order.tenderedCurrency && receipt.order.tenderedAmountInCurrency && (
+          <div className="receipt-row">
+            <span>Collected in {receipt.order.tenderedCurrency}</span>
+            <span>
+              {formatCurrency(receipt.order.tenderedAmountInCurrency, receipt.order.tenderedCurrency)}
+            </span>
+          </div>
+        )}
         <div className="receipt-footer">Thank you for your purchase!</div>
       </div>
 
@@ -1636,6 +1697,14 @@ function ReceiptModal({ receipt, onClose }: { receipt: ReceiptData; onClose: () 
             <span>Charged via {PAYMENT_LABELS[receipt.remainderMethod]}</span>
             <span>{formatCurrency(total)}</span>
           </div>
+          {receipt.order.tenderedCurrency && receipt.order.tenderedAmountInCurrency && (
+            <div className="flex items-center justify-between text-sm text-muted-text">
+              <span>Collected in {receipt.order.tenderedCurrency}</span>
+              <span>
+                {formatCurrency(receipt.order.tenderedAmountInCurrency, receipt.order.tenderedCurrency)}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
