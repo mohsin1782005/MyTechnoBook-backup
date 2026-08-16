@@ -144,6 +144,11 @@ export default function OpeningBalancesTab({ accounts }: { accounts: ChartOfAcco
               onChange={(e) => setAsOfDate(e.target.value)}
               className="input"
             />
+            <span className="text-xs text-muted-text">
+              This backdates the journal entry (and any customer/supplier balances below) to this
+              date, not just the day you enter it - it can&apos;t be set inside a closed fiscal
+              period, or before a customer/supplier&apos;s existing ledger history.
+            </span>
           </label>
         </div>
 

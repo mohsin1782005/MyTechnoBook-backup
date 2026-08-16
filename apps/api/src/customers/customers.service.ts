@@ -452,6 +452,33 @@ export class CustomersService {
     });
     const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
 
+    // Period-locking build (Tier 2/3 #3): asOfDate previously only
+    // decorated the note text - the entry's actual createdAt always stayed
+    // "now", silently mismatching the accompanying journal entry once that
+    // one started honoring asOfDate for real (see
+    // opening-balances.service.ts). Parsed defensively - an invalid string
+    // falls back to "now" rather than writing a garbage date, since this
+    // runs deep inside an already-validated call chain (the caller is
+    // ADMIN-only and ISO-formatted by the frontend's date input).
+    const parsedAsOfDate = asOfDate ? new Date(asOfDate) : undefined;
+    const entryDate = parsedAsOfDate && !Number.isNaN(parsedAsOfDate.getTime()) ? parsedAsOfDate : undefined;
+
+    // Guard found while wiring this up: this ledger's runningBalance is
+    // immutable and append-only (see the schema's own comment on
+    // CustomerLedgerEntry) - every entry's stored balance assumes it's
+    // chronologically last. Backdating this one to BEFORE an entry that
+    // already exists would insert it into the middle of that chain
+    // without recomputing anything after it, silently corrupting every
+    // later balance. Safe (and the actual intended use, per the client's
+    // "existing AR/AP balances on day one" migration scenario) as long as
+    // this really is the earliest entry for this customer - i.e. normal,
+    // pre-any-other-activity opening-balance setup.
+    if (latestEntry && entryDate && entryDate < latestEntry.createdAt) {
+      throw new BadRequestException(
+        `Cannot backdate this opening balance before ${latestEntry.createdAt.toISOString().slice(0, 10)} - this customer already has a ledger entry on or after that date, and inserting an earlier one would corrupt the running balance.`,
+      );
+    }
+
     return tx.customerLedgerEntry.create({
       data: {
         tenantId,
@@ -461,6 +488,7 @@ export class CustomersService {
         runningBalance: currentBalance + amount,
         note: `Opening balance${asOfDate ? ` as of ${asOfDate}` : ''}`,
         createdBy,
+        ...(entryDate && { createdAt: entryDate }),
       },
     });
   }

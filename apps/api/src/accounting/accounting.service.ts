@@ -148,8 +148,24 @@ export class AccountingService {
     // tenant-wide entries (cheques, recurring transactions, manual
     // corrections) - nothing forces a branch onto those.
     branchId?: string,
+    // Period-locking build (Tier 2/3 #3): the transaction date this entry
+    // is dated as - defaults to now(), so every existing call site (all
+    // ~20 of them, none pass this) is byte-identical to before. Reused as
+    // this row's own `createdAt` (see below) rather than adding a parallel
+    // "transaction date" column - this schema has never distinguished
+    // "when it happened" from "when the row was created" for any table
+    // (Order.createdAt, Return.createdAt, etc. all serve both purposes
+    // already), so a separate field here would be the one inconsistent
+    // exception. Only two callers ever pass a real value for this:
+    // createCorrectionEntry (an ADMIN-supplied backdate) and
+    // OpeningBalancesService (wiring its pre-existing but previously
+    // decorative asOfDate through for real) - both already gated
+    // ADMIN-only, so backdating power is confined to the same tier that
+    // already had "edit the books directly" authority.
+    entryDate?: Date,
   ) {
     const client = tx ?? this.prisma;
+    const effectiveDate = entryDate ?? new Date();
 
     if (lines.length < 2) {
       throw new BadRequestException('A journal entry needs at least two lines');
@@ -165,6 +181,34 @@ export class AccountingService {
     if (Math.round(totalDebits * 100) !== Math.round(totalCredits * 100)) {
       throw new BadRequestException(
         `Journal entry is not balanced: debits ${totalDebits} vs credits ${totalCredits}`,
+      );
+    }
+
+    // Period-locking build (Tier 2/3 #3): this is the single choke point
+    // every financial posting in the app already goes through (orders,
+    // returns, purchase orders, cheques, fixed asset depreciation,
+    // recurring transactions, manual/opening-balance corrections) - one
+    // check here enforces the lock everywhere at once, same reasoning as
+    // the balanced-debits-equal-credits check just above. A closed period
+    // blocks ALL new postings dated inside it, full stop - the only way
+    // through is to reopen the period first (already exists), post, then
+    // re-close. Deliberately NOT special-cased for "today" - if an admin
+    // closes the period covering today, today's sales are blocked too,
+    // same as a real accounting close; the Fiscal Periods screen warns
+    // about this before letting them confirm (see FiscalPeriodsTab), it's
+    // not silently prevented here.
+    const closedPeriod = await client.fiscalPeriod.findFirst({
+      where: {
+        tenantId,
+        isClosed: true,
+        startDate: { lte: effectiveDate },
+        endDate: { gte: effectiveDate },
+      },
+    });
+    if (closedPeriod) {
+      const fmt = (d: Date) => d.toISOString().slice(0, 10);
+      throw new BadRequestException(
+        `This falls within the closed fiscal period "${closedPeriod.name}" (${fmt(closedPeriod.startDate)} to ${fmt(closedPeriod.endDate)}). Reopen the period first if this posting is required.`,
       );
     }
 
@@ -190,6 +234,7 @@ export class AccountingService {
         description,
         createdBy,
         branchId,
+        createdAt: effectiveDate,
         lines: {
           create: lines.map((line) => ({
             accountId: accountsByCode.get(line.accountCode)!.id,
@@ -218,7 +263,16 @@ export class AccountingService {
   async createCorrectionEntry(
     tenantId: string,
     createdBy: string,
-    data: { description: string; debitAccountCode: string; creditAccountCode: string; amount: number },
+    data: {
+      description: string;
+      debitAccountCode: string;
+      creditAccountCode: string;
+      amount: number;
+      // Period-locking build (Tier 2/3 #3): a correction is often dated to
+      // when the original mistake actually happened, not when it was
+      // caught - optional, defaults to now() exactly as before if omitted.
+      entryDate?: string;
+    },
   ) {
     if (!data.description?.trim()) {
       throw new BadRequestException('A description explaining the correction is required');
@@ -228,6 +282,13 @@ export class AccountingService {
     }
     if (data.debitAccountCode === data.creditAccountCode) {
       throw new BadRequestException('Debit and credit accounts must be different');
+    }
+    let parsedEntryDate: Date | undefined;
+    if (data.entryDate) {
+      parsedEntryDate = new Date(data.entryDate);
+      if (Number.isNaN(parsedEntryDate.getTime())) {
+        throw new BadRequestException('entryDate is not a valid date');
+      }
     }
 
     const entry = await this.createJournalEntry(
@@ -240,6 +301,9 @@ export class AccountingService {
         { accountCode: data.debitAccountCode, direction: 'DEBIT', amount: data.amount },
         { accountCode: data.creditAccountCode, direction: 'CREDIT', amount: data.amount },
       ],
+      undefined,
+      undefined,
+      parsedEntryDate,
     );
 
     await this.auditLogService.log({

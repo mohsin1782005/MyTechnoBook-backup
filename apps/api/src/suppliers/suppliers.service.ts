@@ -245,6 +245,20 @@ export class SuppliersService {
     });
     const currentBalance = latestEntry ? Number(latestEntry.runningBalance) : 0;
 
+    // Period-locking build (Tier 2/3 #3): same fix as
+    // customers.service.ts's recordOpeningBalance - asOfDate now actually
+    // backdates the entry, not just the note text.
+    const parsedAsOfDate = asOfDate ? new Date(asOfDate) : undefined;
+    const entryDate = parsedAsOfDate && !Number.isNaN(parsedAsOfDate.getTime()) ? parsedAsOfDate : undefined;
+
+    // Same running-balance-corruption guard as customers.service.ts's
+    // recordOpeningBalance - see its comment for the full reasoning.
+    if (latestEntry && entryDate && entryDate < latestEntry.createdAt) {
+      throw new BadRequestException(
+        `Cannot backdate this opening balance before ${latestEntry.createdAt.toISOString().slice(0, 10)} - this supplier already has a ledger entry on or after that date, and inserting an earlier one would corrupt the running balance.`,
+      );
+    }
+
     return tx.supplierLedgerEntry.create({
       data: {
         tenantId,
@@ -254,6 +268,7 @@ export class SuppliersService {
         runningBalance: currentBalance + amount,
         note: `Opening balance${asOfDate ? ` as of ${asOfDate}` : ''}`,
         createdBy,
+        ...(entryDate && { createdAt: entryDate }),
       },
     });
   }

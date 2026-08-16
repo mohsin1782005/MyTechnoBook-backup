@@ -30,6 +30,7 @@ export class AccountingController {
       debitAccountCode: string;
       creditAccountCode: string;
       amount: number;
+      entryDate?: string;
     },
   ) {
     return this.accountingService.createCorrectionEntry(

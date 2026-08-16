@@ -110,6 +110,10 @@ export default function AccountingDashboardPage() {
   const [correctionDebitCode, setCorrectionDebitCode] = useState("");
   const [correctionCreditCode, setCorrectionCreditCode] = useState("");
   const [correctionAmount, setCorrectionAmount] = useState("");
+  // Period-locking build (Tier 2/3 #3): optional - a correction is often
+  // dated to when the original mistake actually happened, not when it was
+  // caught. Left blank means "now", exactly as before this field existed.
+  const [correctionEntryDate, setCorrectionEntryDate] = useState("");
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const [correctionMessage, setCorrectionMessage] = useState<string | null>(null);
   const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
@@ -203,6 +207,7 @@ export default function AccountingDashboardPage() {
     setCorrectionDebitCode("");
     setCorrectionCreditCode("");
     setCorrectionAmount("");
+    setCorrectionEntryDate("");
     setCorrectionError(null);
   }
 
@@ -235,6 +240,7 @@ export default function AccountingDashboardPage() {
           debitAccountCode: correctionDebitCode,
           creditAccountCode: correctionCreditCode,
           amount,
+          ...(correctionEntryDate && { entryDate: correctionEntryDate }),
         }),
       });
       resetCorrection();
@@ -621,6 +627,22 @@ export default function AccountingDashboardPage() {
                     className="input"
                     placeholder="e.g. Rent expense posted to wrong account on 8/4, moving it"
                   />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-sm font-medium text-dark-text">
+                    Date this correction happened <span className="text-muted-text">(optional)</span>
+                  </span>
+                  <input
+                    type="date"
+                    value={correctionEntryDate}
+                    onChange={(e) => setCorrectionEntryDate(e.target.value)}
+                    className="input"
+                  />
+                  <span className="text-xs text-muted-text">
+                    Leave blank to post as of today. Set this to backdate the correction to when the
+                    original mistake actually happened - it can&apos;t be set inside a closed fiscal
+                    period.
+                  </span>
                 </label>
 
                 {correctionError && (

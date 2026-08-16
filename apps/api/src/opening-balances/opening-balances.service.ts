@@ -139,6 +139,14 @@ export class OpeningBalancesService {
 
     const description = `Opening balances${data.asOfDate ? ` as of ${data.asOfDate}` : ''}`;
 
+    // Period-locking build (Tier 2/3 #3): asOfDate now actually backdates
+    // this entry (previously decorative-only, see the schema/service
+    // comments this build added) - parsed defensively, same as
+    // customers.service.ts's recordOpeningBalance (an invalid string is
+    // treated as "not given" rather than writing a garbage date).
+    const parsedAsOfDate = data.asOfDate ? new Date(data.asOfDate) : undefined;
+    const entryDate = parsedAsOfDate && !Number.isNaN(parsedAsOfDate.getTime()) ? parsedAsOfDate : undefined;
+
     return this.prisma.$transaction(async (tx) => {
       const entry = await this.accountingService.createJournalEntry(
         tenantId,
@@ -148,6 +156,8 @@ export class OpeningBalancesService {
         createdBy,
         journalLines,
         tx,
+        undefined,
+        entryDate,
       );
 
       for (const c of customerBalances) {

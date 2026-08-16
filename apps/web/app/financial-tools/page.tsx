@@ -593,6 +593,11 @@ function FiscalPeriodsTab() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [actioningId, setActioningId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Period-locking build (Tier 2/3 #3): closing now has real teeth (see the
+  // guidance banner above), so it gets a confirm step - reopen doesn't,
+  // since reopening only restores capability and carries no risk of its
+  // own.
+  const [closeTarget, setCloseTarget] = useState<FiscalPeriod | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -624,14 +629,22 @@ function FiscalPeriodsTab() {
     }
   }
 
+  async function handleConfirmClose() {
+    if (!closeTarget) return;
+    const id = closeTarget.id;
+    setCloseTarget(null);
+    await handleAction(id, "close");
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <GuidanceBanner id="financial-tools.fiscal-periods.intro" headline="What closing a fiscal period actually does">
-        Fiscal periods are for reporting and record-keeping only - closing one marks it as
-        finished, but it does not lock the books. A sale or payment dated inside a closed
-        period can still be recorded normally; nothing here blocks that. Use this to keep
-        clear boundaries for reports (e.g. &ldquo;Q1 2026&rdquo;), not as a safeguard against
-        late entries.
+        Closing a period locks it: no sale, payment, purchase order, return, or other
+        financial posting dated inside it can be recorded while it&apos;s closed - the
+        request is rejected with a clear message pointing at this screen. Reopen the period
+        first if a late entry genuinely needs to land inside it, post it, then close the
+        period again. This applies to every financial action in the system at once,
+        since they all post through the same accounting engine underneath.
       </GuidanceBanner>
       <div className="flex justify-end">
         <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
@@ -713,7 +726,7 @@ function FiscalPeriodsTab() {
                       ) : (
                         <button
                           disabled={actioningId === p.id}
-                          onClick={() => handleAction(p.id, "close")}
+                          onClick={() => setCloseTarget(p)}
                           className="btn-secondary !px-2 !py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <Lock className="h-3.5 w-3.5" />
@@ -736,6 +749,36 @@ function FiscalPeriodsTab() {
             await load();
           }}
         />
+      )}
+
+      {closeTarget && (
+        <Modal title="Close this fiscal period?" onClose={() => setCloseTarget(null)}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-dark-text">
+              Closing <strong>{closeTarget.name}</strong> (
+              {new Date(closeTarget.startDate).toLocaleDateString()} –{" "}
+              {new Date(closeTarget.endDate).toLocaleDateString()}) will block every new sale,
+              purchase order, return, cheque, and other financial posting dated inside this range
+              until it&apos;s reopened.
+            </p>
+            {new Date() >= new Date(closeTarget.startDate) && new Date() <= new Date(closeTarget.endDate) && (
+              <p className="banner-warning">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                This period includes today - closing it will block new sales made today too,
+                right now, until it&apos;s reopened.
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setCloseTarget(null)} className="btn-secondary">
+                Cancel
+              </button>
+              <button type="button" onClick={handleConfirmClose} className="btn-danger">
+                <Lock className="h-4 w-4" />
+                Close period
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
     </div>
   );
