@@ -11,7 +11,19 @@ import { Resend } from 'resend';
 
 @Injectable()
 export class AdminService {
-  private resend = new Resend(process.env.RESEND_API_KEY);
+  // Bug fix (found via a real boot failure with RESEND_API_KEY unset): same
+  // issue and fix as staff.service.ts's getResendClient() - the Resend
+  // constructor throws synchronously on a missing/empty key, and this used
+  // to run eagerly as a class field initializer at DI instantiation time,
+  // crashing the entire API at boot over one optional credential. Lazily
+  // constructed now, only right when an email is actually about to be sent,
+  // inside the same try/catch that already wraps .emails.send() below.
+  private getResendClient(): Resend {
+    if (!process.env.RESEND_API_KEY) {
+      throw new Error('RESEND_API_KEY is not set - email delivery skipped');
+    }
+    return new Resend(process.env.RESEND_API_KEY);
+  }
 
   constructor(
     private prisma: PrismaService,
@@ -135,7 +147,7 @@ export class AdminService {
 
     if (owner) {
       try {
-        await this.resend.emails.send({
+        await this.getResendClient().emails.send({
           from: 'YourPOS <onboarding@resend.dev>',
           to: owner.email,
           subject: 'Your business has been approved!',

@@ -26,7 +26,23 @@ function generateStaffId() {
 
 @Injectable()
 export class StaffService {
-  private resend = new Resend(process.env.RESEND_API_KEY);
+  // Bug fix (found via a real boot failure with RESEND_API_KEY unset): this
+  // used to be `private resend = new Resend(process.env.RESEND_API_KEY)`, a
+  // class field initializer that runs eagerly at DI instantiation time - the
+  // Resend constructor itself throws synchronously on a missing/empty key,
+  // which crashed the entire API at boot over one optional credential, long
+  // before the try/catch around the actual .emails.send() call below ever
+  // got a chance to run. Lazily constructed instead, only right when an
+  // email is actually about to be sent, inside that same try/catch - a
+  // missing key now surfaces as the same "email delivery failed, non-fatal"
+  // path as a real Resend-side failure, not a boot-time crash. Same fix
+  // applied to admin.service.ts, which had the identical pattern.
+  private getResendClient(): Resend {
+    if (!process.env.RESEND_API_KEY) {
+      throw new Error('RESEND_API_KEY is not set - email delivery skipped');
+    }
+    return new Resend(process.env.RESEND_API_KEY);
+  }
 
   constructor(
     private prisma: PrismaService,
@@ -167,7 +183,7 @@ export class StaffService {
     // (worse) silently succeed against a fake address.
     if (usedRealEmail) {
       try {
-        await this.resend.emails.send({
+        await this.getResendClient().emails.send({
           from: 'YourPOS <onboarding@resend.dev>',
           to: resolvedEmail!,
           subject: 'You have been invited to YourPOS',
