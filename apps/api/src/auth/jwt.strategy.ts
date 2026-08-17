@@ -69,6 +69,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       // just at login - so a stale-but-still-valid JWT can't route around
       // the requirement by simply not hitting /auth/login again.
       mustChangePassword: user.mustChangePassword,
+      // Perf (Section B1): FeatureGuard/TrialGateGuard used to each run their own
+      // separate tenant.findUnique() later in the same request purely to read these
+      // two fields, even though the tenant row was already loaded right here via
+      // `include: { tenant: true }`. Attaching them to req.user lets both guards read
+      // from memory instead of re-querying - same data, same request, no second
+      // round-trip. `?? null` matches the same normalization auth.service.ts's
+      // login() already uses for these exact two fields.
+      tenantEnabledFeatures: user.tenant?.enabledFeatures ?? null,
+      tenantTrialEndsAt: user.tenant?.trialEndsAt ?? null,
     };
   }
 }

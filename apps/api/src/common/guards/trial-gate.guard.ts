@@ -5,7 +5,6 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaService } from '../../prisma/prisma.service';
 import { BLOCKED_DURING_TRIAL_KEY } from '../decorators/blocked-during-trial.decorator';
 
 /**
@@ -24,12 +23,9 @@ import { BLOCKED_DURING_TRIAL_KEY } from '../decorators/blocked-during-trial.dec
  */
 @Injectable()
 export class TrialGateGuard implements CanActivate {
-  constructor(
-    private reflector: Reflector,
-    private prisma: PrismaService,
-  ) {}
+  constructor(private reflector: Reflector) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): boolean {
     const featureName = this.reflector.getAllAndOverride<string | undefined>(
       BLOCKED_DURING_TRIAL_KEY,
       [context.getHandler(), context.getClass()],
@@ -42,12 +38,9 @@ export class TrialGateGuard implements CanActivate {
     // flag against.
     if (!user?.tenantId) return true;
 
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id: user.tenantId },
-      select: { trialEndsAt: true },
-    });
-
-    if (tenant?.trialEndsAt) {
+    // Perf (Section B1): read the same trialEndsAt JwtStrategy already loaded for this
+    // request instead of re-querying the tenant here - see jwt.strategy.ts.
+    if (user.tenantTrialEndsAt) {
       throw new ForbiddenException(
         `${featureName} requires full access - your business is on a 30-day trial. Request an upgrade to unlock it.`,
       );

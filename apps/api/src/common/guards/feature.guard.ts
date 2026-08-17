@@ -1,6 +1,5 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PrismaService } from '../../prisma/prisma.service';
 import { REQUIRES_FEATURE_KEY, FeatureKey } from '../decorators/requires-feature.decorator';
 
 /**
@@ -12,12 +11,9 @@ import { REQUIRES_FEATURE_KEY, FeatureKey } from '../decorators/requires-feature
  */
 @Injectable()
 export class FeatureGuard implements CanActivate {
-  constructor(
-    private reflector: Reflector,
-    private prisma: PrismaService,
-  ) {}
+  constructor(private reflector: Reflector) {}
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+  canActivate(context: ExecutionContext): boolean {
     const feature = this.reflector.getAllAndOverride<FeatureKey | undefined>(
       REQUIRES_FEATURE_KEY,
       [context.getHandler(), context.getClass()],
@@ -30,11 +26,9 @@ export class FeatureGuard implements CanActivate {
     // reach, so there's nothing to check a feature flag against here.
     if (!user?.tenantId) return true;
 
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id: user.tenantId },
-      select: { enabledFeatures: true },
-    });
-    const enabled = (tenant?.enabledFeatures as Record<string, boolean> | null)?.[feature];
+    // Perf (Section B1): read the same enabledFeatures JwtStrategy already loaded for
+    // this request instead of re-querying the tenant here - see jwt.strategy.ts.
+    const enabled = (user.tenantEnabledFeatures as Record<string, boolean> | null)?.[feature];
 
     if (enabled === false) {
       throw new ForbiddenException(`The ${feature} feature is turned off for this business`);

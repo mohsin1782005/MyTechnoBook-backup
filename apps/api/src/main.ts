@@ -70,10 +70,10 @@ async function bootstrap() {
     new BranchScopeGuard(prisma, reflector),
     // Also needs req.user (tenantId) - order relative to BranchScopeGuard doesn't
     // matter, the two guards check unrelated things.
-    new FeatureGuard(reflector, prisma),
+    new FeatureGuard(reflector),
     // Section 6.2: same tier/dependencies as FeatureGuard just above - order
     // between the two doesn't matter, they check unrelated things.
-    new TrialGateGuard(reflector, prisma),
+    new TrialGateGuard(reflector),
   );
 
   // Start the CSV import background worker - reuses the same PrismaService
