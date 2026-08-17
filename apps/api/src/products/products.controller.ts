@@ -124,7 +124,7 @@ export class ProductsController {
     FileInterceptor('file', {
       storage: diskStorage({
         destination: './uploads',
-        filename: (req, file, cb) => {
+        filename: (_req, file, cb) => {
           cb(null, `${Date.now()}-${file.originalname}`);
         },
       }),

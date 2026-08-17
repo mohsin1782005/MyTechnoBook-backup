@@ -483,6 +483,7 @@ model Order {
   @@index([tenantId])
   @@index([branchId])
   @@index([createdAt])
+  @@index([tenantId, status, createdAt])
   @@unique([tenantId, orderNumber])
   @@map("orders")
 }

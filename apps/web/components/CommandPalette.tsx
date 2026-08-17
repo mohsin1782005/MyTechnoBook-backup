@@ -10,7 +10,6 @@ import {
   LayoutDashboard,
   ShoppingCart,
   ReceiptText,
-  History,
   ArrowRight,
   Command,
 } from "lucide-react";
