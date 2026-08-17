@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -85,104 +85,122 @@ export default function Sidebar({ session }: { session: StoredSession }) {
     return pathname === href || pathname.startsWith(`${href}/`);
   }
 
-  const topLinks: NavLink[] =
-    role === "SUPER_ADMIN"
-      ? []
-      : [
-          // CASHIER's own dashboard IS /pos, so the two links would otherwise collide
-          // (same href, same React key, and a redundant duplicate entry in the nav).
-          ...(role === "CASHIER"
-            ? []
-            : [{ href: dashboardPathForRole(role), label: "Dashboard", icon: LayoutDashboard }]),
-          { href: "/pos", label: "POS", icon: ShoppingCart },
-          // A direct top-level link for CASHIER, same tier as POS itself - they have no
-          // "Quotations" group entry to find this under (that list is ADMIN/MANAGER-only,
-          // see below), and the only other path in was POS's own header link.
-          ...(role === "CASHIER"
-            ? [{ href: "/quotations/new", label: "New Quotation", icon: FileText }]
-            : []),
-        ];
+  // Perf (Section C5): these three still run fresh on every render, exactly as before -
+  // isFeatureEnabled() reads localStorage directly and isn't tied to the `session` prop
+  // reference, so a live feature toggle (Owner Dashboard) must keep being picked up
+  // immediately. Only the array-construction work below is memoized; feeding these
+  // booleans into that memo's deps is what keeps a real flag change from going stale.
+  const giftCardsEnabled = isFeatureEnabled("giftCards");
+  const chequesEnabled = isFeatureEnabled("cheques");
+  const promotionsEnabled = isFeatureEnabled("promotions");
 
-  const groups: NavGroup[] =
-    role === "SUPER_ADMIN"
-      ? []
-      : [
-          {
-            label: "Sell",
-            icon: ReceiptText,
-            links: [
-              { href: "/orders", label: "Order History", icon: ReceiptText },
-              // Quotations List is ADMIN/MANAGER-only on the backend, same as Returns
-              // below - a cashier browsing here would just hit "Restricted area". They
-              // still create/view/convert individual quotations via POS's own
-              // "New quotation" link, which doesn't go through this list.
-              ...(role === "ADMIN" || role === "MANAGER"
-                ? [{ href: "/quotations", label: "Quotations", icon: FileText }]
-                : []),
-              // Returns is ADMIN/MANAGER-only on the backend - a cashier would just 403.
-              ...(role === "ADMIN" || role === "MANAGER"
-                ? [{ href: "/returns", label: "Returns", icon: Undo2 }]
-                : []),
-              // Gift Cards is CASHIER-accessible (view/redeem) unlike Returns above -
-              // only hidden when the tenant has turned the feature off entirely.
-              ...(isFeatureEnabled("giftCards")
-                ? [{ href: "/gift-cards", label: "Gift Cards", icon: Gift }]
-                : []),
-              // Cheques is ADMIN/MANAGER-only on the backend, same as Returns.
-              ...(isFeatureEnabled("cheques") && (role === "ADMIN" || role === "MANAGER")
-                ? [{ href: "/cheques", label: "Cheques", icon: Banknote }]
-                : []),
-            ],
-          },
-          {
-            label: "Products & Inventory",
-            icon: PackageSearch,
-            links: [
-              { href: "/products", label: "Product Catalog", icon: PackageSearch },
-              { href: "/inventory", label: "Inventory by Branch", icon: Boxes },
-              { href: "/inventory/lookup", label: "Cross-Branch Lookup", icon: ArrowLeftRight },
-              // MANAGER included alongside ADMIN - CSV import can now seed opening
-              // stock for one branch at a time, which is exactly a manager's own scope.
-              ...(role === "ADMIN" || role === "MANAGER"
-                ? [{ href: "/products/import", label: "CSV Import", icon: UploadCloud }]
-                : []),
-              // ADMIN/MANAGER-only, same as Suppliers/Purchase Orders/Returns/Cheques -
-              // a cashier doesn't manage pricing rules, only the till applies them.
-              ...(isFeatureEnabled("promotions") && (role === "ADMIN" || role === "MANAGER")
-                ? [{ href: "/promotions", label: "Promotions", icon: Percent }]
-                : []),
-            ],
-          },
-        ];
+  const topLinks = useMemo<NavLink[]>(
+    () =>
+      role === "SUPER_ADMIN"
+        ? []
+        : [
+            // CASHIER's own dashboard IS /pos, so the two links would otherwise collide
+            // (same href, same React key, and a redundant duplicate entry in the nav).
+            ...(role === "CASHIER"
+              ? []
+              : [{ href: dashboardPathForRole(role), label: "Dashboard", icon: LayoutDashboard }]),
+            { href: "/pos", label: "POS", icon: ShoppingCart },
+            // A direct top-level link for CASHIER, same tier as POS itself - they have no
+            // "Quotations" group entry to find this under (that list is ADMIN/MANAGER-only,
+            // see below), and the only other path in was POS's own header link.
+            ...(role === "CASHIER"
+              ? [{ href: "/quotations/new", label: "New Quotation", icon: FileText }]
+              : []),
+          ],
+    [role],
+  );
 
-  const bottomLinks: NavLink[] =
-    role === "SUPER_ADMIN"
-      ? [
-          { href: "/super-admin", label: "All Businesses", icon: ShieldCheck },
-          { href: "/audit-log", label: "Audit Log", icon: History },
-        ]
-      : [
-          { href: "/transfers", label: "Stock Transfers", icon: ArrowLeftRight },
-          { href: "/customers", label: "Customers", icon: Users },
-          // Suppliers/Purchase Orders are ADMIN/MANAGER-only on the backend - a cashier
-          // would just 403.
-          ...(role === "ADMIN" || role === "MANAGER"
-            ? [
-                { href: "/suppliers", label: "Suppliers", icon: Truck },
-                { href: "/purchase-orders", label: "Purchase Orders", icon: ClipboardList },
-                { href: "/accounting", label: "Accounting", icon: Calculator },
-              ]
-            : []),
-          // Financial Tools is admin-only - low-frequency housekeeping (fixed assets,
-          // fiscal periods, bank reconciliation, budgets, recurring transactions), not a
-          // daily workflow even managers need.
-          ...(role === "ADMIN"
-            ? [
-                { href: "/financial-tools", label: "Financial Tools", icon: Landmark },
-                { href: "/audit-log", label: "Audit Log", icon: History },
-              ]
-            : []),
-        ];
+  const groups = useMemo<NavGroup[]>(
+    () =>
+      role === "SUPER_ADMIN"
+        ? []
+        : [
+            {
+              label: "Sell",
+              icon: ReceiptText,
+              links: [
+                { href: "/orders", label: "Order History", icon: ReceiptText },
+                // Quotations List is ADMIN/MANAGER-only on the backend, same as Returns
+                // below - a cashier browsing here would just hit "Restricted area". They
+                // still create/view/convert individual quotations via POS's own
+                // "New quotation" link, which doesn't go through this list.
+                ...(role === "ADMIN" || role === "MANAGER"
+                  ? [{ href: "/quotations", label: "Quotations", icon: FileText }]
+                  : []),
+                // Returns is ADMIN/MANAGER-only on the backend - a cashier would just 403.
+                ...(role === "ADMIN" || role === "MANAGER"
+                  ? [{ href: "/returns", label: "Returns", icon: Undo2 }]
+                  : []),
+                // Gift Cards is CASHIER-accessible (view/redeem) unlike Returns above -
+                // only hidden when the tenant has turned the feature off entirely.
+                ...(giftCardsEnabled
+                  ? [{ href: "/gift-cards", label: "Gift Cards", icon: Gift }]
+                  : []),
+                // Cheques is ADMIN/MANAGER-only on the backend, same as Returns.
+                ...(chequesEnabled && (role === "ADMIN" || role === "MANAGER")
+                  ? [{ href: "/cheques", label: "Cheques", icon: Banknote }]
+                  : []),
+              ],
+            },
+            {
+              label: "Products & Inventory",
+              icon: PackageSearch,
+              links: [
+                { href: "/products", label: "Product Catalog", icon: PackageSearch },
+                { href: "/inventory", label: "Inventory by Branch", icon: Boxes },
+                { href: "/inventory/lookup", label: "Cross-Branch Lookup", icon: ArrowLeftRight },
+                // MANAGER included alongside ADMIN - CSV import can now seed opening
+                // stock for one branch at a time, which is exactly a manager's own scope.
+                ...(role === "ADMIN" || role === "MANAGER"
+                  ? [{ href: "/products/import", label: "CSV Import", icon: UploadCloud }]
+                  : []),
+                // ADMIN/MANAGER-only, same as Suppliers/Purchase Orders/Returns/Cheques -
+                // a cashier doesn't manage pricing rules, only the till applies them.
+                ...(promotionsEnabled && (role === "ADMIN" || role === "MANAGER")
+                  ? [{ href: "/promotions", label: "Promotions", icon: Percent }]
+                  : []),
+              ],
+            },
+          ],
+    [role, giftCardsEnabled, chequesEnabled, promotionsEnabled],
+  );
+
+  const bottomLinks = useMemo<NavLink[]>(
+    () =>
+      role === "SUPER_ADMIN"
+        ? [
+            { href: "/super-admin", label: "All Businesses", icon: ShieldCheck },
+            { href: "/audit-log", label: "Audit Log", icon: History },
+          ]
+        : [
+            { href: "/transfers", label: "Stock Transfers", icon: ArrowLeftRight },
+            { href: "/customers", label: "Customers", icon: Users },
+            // Suppliers/Purchase Orders are ADMIN/MANAGER-only on the backend - a cashier
+            // would just 403.
+            ...(role === "ADMIN" || role === "MANAGER"
+              ? [
+                  { href: "/suppliers", label: "Suppliers", icon: Truck },
+                  { href: "/purchase-orders", label: "Purchase Orders", icon: ClipboardList },
+                  { href: "/accounting", label: "Accounting", icon: Calculator },
+                ]
+              : []),
+            // Financial Tools is admin-only - low-frequency housekeeping (fixed assets,
+            // fiscal periods, bank reconciliation, budgets, recurring transactions), not a
+            // daily workflow even managers need.
+            ...(role === "ADMIN"
+              ? [
+                  { href: "/financial-tools", label: "Financial Tools", icon: Landmark },
+                  { href: "/audit-log", label: "Audit Log", icon: History },
+                ]
+              : []),
+          ],
+    [role],
+  );
 
   return (
     <nav

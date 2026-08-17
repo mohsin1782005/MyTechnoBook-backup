@@ -211,7 +211,7 @@ export default function AdminDashboardPage() {
   const [loyaltyRatesError, setLoyaltyRatesError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || tab !== "branches") return;
     (async () => {
       try {
         const rates = await apiFetch<{ earnRate: number; redeemRate: number }>("/loyalty/rates");
@@ -223,7 +223,7 @@ export default function AdminDashboardPage() {
         setLoyaltyRatesLoaded(true);
       }
     })();
-  }, [session]);
+  }, [session, tab]);
 
   // Already on the session from login - no extra fetch needed. A missing key defaults
   // to on, matching the backend guard's "absent = enabled" rule.
