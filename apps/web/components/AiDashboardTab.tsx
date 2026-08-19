@@ -83,7 +83,7 @@ export default function AiDashboardTab() {
   const [question, setQuestion] = useState("");
   const [isAsking, setIsAsking] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messageListRef = useRef<HTMLDivElement>(null);
 
   // --- Insights state ---
   const [insightsData, setInsightsData] = useState<AiInsightsResponse | null>(null);
@@ -95,8 +95,16 @@ export default function AiDashboardTab() {
   const [isLoadingCharts, setIsLoadingCharts] = useState(true);
   const [chartsError, setChartsError] = useState<string | null>(null);
 
+  // Bug fix: scrollIntoView() walks every scrollable ancestor to bring its
+  // target into view - including the page itself - which was dragging the
+  // whole Admin Dashboard down to the bottom on every new message, not just
+  // the chat box. Scoping this to the message list's own scrollTop keeps
+  // the auto-scroll-to-latest-message inside the chat panel only (still the
+  // expected chat behavior), without ever touching the page's own scroll
+  // position.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = messageListRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages]);
 
   // Loaded once, on mount of this tab - both are server-cached once/day per
@@ -156,12 +164,19 @@ export default function AiDashboardTab() {
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto">
       {/* Chat */}
       <div className="card flex min-h-0 flex-col overflow-hidden">
-        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-100 bg-light-grey px-5 py-3 text-sm font-medium text-navy">
-          <Bot className="h-4 w-4 text-teal" />
-          Ask about your business
+        <div className="flex shrink-0 items-center gap-3 border-b border-zinc-100 bg-light-grey px-5 py-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal text-white">
+            <Bot className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-lg leading-tight font-semibold text-navy">Ask about your business</h2>
+            <p className="text-xs leading-tight text-muted-text">
+              AI-powered answers about stock, sales, and staff
+            </p>
+          </div>
         </div>
 
-        <div className="flex max-h-96 min-h-48 flex-col gap-3 overflow-y-auto px-5 py-4">
+        <div ref={messageListRef} className="flex max-h-96 min-h-48 flex-col gap-3 overflow-y-auto px-5 py-4">
           {messages.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
               <p className="text-sm text-muted-text">
@@ -183,10 +198,15 @@ export default function AiDashboardTab() {
             messages.map((m) => (
               <div
                 key={m.id}
-                className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+                className={`flex items-end gap-2 ${m.role === "user" ? "justify-end" : "justify-start"}`}
               >
+                {m.role === "assistant" && (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal/10 text-teal">
+                    <Bot className="h-3.5 w-3.5" />
+                  </div>
+                )}
                 <div
-                  className={`max-w-[75%] rounded-lg px-4 py-2.5 text-sm ${
+                  className={`max-w-[75%] rounded-lg px-4 py-3 text-sm leading-relaxed ${
                     m.role === "user"
                       ? "bg-navy text-white"
                       : m.status === "unavailable"
@@ -206,14 +226,16 @@ export default function AiDashboardTab() {
             ))
           )}
           {isAsking && (
-            <div className="flex justify-start">
-              <div className="flex items-center gap-2 rounded-lg bg-light-grey px-4 py-2.5 text-sm text-muted-text">
+            <div className="flex items-end justify-start gap-2">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal/10 text-teal">
+                <Bot className="h-3.5 w-3.5" />
+              </div>
+              <div className="flex items-center gap-2 rounded-lg bg-light-grey px-4 py-3 text-sm text-muted-text">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-teal" />
                 Thinking...
               </div>
             </div>
           )}
-          <div ref={messagesEndRef} />
         </div>
 
         {askError && (
@@ -228,7 +250,7 @@ export default function AiDashboardTab() {
             e.preventDefault();
             sendQuestion(question);
           }}
-          className="flex shrink-0 items-center gap-2 border-t border-zinc-100 px-5 py-3"
+          className="flex shrink-0 items-center gap-3 border-t border-zinc-100 px-5 py-3.5"
         >
           <input
             type="text"
@@ -251,7 +273,10 @@ export default function AiDashboardTab() {
 
       {/* Insight cards */}
       <div className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-navy">Insights</h2>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+          <Sparkles className="h-4 w-4 text-teal" />
+          Insights
+        </h2>
         {isLoadingInsights ? (
           <div className="card p-6">
             <Spinner label="Looking for insights..." />
@@ -278,7 +303,7 @@ export default function AiDashboardTab() {
                 {insightsData?.insights.map((insight) => (
                   <div
                     key={insight.id}
-                    className="card flex items-start gap-3 p-4 transition-shadow duration-150 hover:shadow-md"
+                    className="card flex items-start gap-3 p-5 transition-shadow duration-150 hover:shadow-md"
                   >
                     <div
                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
@@ -287,7 +312,7 @@ export default function AiDashboardTab() {
                     >
                       {insightIcon(insight)}
                     </div>
-                    <p className="flex-1 text-sm text-dark-text">
+                    <p className="flex-1 text-sm leading-relaxed text-dark-text">
                       {insight.message}
                       {insight.aiPhrased && (
                         <Sparkles
@@ -308,7 +333,10 @@ export default function AiDashboardTab() {
 
       {/* Chart summaries */}
       <div className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold text-navy">Chart summaries</h2>
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-navy">
+          <BarChart3 className="h-4 w-4 text-teal" />
+          Chart summaries
+        </h2>
         {isLoadingCharts ? (
           <div className="card p-6">
             <Spinner label="Summarizing your charts..." />
@@ -324,7 +352,10 @@ export default function AiDashboardTab() {
               const summary = chartData?.summaries.find((s: AiChartSummary) => s.chart === key);
               if (!summary) return null;
               return (
-                <div key={key} className="card flex flex-col gap-2 p-4">
+                <div
+                  key={key}
+                  className="card flex flex-col gap-2 p-5 transition-shadow duration-150 hover:shadow-md"
+                >
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-text">
                     <BarChart3 className="h-3.5 w-3.5 text-teal" />
                     {CHART_LABELS[key]}
@@ -334,7 +365,7 @@ export default function AiDashboardTab() {
                       </Sparkles>
                     )}
                   </div>
-                  <p className="text-sm text-dark-text">{summary.summary}</p>
+                  <p className="text-sm leading-relaxed text-dark-text">{summary.summary}</p>
                 </div>
               );
             })}

@@ -2,7 +2,7 @@ import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { OrdersService } from '../orders/orders.service';
 import { BranchesService } from '../branches/branches.service';
-import { GeminiClientService } from './gemini-client.service';
+import { GeminiClientService, GeminiGlobalCapExceededError } from './gemini-client.service';
 import { RedisCacheService } from '../common/redis-cache.service';
 import {
   AI_CATEGORIES,
@@ -24,6 +24,22 @@ const NOT_SUPPORTED_MESSAGE =
 // comment. Never merge these two strings back into one.
 const AI_UNAVAILABLE_MESSAGE =
   "The AI assistant isn't available right now (temporary issue on our end, not your question) - please try again shortly.";
+
+// Post-audit hardening (2026-08-19): distinct from AI_UNAVAILABLE_MESSAGE on
+// purpose, same reasoning as that constant's own comment - "try again
+// shortly" is misleading when the real cause is the platform-wide daily cap,
+// which won't clear until the next UTC day. Status stays 'unavailable'
+// (unchanged API contract for the frontend) - only the wording differs.
+const AI_GLOBAL_LIMIT_MESSAGE =
+  'The AI assistant has reached its platform-wide daily usage limit - please try again tomorrow.';
+
+/** True if `e` is, or was caused by, the global Gemini daily cap being hit. */
+function isGlobalCapExceeded(e: unknown): boolean {
+  return (
+    e instanceof GeminiGlobalCapExceededError ||
+    (e instanceof AiUnavailableError && e.cause instanceof GeminiGlobalCapExceededError)
+  );
+}
 
 function normalizeQuestion(question: string): string {
   return question.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -83,7 +99,8 @@ export class AiDashboardService {
       classification = await this.classify(question, branches.map((b) => b.name));
     } catch (e) {
       this.gemini.logError('classify', e);
-      return { answer: AI_UNAVAILABLE_MESSAGE, category: null, status: 'unavailable' };
+      const answer = isGlobalCapExceeded(e) ? AI_GLOBAL_LIMIT_MESSAGE : AI_UNAVAILABLE_MESSAGE;
+      return { answer, category: null, status: 'unavailable' };
     }
 
     let result: { answer: string; category: string | null; status: 'ok' | 'unsupported' };
@@ -194,6 +211,7 @@ Resolve relative dates ("last week", "this month", "yesterday") into real YYYY-M
       return text || 'No data available for that yet.';
     } catch (e) {
       this.gemini.logError('phrase', e);
+      if (isGlobalCapExceeded(e)) return AI_GLOBAL_LIMIT_MESSAGE;
       return 'Found the data, but could not phrase a response right now - please try again.';
     }
   }
