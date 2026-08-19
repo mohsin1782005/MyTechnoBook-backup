@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(awk '/async function handleCompleteSale/,0' app/pos/page.tsx)",
+      "Bash(grep -n \"useEffect\\\\|apiFetch.*products/\\\\${\" components/ProductDetailClient.tsx)",
+      "Bash(grep -n \"useEffect\\\\|apiFetch.*customers/\\\\${\" components/CustomerDetailClient.tsx)",
+      "Bash(grep -n \"useEffect\\\\|apiFetch.*suppliers/\\\\${\" components/SupplierDetailClient.tsx)",
+      "Bash(curl -s -o /dev/null -w \"products: %{http_code}\\\\n\" http://localhost:3001/products)",
+      "Bash(curl -s -o /dev/null -w \"customers: %{http_code}\\\\n\" http://localhost:3001/customers)",
+      "Bash(curl -s -o /dev/null -w \"audit-log: %{http_code}\\\\n\" http://localhost:3001/audit-log)",
+      "Bash(curl -s -o /dev/null -w \"accounting: %{http_code}\\\\n\" http://localhost:3001/accounting)",
+      "Bash(curl -s -o /dev/null -w \"purchase-orders: %{http_code}\\\\n\" http://localhost:3001/purchase-orders)",
+      "Bash(curl -s -o /dev/null -w \"returns: %{http_code}\\\\n\" http://localhost:3001/returns)",
+      "Bash(curl -s -o /dev/null -w \"quotations/new: %{http_code}\\\\n\" http://localhost:3001/quotations/new)",
+      "Bash(grep -n \"PATCH.*products/\\\\${\\\\|async function.*[Uu]pdate\" app/products/page.tsx)",
+      "Bash(curl -s -o /dev/null -w \"reachable: %{http_code}\\\\n\" -X POST http://localhost:3000/purchase-orders)",
+      "Bash(curl -s -o /dev/null -w \"web root: %{http_code}\\\\n\" http://localhost:3001/login)",
+      "Bash(powershell -Command \"Stop-Process -Id 67000 -Force -ErrorAction SilentlyContinue\")",
+      "Bash(curl -s -o /dev/null -w \"login endpoint reachable: %{http_code}\\\\n\" -X POST http://localhost:3000/auth/login -H \"Content-Type: application/json\" -d '{\"email\":\"x@x.com\",\"password\":\"wrongpass1\"}')",
+      "Bash(curl -s -o /dev/null -w \"pos page: %{http_code}\\\\n\" http://localhost:3001/pos)",
+      "Bash(curl -s -o /dev/null -w \"api login endpoint: %{http_code}\\\\n\" -X POST http://localhost:3000/auth/login -H \"Content-Type: application/json\" -d '{\"email\":\"x@x.com\",\"password\":\"wrongpass1\"}')",
+      "Bash(curl -s -o /dev/null -w \"pos: %{http_code}\\\\n\" http://localhost:3001/pos)",
+      "Bash(powershell -Command \"Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess\")",
+      "Bash(powershell -Command \"Stop-Process -Id 14668 -Force -ErrorAction SilentlyContinue\")",
+      "Bash(rm -rf dist tsconfig.build.tsbuildinfo)",
+      "Bash(npx next *)",
+      "Bash(tasklist //FI \"PID eq 63720\")",
+      "Bash(curl -s -w \"\\\\nHTTP_STATUS:%{http_code}\\\\n\" http://localhost:3000/)",
+      "Bash(curl -s -w \"\\\\nHTTP_STATUS:%{http_code}\\\\n\" -X POST http://localhost:3000/auth/login -H \"Content-Type: application/json\" -d '{\"email\":\"x@x.com\",\"password\":\"wrongpass1\"}')",
+      "Bash(tasklist //FI \"IMAGENAME eq node.exe\")",
+      "Bash(node -e ' *)",
+      "Bash(curl -s -w '\\\\nSTATUS:%{http_code}\\\\n' http://localhost:3000/branches -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(curl -s -w '\\\\nSTATUS:%{http_code}\\\\n' http://localhost:3000/products?pageSize=5 -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(curl -s -w '\\\\nSTATUS:%{http_code}\\\\n' http://localhost:3000/customers?pageSize=5 -H 'Authorization: Bearer __CMDSUB_OUTPUT__')",
+      "Bash(powershell -Command \"Get-NetTCPConnection -LocalPort 3001 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess\")",
+      "Bash(powershell -Command \"Stop-Process -Id 46288 -Force -ErrorAction SilentlyContinue\")",
+      "Bash(curl -s -o /dev/null -w \"admin: %{http_code}\\\\n\" http://localhost:3001/admin)",
+      "Bash(render --version)",
+      "Bash(env)",
+      "Bash(node lib/concurrency.test.mjs)"
+    ]
+  }
+}
